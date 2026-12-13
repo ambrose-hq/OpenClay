@@ -10,5 +10,5 @@ stop = Event()
 signal.signal(signal.SIGTERM, lambda *_: stop.set())
 with engine.connect() as conn:
     conn.exec_driver_sql("SELECT 1")
-logging.warning("Worker connected. Waiting for shutdown.")
+logging.getLogger(__name__).warning("Worker connected. Waiting for shutdown.")
 stop.wait()
