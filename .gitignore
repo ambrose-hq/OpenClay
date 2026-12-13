@@ -1,0 +1,39 @@
+# Local working material
+/docs/BRIEF.md
+/docs/research/
+CLAUDE.md
+.claude/
+.agents/
+.codex/
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+build/
+dist/
+
+# Node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+.vercel/
+
+# Editor and OS
+.vscode/
+.idea/
+*.swp
+*.log
+.DS_Store
+Thumbs.db
