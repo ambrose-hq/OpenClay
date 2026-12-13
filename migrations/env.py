@@ -1,6 +1,7 @@
 from alembic import context
 
-from shared.db import Base, engine
+from shared.db import engine
+from shared.models import Base
 
 if context.is_offline_mode():
     context.configure(url=engine.url, literal_binds=True, target_metadata=Base.metadata)

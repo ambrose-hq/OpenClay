@@ -12,8 +12,11 @@ def database_url():
     if url := os.getenv("DATABASE_URL"):
         return url
     return URL.create(
-        "postgresql+psycopg", username="openclay", password=os.environ["POSTGRES_PASSWORD"],
-        host="postgres", database="openclay",
+        "postgresql+psycopg",
+        username="openclay",
+        password=os.getenv("POSTGRES_PASSWORD"),
+        host="postgres",
+        database="openclay",
     )
 
 
