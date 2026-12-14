@@ -21,6 +21,14 @@ from shared.models import ResponseCache
 class ProviderError(Exception):
     """Only sanitized, locally written messages cross the adapter boundary."""
 
+    def __init__(self, message, cost=Decimal(0)):
+        super().__init__(message)
+        self.cost = cost
+
+
+class LostResponse(ProviderError):
+    """Dispatch may have succeeded without a reply."""
+
 
 class Throttled(ProviderError):
     def __init__(self, retry_after=None):

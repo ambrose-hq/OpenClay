@@ -209,3 +209,15 @@ def enqueue(db, run):
         run.status = "completed"
     run.checkpoint = state
     db.flush()
+
+
+def reserved(db, run_id):
+    from sqlalchemy import func
+
+    from shared.models import Receipt
+
+    return db.scalar(
+        select(func.coalesce(func.sum(Receipt.cost), 0))
+        .join(Job)
+        .where(Job.run_id == run_id, Job.status == "pending")
+    )

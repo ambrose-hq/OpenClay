@@ -20,7 +20,8 @@ def database_url():
     )
 
 
-engine = create_engine(database_url(), pool_pre_ping=True)
+workers = max(1, min(32, int(os.getenv("OPENCLAY_WORKERS", "8"))))
+engine = create_engine(database_url(), pool_pre_ping=True, pool_size=2 * workers + 2)
 
 
 def get_session():
