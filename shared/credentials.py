@@ -1,6 +1,7 @@
 """Keep credentials out of recipes, cache identities and public responses."""
 
 import os
+from pathlib import Path
 from typing import Literal
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -18,8 +19,11 @@ class CredentialError(Exception):
 
 def cipher() -> Fernet:
     try:
-        return Fernet(os.environ["OPENCLAY_ENCRYPTION_KEY"])
-    except (KeyError, ValueError):
+        return Fernet(
+            os.getenv("OPENCLAY_ENCRYPTION_KEY")
+            or Path(os.environ["OPENCLAY_KEY_FILE"]).read_bytes().strip()
+        )
+    except (KeyError, ValueError, OSError):
         raise CredentialError(
             "Set OPENCLAY_ENCRYPTION_KEY to a valid Fernet key"
         ) from None

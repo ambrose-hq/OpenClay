@@ -1,12 +1,76 @@
 # OpenClay
 
-Open-source AI research spreadsheet. Work in progress.
+OpenClay is a local research spreadsheet. Import companies, collect facts with
+sources, then try different qualification rules before changing live results.
+The sample below runs offline after installation. It costs $0 and needs no API keys.
+
+## Start with Docker Compose
+
+Install Git and Docker with Compose v2. Start Docker and run these commands.
+
+```sh
+git clone https://github.com/ambrose-hq/OpenClay.git
+cd OpenClay
+docker compose up
+```
+
+Wait for the API health check, then open [OpenClay](http://localhost:3000).
+The first build downloads dependencies. If ports 3000 or 8000 are busy,
+change only the host port in the corresponding Compose mapping.
+The API migrates PostgreSQL and generates a Fernet key in the persistent
+`keys` volume on first start. Back up that volume separately from `pgdata`.
+Use `docker compose down` to stop and keep both volumes.
+This is an unauthenticated, single-workspace app. Keep it on a trusted local machine.
+
+## Try the sample
+
+1. Choose **Import** and select [companies.csv](samples/companies.csv).
+   Each company has a synthetic Count for testing. These values do not describe
+   actual employee numbers. Keep the default field names and choose Domain as the
+   domain key. Click **Import rows**. You should see 50 rows.
+2. Choose **Add column**, name it `employees`, select **Research** and
+   **Imported field**, and choose `count`. Ask “How many employees?” and save.
+3. Add another column named `fit`. Choose **Formula** and enter `employees >= 200`.
+4. Keep both budgets at zero. Choose **Start run**. When it completes,
+   click any result for its value, source, quote, cost and past results.
+5. In **Simulate**, select `fit`. Enter `at least 500 employees` and choose
+   **Suggest formula**, or enter `employees >= 500` directly. Check the formula,
+   name the scenario Large, and choose **Confirm and preview**.
+   Expect 40 qualified before and 25 after, with 25 kept, 15 dropped and zero new.
+6. Review the dropped companies. Make another preview and select both scenarios to
+   compare them. Choose **Apply to all**, return to **Grid** and click **Export CSV**.
+   To undo, reopen the applied scenario before making other changes.
+
+A preview uses direct research columns. A model judgement can replay stored facts
+within the preview budget. Missing or stale facts require explicit Refresh.
+The estimate uses previous provider prices and can be unknown. A segment apply
+changes only the selected cells. The table-wide rule still governs subsequent runs.
+To permanently remove a table and its history, use
+`DELETE /tables/{table_id}?confirm=ExactName` in the [API docs](http://localhost:8000/docs).
+Stop runs first. Provider keys, shared response cache and recipe definitions remain.
+
+## Python clients
+
+From the repository root with Python 3.12 and the API running, install
+`python -m pip install -r requirements.txt` in a virtual environment.
+Set `OPENCLAY_URL` if the API is outside the default localhost port 8000.
+Use `python -m clients --help` for all operations. For example, in a POSIX shell
+
+```sh
+python -m clients --json import-csv --file samples/companies.csv --mapping '{"Domain":"domain","Count":"count"}' --row-key-field domain
+python -m clients --json add-column --table-id 1 --kind research --definition '{"name":"employees","prompt":"Employee count","source":"input","input_field":"count"}'
+python -m clients --json run --table-id 1 --budget 0 --cell-budget 0 --wait
+python -m clients export --table-id 1 --output results.csv
+```
+
+Use the returned table ID in place of 1. For stdio MCP, install
+`python -m pip install -r clients/requirements.txt` and configure your
+client to launch the virtual environment's Python with arguments
+`-m clients.server` from this directory. Only connect trusted clients.
+Both interfaces support create, import, add column, run, status, simulate,
+compare, apply and export. The server accepts CSV text and returns CSV text.
 
 ## Local development
-
-Run `docker compose up --build` with Docker Desktop or Docker Engine and Compose.
-Open [the web app](http://localhost:3000) or [the API health check](http://localhost:8000/health).
-The API applies migrations before starting. The worker polls PostgreSQL for pending cells.
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume
 and a development password. Set `POSTGRES_PASSWORD` before first launch to
@@ -53,13 +117,13 @@ compare trimmed case-sensitive text instead.
 ## Provider setup
 
 Use only on a trusted local machine. This single-workspace API has no sign-in.
-Generate a Fernet key once with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+Outside Compose, generate a Fernet key once with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
 in a Python environment with the project dependencies. Store it securely as
 `OPENCLAY_ENCRYPTION_KEY` in the backend environment and keep a backup separate
 from PostgreSQL. Restart the services after configuration changes. Losing the
 encryption key makes saved credentials unreadable.
 
-In the local API docs, send `POST /keys` with fields `provider` and `key`.
+Open **Keys**, choose a provider, paste your key and select **Save key**. The list shows masked values. For the equivalent API call, send `POST /keys` with fields `provider` and `key`.
 Supported names are `openai`, `anthropic`, `serper` and `pdl`. Use
 `GET /keys` to see IDs and the last four characters, then `DELETE /keys/{key_id}`
 before replacing a key. Deleting a key does not revoke it at its provider.
@@ -95,15 +159,11 @@ limits. By default, more than five failures or unsupported results in
 the first ten jobs of a column pauses the run. Adjust `sample_size`
 and `failure_threshold` when starting it.
 
-The supervisor plans 250 rows at a time. Workers serialize cells within each
-run to enforce budgets and can work on independent runs concurrently. A
-provider call must fit the remaining budget at its maximum configured cost.
-The worker records a reservation before dispatch and saves the response
-independently of cell completion. If a worker dies before saving a paid
-response, the next attempt pauses with an unconfirmed charge. Reconcile
-the charge with the provider before starting a replacement run. Resuming
-will never blindly dispatch that step again.
-
-The engine currently supports input copies, dependent column copies and
-company enrichment fields in stored recipes. The column editor and
-natural-language recipes are separate work.
+The supervisor plans 250 rows at a time. By default eight cells can run concurrently per worker process. Set
+`OPENCLAY_WORKERS` to choose between 1 and 32. Use `OPENCLAY_PROVIDER` and
+`OPENCLAY_MODEL` to set the model defaults. Costs are reserved before requests
+and reconciled on completion. A lost paid response pauses the run.
+Check the provider's records, then use `POST /runs/{run_id}/resolve` with
+the reported `job_id`, `step` and an `outcome` of `charged` or `not charged`.
+Resume to mark that cell failed and continue without repeating the request.
+A charged resolution accounts for the reserved amount.

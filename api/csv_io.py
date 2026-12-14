@@ -175,6 +175,10 @@ def csv_value(value):
     if value is None:
         return ""
     if isinstance(value, str):
+        if re.fullmatch(
+            r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value
+        ):
+            return value
         # Prevent untrusted text from being interpreted as a spreadsheet formula.
         if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(
             ("\t", "\r", "\n")
