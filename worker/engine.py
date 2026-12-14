@@ -10,13 +10,10 @@ from shared.models import CellRun, Column, Job, Receipt, RecipeVersion, Row, Run
 from shared.provider_runtime import ProviderError, Result, price
 from shared.providers import Providers
 from shared.runs import enqueue, inputs, latest
+from worker.research import Unsupported, research
 
 
 class Pause(Exception):
-    pass
-
-
-class Unsupported(Exception):
     pass
 
 
@@ -137,7 +134,14 @@ def work_one(db: Session, execute=evaluate):
         if column.id in history and history[column.id].input_hash == digest:
             job.status = "skipped"
         else:
-            value, mode = execute(spec, stage["params"], fields, parents, meter)
+            citations = []
+            if spec.get("type") == "research":
+                value, citations = research(
+                    db, run, row, spec, fields, meter, stage["params"]
+                )
+                mode = "refresh"
+            else:
+                value, mode = execute(spec, stage["params"], fields, parents, meter)
             db.add(
                 CellRun(
                     table_id=row.table_id,
@@ -148,6 +152,7 @@ def work_one(db: Session, execute=evaluate):
                     value=value,
                     mode=mode,
                     model=spec.get("model"),
+                    evidence_ids=citations,
                     cost=meter.cost,
                 )
             )

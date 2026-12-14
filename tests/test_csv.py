@@ -2,23 +2,10 @@ import csv
 import io
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from api.main import app
-from shared.db import get_session
 from shared.hashing import content_hash
 from shared.models import CellRun, ReasoningColumn, RecipeVersion, Row, Table
-
-
-@pytest.fixture
-def client(db):
-    app.dependency_overrides[get_session] = lambda: db
-    try:
-        with TestClient(app) as test_client:
-            yield test_client
-    finally:
-        app.dependency_overrides.pop(get_session)
 
 
 def payload(rows):
