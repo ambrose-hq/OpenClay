@@ -6,8 +6,7 @@ Open-source AI research spreadsheet. Work in progress.
 
 Run `docker compose up --build` with Docker Desktop or Docker Engine and Compose.
 Open [the web app](http://localhost:3000) or [the API health check](http://localhost:8000/health).
-The API applies migrations before starting. The worker connects to PostgreSQL
-and waits for shutdown until job processing is implemented.
+The API applies migrations before starting. The worker polls PostgreSQL for pending cells.
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume
 and a development password. Set `POSTGRES_PASSWORD` before first launch to
@@ -83,3 +82,28 @@ robots rules expire after one hour, other results after 24 hours. Provider
 results can contain sensitive business data. Protect the database and backups.
 The page reader accepts public HTTP(S) pages on default ports, checks robots
 rules and rejects redirects, oversized responses and pages without static text.
+
+## Running cells
+
+For tables with configured columns, send `POST /tables/{table_id}/runs` with
+`{"budget": 1, "cell_budget": 0.05}` in USD. Optional `row_ids` and
+`column_ids` select a subset. Dependencies are included automatically.
+Use `GET /runs/{run_id}` for status, completed, skipped, unsupported and
+failed counts, spend and the pause reason. Call `POST /runs/{run_id}/stop`
+or `POST /runs/{run_id}/resume` between cells. Resume accepts replacement
+limits. By default, more than five failures or unsupported results in
+the first ten jobs of a column pauses the run. Adjust `sample_size`
+and `failure_threshold` when starting it.
+
+The supervisor plans 250 rows at a time. Workers serialize cells within each
+run to enforce budgets and can work on independent runs concurrently. A
+provider call must fit the remaining budget at its maximum configured cost.
+The worker records a reservation before dispatch and saves the response
+independently of cell completion. If a worker dies before saving a paid
+response, the next attempt pauses with an unconfirmed charge. Reconcile
+the charge with the provider before starting a replacement run. Resuming
+will never blindly dispatch that step again.
+
+The engine currently supports input copies, dependent column copies and
+company enrichment fields in stored recipes. The column editor and
+natural-language recipes are separate work.
