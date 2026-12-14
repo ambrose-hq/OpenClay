@@ -22,3 +22,18 @@ def db():
                 yield session
         finally:
             transaction.rollback()
+
+
+@pytest.fixture
+def client(db):
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+    from shared.db import get_session
+
+    app.dependency_overrides[get_session] = lambda: db
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(get_session)

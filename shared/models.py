@@ -245,3 +245,13 @@ class Receipt(Base):
     step: Mapped[str] = mapped_column(primary_key=True)
     cost: Mapped[Decimal] = mapped_column(Numeric(18, 8))
     result: Mapped[dict | None] = mapped_column(JSONB)
+
+
+class CellRunEvidence(Base):
+    __tablename__ = "cell_run_evidence"
+    cell_run_id: Mapped[int] = mapped_column(
+        ForeignKey("cell_runs.id"), primary_key=True
+    )
+    evidence_id: Mapped[int] = mapped_column(
+        ForeignKey("evidence.id"), primary_key=True
+    )
