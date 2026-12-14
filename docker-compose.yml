@@ -48,9 +48,7 @@ services:
         condition: service_healthy
 
   web:
-    build: .
-  volumes:
-    - keys:/var/lib/openclay/web
+    build: ./web
     ports: ["127.0.0.1:3000:3000"]
 
 volumes:
