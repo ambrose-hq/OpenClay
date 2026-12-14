@@ -50,3 +50,36 @@ compare trimmed case-sensitive text instead.
 - Imports accept up to 10 million characters and 256 mapped columns.
   A malformed header, mapping or quoting rejects the request. Bad row widths
   and invalid keys are reported alongside successful rows.
+
+## Provider setup
+
+Use only on a trusted local machine. This single-workspace API has no sign-in.
+Generate a Fernet key once with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+in a Python environment with the project dependencies. Store it securely as
+`OPENCLAY_ENCRYPTION_KEY` in the backend environment and keep a backup separate
+from PostgreSQL. Restart the services after configuration changes. Losing the
+encryption key makes saved credentials unreadable.
+
+In the local API docs, send `POST /keys` with fields `provider` and `key`.
+Supported names are `openai`, `anthropic`, `serper` and `pdl`. Use
+`GET /keys` to see IDs and the last four characters, then `DELETE /keys/{key_id}`
+before replacing a key. Deleting a key does not revoke it at its provider.
+
+For a compatible chat endpoint set `OPENCLAY_OPENAI_BASE_URL` to a trusted
+API root including the version path. Use a separate deployment for each
+compatible endpoint. For local Ollama on Docker Desktop use
+`http://host.docker.internal:11434/v1` without saving an OpenAI credential.
+
+Set `OPENCLAY_PRICES` to a JSON object. Use USD per million tokens for
+`provider/model/input` and `provider/model/output`, USD per search for
+`serper`, and USD per company match for `pdl`. Example for a free local model
+named demo only, `{"openai/demo/input":0,"openai/demo/output":0}`. Supply the
+actual rates for every paid provider. Missing prices stop requests before
+dispatch. These are local cost estimates, independent of provider billing.
+
+`OPENCLAY_REQUESTS_PER_SECOND` defaults to two per credential per worker
+process. Cache entries are shared through PostgreSQL. Search results and
+robots rules expire after one hour, other results after 24 hours. Provider
+results can contain sensitive business data. Protect the database and backups.
+The page reader accepts public HTTP(S) pages on default ports, checks robots
+rules and rejects redirects, oversized responses and pages without static text.
