@@ -6,9 +6,11 @@ from api.grid import router as grid
 from api.keys import router as keys
 from api.runs import router as runs
 from api.scenarios import router as scenarios
+from api.tables import router as tables
 
 app = FastAPI(title="OpenClay")
 app.include_router(router)
+app.include_router(tables)
 app.include_router(grid)
 app.include_router(columns)
 app.include_router(keys)

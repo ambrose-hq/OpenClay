@@ -8,6 +8,7 @@ COPY migrations migrations
 COPY api api
 COPY worker worker
 COPY shared shared
+COPY clients clients
 COPY tests tests
 USER 10001
 CMD ["python", "-m", "worker"]
