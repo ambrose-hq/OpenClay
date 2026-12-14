@@ -1,0 +1,264 @@
+import json
+import logging
+from datetime import timedelta
+from decimal import Decimal
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from api.main import app
+from shared import pages, provider_runtime
+from shared.credentials import seal
+from shared.db import get_session
+from shared.models import ProviderKey, ResponseCache
+from shared.provider_runtime import Bucket, ProviderError, Result
+from shared.providers import Providers
+
+SECRET = "example-secret-never-send-3401"
+
+
+@pytest.fixture(autouse=True)
+def settings(monkeypatch):
+    monkeypatch.setenv("OPENCLAY_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv(
+        "OPENCLAY_PRICES",
+        json.dumps(
+            {
+                "openai/demo/input": 1,
+                "openai/demo/output": 2,
+                "anthropic/demo/input": 1,
+                "anthropic/demo/output": 2,
+                "serper": 0.002,
+                "pdl": 0.10,
+            }
+        ),
+    )
+    monkeypatch.setenv("OPENCLAY_REQUESTS_PER_SECOND", "100000")
+    monkeypatch.setenv("OPENCLAY_OPENAI_BASE_URL", "https://api.openai.com/v1")
+    provider_runtime.bucket.cache_clear()
+    yield
+    provider_runtime.bucket.cache_clear()
+
+
+def test_credentials(db, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    app.dependency_overrides[get_session] = lambda: db
+    try:
+        with TestClient(app) as client:
+            body = {"provider": "openai", "key": SECRET}
+            responses = [client.post("/keys", json=body)]
+            assert responses[0].status_code == 201
+            key_id = responses[0].json()["id"]
+            assert SECRET.encode() not in db.get(ProviderKey, key_id).ciphertext
+            responses.append(client.get("/keys"))
+            assert responses[-1].json()[0]["masked"] == "****3401"
+            responses.append(client.post("/keys", json=body))
+            assert responses[-1].status_code == 409
+            responses.append(client.post("/keys", json={"key": SECRET}))
+            assert responses[-1].status_code == 422
+            monkeypatch.delenv("OPENCLAY_ENCRYPTION_KEY")
+            responses.append(client.get("/keys"))
+            assert responses[-1].status_code == 503
+            assert client.delete(f"/keys/{key_id}").status_code == 204
+            assert client.get("/keys").json() == []
+            assert all(SECRET not in r.text for r in responses)
+            assert SECRET not in caplog.text
+    finally:
+        app.dependency_overrides.pop(get_session)
+
+
+def fake(db, provider, handler):
+    db.add(ProviderKey(provider=provider, ciphertext=seal(provider, SECRET)))
+    db.flush()
+    return Providers(db, transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_chat(db, provider):
+    requests = []
+
+    def handle(req):
+        requests.append(req)
+        if provider == "anthropic":
+            assert req.headers["x-api-key"] == SECRET
+            return httpx.Response(
+                200,
+                json={
+                    "content": [{"type": "text", "text": '{"n":1}'}],
+                    "usage": {"input_tokens": 100, "output_tokens": 25},
+                },
+            )
+        assert req.headers["authorization"] == "Bearer " + SECRET
+        assert json.loads(req.content)["response_format"]["type"] == "json_object"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"n":1}'}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 25},
+            },
+        )
+
+    client = fake(db, provider, handle)
+    result = client.chat(provider, "demo", "Count")
+    assert result.data == {"json": {"n": 1}, "input_tokens": 100, "output_tokens": 25}
+    assert result.cost == Decimal("0.00015")
+    again = client.chat(provider, "demo", "Count")
+    assert again.hit and again.cost == 0 and again.data == result.data
+    assert len(requests) == 1
+    entry = db.scalar(select(ResponseCache).filter_by(provider=provider))
+    assert entry.hits == 1 and SECRET.encode() not in entry.response
+    entry.fetched_at -= timedelta(days=2)
+    assert not client.chat(provider, "demo", "Count").hit
+    assert len(requests) == 2
+
+
+def test_search_backoff_and_cache(db, monkeypatch):
+    delays = []
+    # Exercise HTTP retry timing independently of the separately tested token clock.
+    monkeypatch.setattr(Bucket, "take", lambda self: None)
+    monkeypatch.setattr(provider_runtime.time, "sleep", delays.append)
+    replies = [
+        httpx.Response(429, headers={"Retry-After": "2"}),
+        httpx.Response(429),
+        httpx.Response(
+            200, json={"organic": [{"link": "https://example.org", "snippet": "hello"}]}
+        ),
+    ]
+    client = fake(db, "serper", lambda req: replies.pop(0))
+    result = client.search(" test  company ")
+    assert result.data["results"][0]["snippet"] == "hello"
+    assert result.cost == Decimal("0.002")
+    assert client.search("test company").hit
+    assert delays == [2, 2]
+
+
+def test_enrichment(db):
+    def handle(req):
+        assert req.headers["x-api-key"] == SECRET
+        if req.url.params["website"] == "missing.org":
+            return httpx.Response(404)
+        return httpx.Response(
+            200, json={"id": "company", "employee_count": 300, "industry": "software"}
+        )
+
+    client = fake(db, "pdl", handle)
+    no = client.company("missing.org")
+    assert not no.data["match"] and no.cost == 0
+    yes = client.company("www.Example.org/")
+    assert yes.data["employee_count"] == 300 and yes.cost == Decimal("0.1")
+    assert client.company("example.org").hit
+
+
+def test_failure_is_private(db, caplog, monkeypatch):
+    caplog.set_level(logging.DEBUG)
+    calls = []
+
+    def handle(req):
+        calls.append(1)
+        return httpx.Response(400, text=SECRET)
+
+    client = fake(db, "serper", handle)
+    with pytest.raises(ProviderError) as exc:
+        client.search("test")
+    assert SECRET not in str(exc.value) and SECRET not in caplog.text
+    monkeypatch.delenv("OPENCLAY_PRICES")
+    with pytest.raises(ProviderError, match="price"):
+        client.search("test")
+    assert calls == [1]
+
+
+def test_token_bucket(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(provider_runtime.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        provider_runtime.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)
+    )
+    first, second = Bucket(2), Bucket(2)
+    first.take()
+    second.take()
+    assert clock[0] == 0
+    first.take()
+    assert clock[0] == 0.5
+
+
+def test_robots_and_page_cache(db, monkeypatch):
+    calls = []
+
+    def download(url, robots=False):
+        calls.append(url)
+        return Result(
+            {"text": "User-agent: *\nDisallow: /private" if robots else "About us"}
+        )
+
+    monkeypatch.setattr(pages, "download", download)
+    api = Providers(db)
+    with pytest.raises(ProviderError, match="robots"):
+        api.fetch("https://example.org/private")
+    assert api.fetch("https://example.org/public").data["text"] == "About us"
+    assert api.fetch("https://example.org/public#anchor").hit
+    assert len(calls) == 2
+
+
+def test_reject_localhost():
+    with pytest.raises(ProviderError, match="public"):
+        pages.download("http://127.0.0.1/")
+
+
+def test_local_model_does_not_receive_cloud_secret(db, monkeypatch):
+    monkeypatch.setenv("OPENCLAY_OPENAI_BASE_URL", "http://localhost:11434/v1")
+
+    def handle(req):
+        assert "authorization" not in req.headers
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "invalid"}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+            },
+        )
+
+    client = fake(db, "openai", handle)
+    with pytest.raises(ProviderError):
+        client.chat("openai", "demo", "question")
+
+
+@pytest.mark.parametrize(
+    "body,reason",
+    [
+        (b"<html><script>render()</script></html>", "Unfetchable"),
+        (b"large" * 40, "limits"),
+    ],
+)
+def test_bounded_static_reader(monkeypatch, body, reason):
+    from contextlib import nullcontext
+    from io import BytesIO
+
+    monkeypatch.setattr(pages, "LIMIT", 100)
+    monkeypatch.setattr(
+        pages.socket,
+        "getaddrinfo",
+        lambda *a, **kw: [(None, None, None, None, ("1.1.1.1", 443))],
+    )
+
+    class Pool:
+        def urlopen(self, method, target, **options):
+            assert not options["redirect"]
+            assert options["headers"]["Host"] == "example.org"
+            return pages.urllib3.HTTPResponse(
+                body=BytesIO(body),
+                status=200,
+                preload_content=False,
+                headers={"Content-Type": "text/html"},
+            )
+
+    def pool(ip, **options):
+        assert ip == "1.1.1.1"
+        assert options["assert_hostname"] == "example.org"
+        return nullcontext(Pool())
+
+    monkeypatch.setattr(pages.urllib3, "HTTPSConnectionPool", pool)
+    with pytest.raises(ProviderError, match=reason):
+        pages.download("https://example.org/path")

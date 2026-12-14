@@ -206,8 +206,17 @@ class Cell(Base):
 class ResponseCache(Base):
     __tablename__ = "response_cache"
     request_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    hits: Mapped[int] = mapped_column(server_default="0")
+    provider: Mapped[str | None]
     response: Mapped[bytes]
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     cost: Mapped[Decimal] = mapped_column(Numeric(18, 8))
     ttl_seconds: Mapped[int]
     __table_args__ = (CheckConstraint("ttl_seconds >= 0 AND cost >= 0"),)
+
+
+class ProviderKey(Base):
+    __tablename__ = "provider_keys"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(unique=True)
+    ciphertext: Mapped[bytes] = mapped_column(deferred=True)

@@ -1,0 +1,43 @@
+"""Keep credentials out of recipes, cache identities and public responses."""
+
+import os
+from typing import Literal
+
+from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from shared.models import ProviderKey
+
+Provider = Literal["openai", "anthropic", "serper", "pdl"]
+
+
+class CredentialError(Exception):
+    pass
+
+
+def cipher() -> Fernet:
+    try:
+        return Fernet(os.environ["OPENCLAY_ENCRYPTION_KEY"])
+    except (KeyError, ValueError):
+        raise CredentialError(
+            "Set OPENCLAY_ENCRYPTION_KEY to a valid Fernet key"
+        ) from None
+
+
+def seal(provider: str, key: str) -> bytes:
+    return cipher().encrypt(f"{provider}:{key}".encode())
+
+
+def reveal(row: ProviderKey) -> str:
+    try:
+        provider, _, key = cipher().decrypt(row.ciphertext).decode().partition(":")
+        if provider != row.provider or not key:
+            raise InvalidToken
+        return key
+    except (InvalidToken, UnicodeError):
+        raise CredentialError("Unable to decrypt stored credential") from None
+
+
+def credential(db: Session, provider: str) -> ProviderKey | None:
+    return db.scalar(select(ProviderKey).filter_by(provider=provider))

@@ -1,0 +1,228 @@
+"""Paid provider calls. Authentication is applied only after a cache miss."""
+
+import json
+import os
+from decimal import Decimal
+from typing import Literal, Protocol
+from urllib.parse import urlsplit
+
+import httpx
+from sqlalchemy.orm import Session
+
+from shared.credentials import credential, reveal
+from shared.pages import fetch_page
+from shared.provider_runtime import ProviderError, Result, Throttled, cached, price
+
+
+class Chat(Protocol):
+    def chat(
+        self, provider: Literal["openai", "anthropic"], model: str, prompt: str
+    ) -> Result: ...
+
+
+class Search(Protocol):
+    def search(self, query: str) -> Result: ...
+
+
+class Page(Protocol):
+    def fetch(self, url: str) -> Result: ...
+
+
+class CompanyData(Protocol):
+    def company(self, domain: str) -> Result: ...
+
+
+def openai_url():
+    base = os.getenv("OPENCLAY_OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip(
+        "/"
+    )
+    parts = urlsplit(base)
+    if (
+        not parts.hostname
+        or parts.username is not None
+        or parts.query
+        or parts.fragment
+        or not (
+            parts.scheme == "https"
+            or (
+                parts.scheme == "http"
+                and parts.hostname
+                in {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
+            )
+        )
+    ):
+        raise ProviderError("Invalid OpenAI-compatible base URL")
+    return base + "/chat/completions"
+
+
+class Providers:
+    def __init__(self, db: Session, *, transport=None):
+        self.db = db
+        self.transport = transport
+
+    def _call(self, provider, url, payload, prepare, *, ttl=86400):
+        local = provider == "openai" and urlsplit(url).scheme == "http"
+        row = None if local else credential(self.db, provider)
+        if row is None and not local:
+            raise ProviderError("Missing provider credential")
+
+        def send():
+            decode = prepare()
+            headers = {}
+            secret = reveal(row) if row else None
+            if secret:
+                if provider == "openai":
+                    headers["Authorization"] = "Bearer " + secret
+                else:
+                    headers["X-Api-Key"] = secret
+            if provider == "anthropic":
+                headers["anthropic-version"] = "2023-06-01"
+            try:
+                with httpx.Client(
+                    transport=self.transport, timeout=30, trust_env=False
+                ) as client:
+                    if provider == "pdl":
+                        response = client.get(url, params=payload, headers=headers)
+                        if response.status_code == 404:
+                            return Result({"match": False})
+                    else:
+                        response = client.post(url, json=payload, headers=headers)
+                if response.status_code == 429:
+                    raise Throttled(response.headers.get("Retry-After"))
+                response.raise_for_status()
+                body = response.json()
+                if secret and secret in json.dumps(body, ensure_ascii=False):
+                    raise ProviderError("Unsafe provider response")
+                return decode(body)
+            except (
+                httpx.HTTPError,
+                KeyError,
+                IndexError,
+                ValueError,
+                TypeError,
+                AttributeError,
+            ):
+                raise ProviderError(
+                    "Provider request failed or returned invalid data"
+                ) from None
+
+        return cached(
+            self.db, provider, url, payload, row.id if row else "local", send, ttl=ttl
+        )
+
+    def chat(
+        self, provider: Literal["openai", "anthropic"], model: str, prompt: str
+    ) -> Result:
+        if provider not in ("openai", "anthropic"):
+            raise ProviderError("Unsupported model provider")
+        anthropic = provider == "anthropic"
+        url = "https://api.anthropic.com/v1/messages" if anthropic else openai_url()
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 1024,
+        }
+        if anthropic:
+            payload["system"] = (
+                "Return one valid JSON object, without Markdown or commentary."
+            )
+        else:
+            payload["response_format"] = {"type": "json_object"}
+            payload["messages"].insert(
+                0, {"role": "system", "content": "Return a JSON object."}
+            )
+
+        def prepare():
+            rates = [
+                price(f"{provider}/{model}/{side}") for side in ("input", "output")
+            ]
+
+            def decode(body):
+                if anthropic:
+                    message = next(
+                        (
+                            part["text"]
+                            for part in body["content"]
+                            if part["type"] == "text"
+                        ),
+                        "",
+                    )
+                    fields = ("input_tokens", "output_tokens")
+                else:
+                    message = body["choices"][0]["message"]["content"]
+                    fields = ("prompt_tokens", "completion_tokens")
+                tokens = [body["usage"][field] for field in fields]
+                value = json.loads(message)
+                if not isinstance(value, dict) or any(
+                    type(n) is not int or n < 0 for n in tokens
+                ):
+                    raise ProviderError("Expected JSON object and token counts")
+                cost = (rates[0] * tokens[0] + rates[1] * tokens[1]) / Decimal(
+                    1_000_000
+                )
+                return Result(
+                    {
+                        "json": value,
+                        "input_tokens": tokens[0],
+                        "output_tokens": tokens[1],
+                    },
+                    cost,
+                )
+
+            return decode
+
+        return self._call(provider, url, payload, prepare)
+
+    def search(self, query: str) -> Result:
+        def prepare():
+            cost = price("serper")
+
+            def decode(body):
+                return Result(
+                    {
+                        "results": [
+                            {"url": item["link"], "snippet": item.get("snippet", "")}
+                            for item in body["organic"]
+                        ]
+                    },
+                    cost,
+                )
+
+            return decode
+
+        return self._call(
+            "serper",
+            "https://google.serper.dev/search",
+            {"q": " ".join(query.split())},
+            prepare,
+            ttl=3600,
+        )
+
+    def fetch(self, url: str) -> Result:
+        return fetch_page(self.db, url)
+
+    def company(self, domain: str) -> Result:
+        def prepare():
+            cost = price("pdl")
+
+            def decode(body):
+                if body.get("status", 200) != 200 or not body.get("id"):
+                    raise ProviderError("Unexpected enrichment response")
+                fields = (
+                    "employee_count",
+                    "industry",
+                    "total_funding_raised",
+                    "location",
+                    "website",
+                    "id",
+                )
+                return Result({"match": True, **{k: body.get(k) for k in fields}}, cost)
+
+            return decode
+
+        return self._call(
+            "pdl",
+            "https://api.peopledatalabs.com/v5/company/enrich",
+            {"website": domain.lower().strip().removeprefix("www.").rstrip("/")},
+            prepare,
+        )

@@ -1,0 +1,81 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, ConfigDict, SecretStr
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from shared.credentials import CredentialError, Provider, reveal, seal
+from shared.db import get_session
+from shared.models import ProviderKey
+
+
+class KeyRoute(APIRoute):
+    """FastAPI's default validation errors can echo the submitted input."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def guarded(request):
+            try:
+                return await handler(request)
+            except RequestValidationError:
+                raise HTTPException(422, "Invalid credential request") from None
+            except CredentialError as exc:
+                raise HTTPException(503, str(exc)) from None
+
+        return guarded
+
+
+router = APIRouter(prefix="/keys", route_class=KeyRoute)
+Database = Annotated[Session, Depends(get_session)]
+
+
+class NewKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Provider
+    key: SecretStr
+
+
+def masked(row: ProviderKey):
+    return {"id": row.id, "provider": row.provider, "masked": "****" + reveal(row)[-4:]}
+
+
+@router.post("", status_code=201)
+def add_key(body: NewKey, db: Database):
+    value = body.key.get_secret_value()
+    if not (
+        8 <= len(value) <= 4096
+        and value.isascii()
+        and value.isprintable()
+        and " " not in value
+    ):
+        raise HTTPException(422, "Invalid credential")
+    stmt = insert(ProviderKey).values(
+        provider=body.provider, ciphertext=seal(body.provider, value)
+    )
+    row = db.scalar(stmt.on_conflict_do_nothing().returning(ProviderKey))
+    if row is None:
+        raise HTTPException(409, "Delete the existing credential before replacing it")
+    result = masked(row)
+    db.commit()
+    return result
+
+
+@router.get("")
+def list_keys(db: Database):
+    return [
+        masked(row) for row in db.scalars(select(ProviderKey).order_by(ProviderKey.id))
+    ]
+
+
+@router.delete("/{key_id}", status_code=204)
+def delete_key(key_id: int, db: Database):
+    row = db.get(ProviderKey, key_id)
+    if row is None:
+        raise HTTPException(404, "Credential not found")
+    db.delete(row)
+    db.commit()

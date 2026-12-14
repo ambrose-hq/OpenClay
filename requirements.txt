@@ -13,10 +13,23 @@ certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
+    #   trafilatura
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
+    # via cryptography
+charset-normalizer==3.5.3
+    # via
+    #   htmldate
+    #   trafilatura
 click==8.5.1
     # via uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
+courlan==1.5.0
+    # via trafilatura
+cryptography==51.0.1
+    # via -r requirements.in
+dateparser==1.5.1
+    # via htmldate
 fastapi==0.168.0
     # via -r requirements.in
 greenlet==3.5.6 ; platform_machine == 'AMD64' or platform_machine == 'WIN32' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'ppc64le' or platform_machine == 'win32' or platform_machine == 'x86_64'
@@ -25,6 +38,8 @@ h11==0.16.0
     # via
     #   httpcore
     #   uvicorn
+htmldate==1.11.0
+    # via trafilatura
 httpcore==1.0.9
     # via httpx
 httpx==0.29.0
@@ -35,6 +50,10 @@ idna==3.22
     #   httpx
 iniconfig==2.3.1
     # via pytest
+lxml==6.2.1
+    # via
+    #   htmldate
+    #   trafilatura
 mako==1.4.3
     # via alembic
 markupsafe==3.0.4
@@ -49,6 +68,8 @@ psycopg==3.3.10
     # via -r requirements.in
 psycopg-binary==3.3.10 ; implementation_name != 'pypy'
     # via psycopg
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+    # via cffi
 pydantic==2.14.4
     # via fastapi
 pydantic-core==2.50.5
@@ -57,12 +78,22 @@ pygments==2.21.0
     # via pytest
 pytest==9.2.0
     # via -r requirements.in
+python-dateutil==4.0.0
+    # via
+    #   dateparser
+    #   htmldate
+pytz==2026.6
+    # via dateparser
+regex==2026.12.10
+    # via dateparser
 sqlalchemy==2.0.59
     # via
     #   -r requirements.in
     #   alembic
 starlette==1.10.0
     # via fastapi
+trafilatura==2.4.0
+    # via -r requirements.in
 typing-extensions==4.16.0
     # via
     #   alembic
@@ -79,7 +110,18 @@ typing-inspection==0.4.5
     # via
     #   fastapi
     #   pydantic
-tzdata==2026.6 ; sys_platform == 'win32'
-    # via psycopg
+tzdata==2026.6
+    # via
+    #   psycopg
+    #   python-dateutil
+    #   tzlocal
+tzlocal==5.4.5
+    # via dateparser
+urllib3==2.8.0
+    # via
+    #   -r requirements.in
+    #   courlan
+    #   htmldate
+    #   trafilatura
 uvicorn==0.56.0
     # via -r requirements.in
