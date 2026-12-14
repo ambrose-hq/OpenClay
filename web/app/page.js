@@ -506,10 +506,8 @@ export default function Home() {
     setTable(data);
     setPage(selected ? "Grid" : "Import");
     setResults([]);
-    if (data?.run) {
-      setBudget(data.run.budget);
-      setEach(data.run.cell_budget);
-    }
+    setBudget(data?.run?.budget ?? "0");
+    setEach(data?.run?.cell_budget ?? "0");
   }
   async function update() {
     setTable(await api(base));

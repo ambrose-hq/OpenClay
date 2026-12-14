@@ -1,8 +1,12 @@
+from decimal import Decimal
+
 from sqlalchemy import String, func, insert, select
 from test_reasoning import setup
 from test_research import run
 
-from shared.models import Cell, CellRun, Row
+from shared.models import Cell, CellRun, Evidence, Row
+from shared.provider_runtime import Result
+from shared.providers import Providers
 from shared.runs import inputs
 
 
@@ -111,3 +115,78 @@ def test_stale_facts(client, db):
     db.flush()
     assert client.post(f"/scenarios/{draft['id']}/apply", json={}).status_code == 409
     assert preview(client, t)["summary"]["refresh"] == 1
+
+
+def test_unchanged_judgement_reuses_live_result(client, db, monkeypatch):
+    t, *_ = setup(client)
+    monkeypatch.setenv(
+        "OPENCLAY_PRICES", '{"openai/demo/input":1,"openai/demo/output":1}'
+    )
+    monkeypatch.setattr(Providers, "chat", lambda *_: Result({"json": {"value": True}}))
+    criterion = {
+        "name": "judge",
+        "prompt": "Large?",
+        "depends_on": ["employees"],
+        "model": "demo",
+    }
+    assert client.post(f"/tables/{t}/reasoning", json=criterion).is_success
+    assert run(client, db, t)["done"] == 3
+    result = client.post(
+        f"/tables/{t}/simulate",
+        json={"name": "same", "criterion": criterion, "budget": 0},
+    )
+    assert result.is_success, result.text
+    assert result.json()["summary"]["kept"] == 1
+    assert result.json()["summary"]["replay_cost"] == "0"
+
+
+def test_refresh_charges_each_source_once(client, db, monkeypatch):
+    t, col, *_ = setup(client)
+    monkeypatch.setenv("OPENCLAY_PRICES", '{"pdl":0.1}')
+    monkeypatch.setattr(
+        Providers,
+        "company",
+        lambda *_: Result({"match": True, "employee_count": 300}, Decimal("0.1")),
+    )
+    assert client.put(
+        f"/tables/{t}/columns/{col['id']}",
+        json={
+            "name": "employees",
+            "input_field": "domain",
+            "source": "pdl",
+            "prompt": "Employee count",
+        },
+    ).is_success
+    db.add(Row(table_id=t, row_key="other.org", inputs={"domain": "other.org"}))
+    db.flush()
+    draft = preview(client, t)
+    result = client.post(f"/scenarios/{draft['id']}/refresh", json={"budget": "0.2"})
+    assert Decimal(result.json()["summary"]["refresh_cost"]) == Decimal("0.2")
+    costs = db.scalars(select(Evidence.cost).filter_by(table_id=t)).all()
+    assert costs == [Decimal("0.1"), Decimal("0.1")]
+
+
+def test_refresh_run_status(client, db):
+    t, *_ = setup(client)
+    draft = preview(client, t)
+    assert client.post(
+        f"/scenarios/{draft['id']}/refresh", json={"budget": 0}
+    ).is_success
+    run_id = db.scalar(select(Evidence.research_run_id).filter_by(table_id=t))
+    status = client.get(f"/runs/{run_id}").json()
+    assert status["status"] == "completed" and status["cell_budget"] is None
+
+
+def test_compare_requires_distinct_scenarios_from_same_snapshot(client, db):
+    t, *_ = setup(client)
+    first = preview(client, t)["id"]
+    assert (
+        client.get("/scenarios/compare", params={"ids": [first, first]}).status_code
+        == 422
+    )
+    run(client, db, t)
+    second = preview(client, t, 300)["id"]
+    assert (
+        client.get("/scenarios/compare", params={"ids": [first, second]}).status_code
+        == 409
+    )

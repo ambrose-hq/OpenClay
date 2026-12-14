@@ -34,7 +34,7 @@ def summary(run):
         "id": run.id,
         "status": run.status,
         "budget": str(run.budget),
-        "cell_budget": run.scope["cell_budget"],
+        "cell_budget": run.scope.get("cell_budget"),
         **run.checkpoint,
     }
 
