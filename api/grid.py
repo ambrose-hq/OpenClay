@@ -1,0 +1,110 @@
+import csv
+import io
+
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import select
+
+from api.columns import Database
+from api.runs import summary
+from shared.models import Cell, CellRun, Column, Evidence, Row, Run, Scenario, Table
+
+router = APIRouter()
+
+
+@router.post("/csv/headers")
+def headers(body: dict[str, str]):
+    try:
+        return next(csv.reader(io.StringIO(body.get("csv_text", "").lstrip("\ufeff"))))
+    except (StopIteration, csv.Error):
+        raise HTTPException(422, "Invalid CSV header") from None
+
+
+@router.get("/tables")
+def tables(db: Database):
+    return [
+        {"id": t.id, "name": t.name}
+        for t in db.scalars(select(Table).order_by(Table.id.desc()))
+    ]
+
+
+@router.get("/tables/{table_id}")
+def grid(table_id: int, db: Database):
+    table = db.get(Table, table_id)
+    if not table:
+        raise HTTPException(404, "Unknown table")
+    columns = [
+        {"id": c.id, "name": c.name, "kind": c.kind}
+        for c in db.scalars(
+            select(Column).filter_by(table_id=table_id).order_by(Column.id)
+        )
+    ]
+    rows = {
+        r.id: {"id": r.id, "inputs": r.inputs, "tags": r.segment_tags, "values": {}}
+        for r in db.scalars(select(Row).filter_by(table_id=table_id).order_by(Row.id))
+    }
+    for row, col, value in db.execute(
+        select(Cell.row_id, Cell.column_id, CellRun.value)
+        .join(CellRun, Cell.latest_run_id == CellRun.id)
+        .where(CellRun.table_id == table_id)
+    ):
+        rows[row]["values"][col] = value
+    run = db.scalar(
+        select(Run)
+        .filter_by(table_id=table_id, scenario_id=None)
+        .order_by(Run.id.desc())
+        .limit(1)
+    )
+    scenarios = [
+        {"id": i, "name": n, "status": s}
+        for i, n, s in db.execute(
+            select(Scenario.id, Scenario.name, Scenario.status)
+            .filter_by(table_id=table_id)
+            .order_by(Scenario.id.desc())
+        )
+    ]
+    return {
+        "name": table.name,
+        "fields": table.input_fields,
+        "columns": columns,
+        "rows": list(rows.values()),
+        "run": summary(run) if run else None,
+        "scenarios": scenarios,
+    }
+
+
+@router.get("/tables/{table_id}/cells/{row_id}/{column_id}")
+def history(table_id: int, row_id: int, column_id: int, db: Database):
+    live = db.scalar(
+        select(Cell.latest_run_id).filter_by(row_id=row_id, column_id=column_id)
+    )
+    records = db.scalars(
+        select(CellRun)
+        .filter_by(table_id=table_id, row_id=row_id, column_id=column_id)
+        .order_by(CellRun.id.desc())
+    ).all()
+    ids = {i for r in records for i in r.evidence_ids}
+    sources = {
+        e.id: {
+            "url": e.source_url,
+            "quote": e.quote,
+            "provider": e.provider,
+            "date": e.fetched_at,
+        }
+        for e in db.scalars(
+            select(Evidence).where(Evidence.id.in_(ids), Evidence.table_id == table_id)
+        )
+    }
+    return [
+        {
+            "current": r.id == live,
+            "id": r.id,
+            "value": r.value,
+            "date": r.created_at,
+            "scenario": r.scenario_id,
+            "mode": r.mode,
+            "model": r.model,
+            "cost": str(r.cost),
+            "evidence": [sources[i] for i in r.evidence_ids],
+        }
+        for r in records
+    ]
