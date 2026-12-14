@@ -125,6 +125,7 @@ def collect(spec, params, fields, meter):
 
 
 def research(db, run, row, spec, fields, meter, params):
+    start_cost = meter.cost
     raw, url, quote, provider = collect(spec, params, fields, meter)
     value = typed(spec["value_type"], raw)
     fact = Evidence(
@@ -137,7 +138,7 @@ def research(db, run, row, spec, fields, meter, params):
         quote=quote,
         provider=provider,
         fetched_at=datetime.now(UTC),
-        cost=meter.cost,
+        cost=meter.cost - start_cost,
         research_run_id=run.id,
     )
     db.add(fact)

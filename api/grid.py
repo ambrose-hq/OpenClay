@@ -51,7 +51,7 @@ def grid(table_id: int, db: Database):
     run = db.scalar(
         select(Run)
         .filter_by(table_id=table_id, scenario_id=None)
-        .order_by(Run.id.desc())
+        .order_by((Run.status == "running").desc(), Run.id.desc())
         .limit(1)
     )
     scenarios = [

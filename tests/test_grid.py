@@ -16,3 +16,16 @@ def test_grid(client, db):
     assert row["values"][str(col)] is True
     history = client.get(f"/tables/{t}/cells/{row['id']}/{col}").json()
     assert history[0]["current"] and history[0]["evidence"][0]["quote"] == "430"
+
+
+def test_grid_shows_resumed_run(client):
+    t, *_ = setup(client)
+    path = f"/tables/{t}"
+    limits = {"budget": 0, "cell_budget": 0}
+    ids = []
+    for _ in range(2):
+        rid = client.post(path + "/runs", json=limits).json()["id"]
+        ids.append(rid)
+        assert client.post(f"/runs/{rid}/stop").is_success
+    assert client.post(f"/runs/{ids[0]}/resume").is_success
+    assert client.get(path).json()["run"]["id"] == ids[0]

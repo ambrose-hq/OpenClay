@@ -96,9 +96,9 @@ def snapshot(db, table_id):
     return rows, cols, live, stamp
 
 
-def evaluate(db, scenario, budget, refresh=None):
+def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     meta = scenario.versions
-    rows, cols, live, stamp = snapshot(db, scenario.table_id)
+    rows, cols, live, stamp = snapshot_data
     if meta["stamp"] != stamp:
         raise HTTPException(409, "Table changed. Create a fresh preview")
     target = cols[meta["column"]]
@@ -179,22 +179,12 @@ def evaluate(db, scenario, budget, refresh=None):
                 except Unsupported:
                     missing.append(name)
                 else:
-                    digest = inputs(
-                        row,
-                        {
-                            "version": item.recipe_version_hash,
-                            "params": item.params,
-                            "deps": {},
-                        },
-                        source,
-                        {},
-                    )[0]
                     fact = CellRun(
                         row_id=row.id,
                         column_id=cid,
                         table_id=row.table_id,
                         scenario_id=scenario.id,
-                        input_hash=digest,
+                        input_hash=expected,
                         recipe_version_hash=item.recipe_version_hash,
                         evidence_ids=ids,
                         cost=meter.cost - start,
@@ -221,7 +211,7 @@ def evaluate(db, scenario, budget, refresh=None):
                         estimate += rates[provider]
         digest, _, facts = inputs(row, stage, spec, parents)
         values = {name: fact.value for name, fact in facts.items()}
-        previous = existing.get((row.id, target.id))
+        previous = existing.get((row.id, target.id), current)
         after = None
         mode = "refresh"
         if not missing:
@@ -334,7 +324,8 @@ def get(db, sid, lock=False):
 @router.post("/tables/{table_id}/simulate")
 def simulate(table_id: int, body: Draft, db: Database):
     editable(db, table_id)
-    _, cols, _, stamp = snapshot(db, table_id)
+    snapshot_data = snapshot(db, table_id)
+    _, cols, _, stamp = snapshot_data
     target = cols.get(body.criterion.name)
     if not target or target.kind != "reasoning":
         raise HTTPException(422, "Choose a reasoning column")
@@ -357,15 +348,19 @@ def simulate(table_id: int, body: Draft, db: Database):
     )
     db.add(draft)
     db.flush()
-    return evaluate(db, draft, body.budget)
+    return evaluate(db, draft, body.budget, snapshot_data)
 
 
 @router.get("/scenarios/compare")
 def compare(db: Database, ids: Annotated[list[int], Query(min_length=2)]):
-    results = [report(get(db, i)) for i in ids]
-    if len({(r["table_id"], r["column"]) for r in results}) != 1:
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "Choose distinct scenarios")
+    scenarios = [get(db, i) for i in ids]
+    if len({(s.table_id, s.versions["column"]) for s in scenarios}) != 1:
         raise HTTPException(422, "Compare the same table and criterion")
-    return results
+    if len({s.versions["stamp"] for s in scenarios}) != 1:
+        raise HTTPException(409, "Create previews from the same table snapshot")
+    return [report(s) for s in scenarios]
 
 
 @router.get("/scenarios/{sid}")
@@ -383,6 +378,7 @@ def refresh(sid: int, body: Refresh, db: Database):
         db,
         s,
         body.budget,
+        snapshot(db, s.table_id),
         missing.intersection(body.row_ids) if body.row_ids else missing,
     )
 
