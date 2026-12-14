@@ -179,6 +179,7 @@ def enqueue(db, run):
                 select(CellRun.row_id, CellRun.id)
                 .where(
                     CellRun.column_id == stage["id"],
+                    CellRun.scenario_id.is_(None),
                     tuple_(CellRun.row_id, CellRun.input_hash).in_(
                         [(j.row_id, j.input_hash) for j in jobs]
                     ),

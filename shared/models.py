@@ -162,6 +162,9 @@ class Evidence(Base):
 
 
 class CellRun(Base):
+    scenario_id: Mapped[int | None] = mapped_column(
+        ForeignKey("scenarios.id"), index=True
+    )
     __tablename__ = "cell_runs"
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
