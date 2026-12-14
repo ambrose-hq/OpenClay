@@ -7,7 +7,17 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from shared.db import get_session
-from shared.models import Column, RecipeVersion, ResearchColumn, Run, Table
+from shared.formulas import parse
+from shared.models import (
+    Column,
+    ReasoningColumn,
+    RecipeVersion,
+    ResearchColumn,
+    Row,
+    Run,
+    Table,
+)
+from shared.runs import PlanError, plan
 
 router = APIRouter()
 Database = Annotated[Session, Depends(get_session)]
@@ -105,6 +115,10 @@ def save(db, table, body, spec, cls, existing=None):
         existing.recipe_version_hash = version(db, spec)
         existing.params = body.params
     db.flush()
+    try:
+        plan(db, table.id, [])
+    except PlanError as exc:
+        raise HTTPException(422, str(exc)) from None
     result = {
         "id": existing.id,
         "name": existing.name,
@@ -120,3 +134,82 @@ def save(db, table, body, spec, cls, existing=None):
 def research(table_id: int, body: Research, db: Database):
     table = editable(db, table_id)
     return save(db, table, body, research_spec(body, table), ResearchColumn)
+
+
+class Reasoning(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name
+    formula: str | None = Field(default=None, max_length=1000)
+    prompt: str | None = Field(default=None, max_length=1500)
+    depends_on: list[Name] = Field(default_factory=list)
+    params: dict[Name, str | int | float | bool] = Field(default_factory=dict)
+    model: str = Field(default="gpt-4o-mini", min_length=1, max_length=150)
+    provider: Literal["openai", "anthropic"] = "openai"
+
+
+def reasoning_spec(body, available):
+    if bool(body.formula) == bool(body.prompt):
+        raise HTTPException(422, "Supply one formula or judgement question")
+    if set(body.params) & set(available):
+        raise HTTPException(422, "Parameters cannot shadow columns")
+    spec = {"type": "reasoning", "inputs": []}
+    if body.formula:
+        try:
+            deps = parse(body.formula)[1] - body.params.keys()
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        spec["formula"] = body.formula
+    else:
+        deps = set(body.depends_on)
+        spec.update(prompt=body.prompt, provider=body.provider, model=body.model)
+    if not deps or not deps <= set(available) or body.name in deps:
+        raise HTTPException(422, "Reference existing fact columns by name")
+    spec["depends_on"] = sorted(deps)
+    return spec
+
+
+@router.post("/tables/{table_id}/reasoning", status_code=201)
+def reasoning(table_id: int, body: Reasoning, db: Database):
+    table = editable(db, table_id)
+    names = db.scalars(select(Column.name).filter_by(table_id=table.id)).all()
+    return save(db, table, body, reasoning_spec(body, names), ReasoningColumn)
+
+
+@router.put("/tables/{table_id}/columns/{column_id}")
+def edit(table_id: int, column_id: int, body: Research | Reasoning, db: Database):
+    table = editable(db, table_id)
+    col = db.get(Column, column_id)
+    if col is None or col.table_id != table.id:
+        raise HTTPException(404, "Unknown column")
+    if body.name != col.name or isinstance(body, Research) != isinstance(
+        col, ResearchColumn
+    ):
+        raise HTTPException(422, "Keep column name and type")
+    if isinstance(body, Research):
+        spec = research_spec(body, table)
+    else:
+        names = db.scalars(select(Column.name).filter_by(table_id=table.id)).all()
+        spec = reasoning_spec(body, names)
+    return save(db, table, body, spec, type(col), col)
+
+
+class EditRow(BaseModel):
+    inputs: dict[str, str] = Field(default_factory=dict)
+    tags: list[str] | None = None
+
+
+@router.patch("/tables/{table_id}/rows/{row_id}")
+def edit_input(table_id: int, row_id: int, body: EditRow, db: Database):
+    table = editable(db, table_id)
+    row = db.get(Row, row_id)
+    if row is None or row.table_id != table.id:
+        raise HTTPException(404, "Unknown row")
+    if table.row_key_field in body.inputs or not body.inputs.keys() <= set(
+        table.input_fields
+    ):
+        raise HTTPException(422, "Only edit non-key input fields")
+    row.inputs = {**row.inputs, **body.inputs}
+    if body.tags is not None:
+        row.segment_tags = body.tags
+    db.commit()
+    return {"id": row.id, "inputs": row.inputs, "tags": row.segment_tags}
