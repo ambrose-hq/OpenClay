@@ -1,7 +1,10 @@
 x-backend: &backend
   build: .
+  volumes:
+    - keys:/var/lib/openclay
   environment:
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-development}
+    OPENCLAY_KEY_FILE: /var/lib/openclay/master.key
     OPENCLAY_ENCRYPTION_KEY: ${OPENCLAY_ENCRYPTION_KEY:-}
     OPENCLAY_WORKERS: ${OPENCLAY_WORKERS:-8}
     OPENCLAY_MODEL: ${OPENCLAY_MODEL:-gpt-4o-mini}
@@ -30,7 +33,7 @@ services:
 
   api:
     <<: *backend
-    command: ["sh", "-c", "alembic upgrade head && exec uvicorn api.main:app --host 0.0.0.0"]
+    command: ["sh", "-c", "python -m shared.init_key && alembic upgrade head && exec uvicorn api.main:app --host 0.0.0.0"]
     ports: ["127.0.0.1:8000:8000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
@@ -50,3 +53,4 @@ services:
 
 volumes:
   pgdata:
+  keys:

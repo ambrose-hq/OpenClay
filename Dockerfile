@@ -10,5 +10,6 @@ COPY worker worker
 COPY shared shared
 COPY clients clients
 COPY tests tests
+RUN mkdir -p /var/lib/openclay && chown 10001 /var/lib/openclay && chmod 700 /var/lib/openclay
 USER 10001
 CMD ["python", "-m", "worker"]

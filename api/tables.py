@@ -30,3 +30,53 @@ def create(body: NewTable, db: Database):
     db.add(table)
     db.commit()
     return {"table_id": table.id}
+
+
+@router.delete("/tables/{table_id}", status_code=204)
+def delete_table(table_id: int, confirm: str, db: Database):
+    from sqlalchemy import delete, select, text
+
+    from api.columns import editable
+    from shared.models import (
+        Cell,
+        CellRun,
+        CellRunEvidence,
+        Column,
+        Evidence,
+        Job,
+        Receipt,
+        Row,
+        Run,
+        Scenario,
+    )
+
+    table = editable(db, table_id)
+    if confirm != table.name:
+        raise HTTPException(409, "Confirm the exact table name")
+    jobs = select(Job.id).join(Run).where(Run.table_id == table_id)
+    if db.scalar(
+        select(Receipt.job_id).where(Receipt.job_id.in_(jobs), Receipt.result.is_(None))
+    ):
+        raise HTTPException(409, "Resolve outstanding charges before deleting")
+    db.execute(
+        text("SELECT set_config('openclay.delete_table',:id,true)"),
+        {"id": str(table_id)},
+    )
+    db.execute(delete(Receipt).where(Receipt.job_id.in_(jobs)))
+    db.execute(
+        delete(Job).where(Job.run_id.in_(select(Run.id).filter_by(table_id=table_id)))
+    )
+    db.execute(
+        delete(Cell).where(Cell.row_id.in_(select(Row.id).filter_by(table_id=table_id)))
+    )
+    db.execute(
+        delete(CellRunEvidence).where(
+            CellRunEvidence.cell_run_id.in_(
+                select(CellRun.id).filter_by(table_id=table_id)
+            )
+        )
+    )
+    for model in (CellRun, Evidence, Run, Scenario, Column, Row):
+        db.execute(delete(model).filter_by(table_id=table_id))
+    db.delete(table)
+    db.commit()
