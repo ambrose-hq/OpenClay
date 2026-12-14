@@ -10,6 +10,7 @@ from shared.models import CellRun, Column, Job, Receipt, RecipeVersion, Row, Run
 from shared.provider_runtime import ProviderError, Result, price
 from shared.providers import Providers
 from shared.runs import enqueue, inputs, latest
+from worker.reasoning import judge
 from worker.research import Unsupported, research
 
 
@@ -140,6 +141,16 @@ def work_one(db: Session, execute=evaluate):
                     db, run, row, spec, fields, meter, stage["params"]
                 )
                 mode = "refresh"
+            elif spec.get("type") == "reasoning":
+                citations = sorted(
+                    {i for parent in parents.values() for i in parent.evidence_ids}
+                )
+                value, mode = judge(
+                    spec,
+                    stage["params"],
+                    {k: p.value for k, p in parents.items()},
+                    meter,
+                )
             else:
                 value, mode = execute(spec, stage["params"], fields, parents, meter)
             db.add(
