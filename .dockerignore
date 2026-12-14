@@ -2,6 +2,7 @@
 !requirements.txt
 !alembic.ini
 !api/
+!clients/
 !worker/
 !shared/
 !migrations/

@@ -1,0 +1,117 @@
+"""Shared operations. The caller controls the local server URL, never the model."""
+
+import os
+
+import httpx
+
+
+def request(method, path, body=None):
+    with httpx.Client(
+        base_url=os.getenv("OPENCLAY_URL", "http://127.0.0.1:8000"), timeout=300
+    ) as client:
+        response = client.request(method, path, json=body)
+        if not response.is_success:
+            raise ValueError(f"HTTP {response.status_code}: {response.text[:500]}")
+        return response.text if path.endswith("/export") else response.json()
+
+
+def create_table(
+    name: str,
+    row_key_field: str,
+    key_type: str = "text",
+    fields: list[str] | None = None,
+):
+    """Create an empty table with a domain or text key."""
+    return request(
+        "POST",
+        "/tables",
+        {
+            "fields": fields or [],
+            "name": name,
+            "row_key_field": row_key_field,
+            "key_type": key_type,
+        },
+    )
+
+
+def import_csv(
+    csv_text: str,
+    mapping: dict[str, str],
+    row_key_field: str,
+    table_id: int | None = None,
+    name: str = "Companies",
+    key_type: str | None = None,
+):
+    """Map CSV headers to fields and import rows into a new or existing table."""
+    path = f"/tables/{table_id}/import" if table_id is not None else "/tables/import"
+    return request(
+        "POST",
+        path,
+        {
+            "csv_text": csv_text,
+            "mapping": mapping,
+            "row_key_field": row_key_field,
+            "name": name,
+            "key_type": key_type,
+        },
+    )
+
+
+def add_column(table_id: int, kind: str, definition: dict):
+    """Add research (name, prompt, input_field, source) or reasoning (name, formula or prompt and depends_on)."""
+    if kind not in ("research", "reasoning"):
+        raise ValueError("Choose research or reasoning")
+    return request("POST", f"/tables/{table_id}/{kind}", definition)
+
+
+def run(table_id: int, budget: str = "0", cell_budget: str = "0"):
+    """Queue a run with explicit total and per-cell dollar limits."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/runs",
+        {"budget": budget, "cell_budget": cell_budget},
+    )
+
+
+def status(run_id: int):
+    """Check progress, spend and any pause reason."""
+    return request("GET", f"/runs/{run_id}")
+
+
+def simulate(table_id: int, name: str, criterion: dict, budget: str = "0"):
+    """Preview a new reasoning definition without changing live cells."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/simulate",
+        {"name": name, "criterion": criterion, "budget": budget},
+    )
+
+
+def compare(ids: list[int]):
+    """Compare at least two scenario IDs."""
+    return request(
+        "GET", "/scenarios/compare?" + "&".join(f"ids={int(i)}" for i in ids)
+    )
+
+
+def apply(scenario_id: int, segment: str | None = None):
+    """Apply a confirmed preview to a segment or the entire table."""
+    return request("POST", f"/scenarios/{scenario_id}/apply", {"segment": segment})
+
+
+def export(table_id: int):
+    """Return the current table as CSV text."""
+    return request("GET", f"/tables/{table_id}/export")
+
+
+operations = [
+    create_table,
+    import_csv,
+    add_column,
+    run,
+    status,
+    simulate,
+    compare,
+    apply,
+    export,
+]
