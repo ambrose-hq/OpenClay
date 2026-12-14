@@ -1,14 +1,23 @@
-"""Idle until the job runner is implemented."""
-
 import logging
 import signal
 from threading import Event
 
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
 from shared.db import engine
+from worker.engine import work_one
 
 stop = Event()
 signal.signal(signal.SIGTERM, lambda *_: stop.set())
-with engine.connect() as conn:
-    conn.exec_driver_sql("SELECT 1")
-logging.getLogger(__name__).warning("Worker connected. Waiting for shutdown.")
-stop.wait()
+log = logging.getLogger(__name__)
+while not stop.is_set():
+    try:
+        with Session(engine) as db, db.begin():
+            worked = work_one(db)
+        if not worked:
+            stop.wait(1)
+    except SQLAlchemyError:
+        # Never log bound SQL parameters or provider responses.
+        log.error("Database operation failed. Retrying in five seconds.")
+        stop.wait(5)

@@ -36,3 +36,9 @@ def test_input_hash_tracks_each_dependency(change):
         "v1", {"domain": "a.org", "country": "US"}, {"size": "a"}, "m"
     )
     assert digest != input_hash(**(args | change))
+
+
+def test_column_params_affect_hash():
+    assert input_hash("v", {}, {}, None, {"limit": 1}) != input_hash(
+        "v", {}, {}, None, {"limit": 2}
+    )

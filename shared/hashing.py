@@ -20,6 +20,7 @@ def input_hash(
     row_inputs: dict,
     upstream_hashes: dict[str, str],
     model_id: str | None,
+    params: dict | None = None,
 ) -> str:
     """Callers supply only the fields and named dependencies read by this recipe."""
     return content_hash(
@@ -28,6 +29,7 @@ def input_hash(
             "inputs": row_inputs,
             "upstream": upstream_hashes,
             "model": model_id,
+            **({"params": params} if params else {}),
         }
     )
 

@@ -67,6 +67,7 @@ class Column(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int] = mapped_column(ForeignKey("tables.id"))
     name: Mapped[str]
+    params: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     kind: Mapped[str]
     recipe_version_hash: Mapped[str] = mapped_column(
         ForeignKey("recipe_versions.content_hash")
@@ -220,3 +221,27 @@ class ProviderKey(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     provider: Mapped[str] = mapped_column(unique=True)
     ciphertext: Mapped[bytes] = mapped_column(deferred=True)
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"))
+    row_id: Mapped[int] = mapped_column(ForeignKey("rows.id"))
+    column_id: Mapped[int] = mapped_column(ForeignKey("columns.id"))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(default="pending")
+    __table_args__ = (
+        UniqueConstraint("run_id", "column_id", "row_id"),
+        Index("ix_jobs_ready", "run_id", "status", "id"),
+    )
+
+
+class Receipt(Base):
+    """Durable dispatch intent, then replayable result, independent of the job transaction."""
+
+    __tablename__ = "receipts"
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    step: Mapped[str] = mapped_column(primary_key=True)
+    cost: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    result: Mapped[dict | None] = mapped_column(JSONB)
