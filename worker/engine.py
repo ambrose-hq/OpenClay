@@ -1,15 +1,15 @@
 """One transaction per cell. Provider receipts survive a rollback of that transaction."""
 
-from decimal import Decimal
+from decimal import ROUND_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.credentials import CredentialError
 from shared.models import CellRun, Column, Job, Receipt, RecipeVersion, Row, Run
-from shared.provider_runtime import ProviderError, Result, price
+from shared.provider_runtime import LostResponse, ProviderError, Result, price
 from shared.providers import Providers
-from shared.runs import enqueue, inputs, latest
+from shared.runs import enqueue, inputs, latest, reserved
 from worker.reasoning import judge
 from worker.research import Unsupported, research
 
@@ -24,10 +24,8 @@ class Meter:
     def __init__(self, db, run, job):
         self.bind = db.get_bind()
         self.job_id = job.id
-        self.limit = min(
-            Decimal(run.scope["cell_budget"]),
-            Decimal(run.budget) - Decimal(run.checkpoint["spent"]),
-        )
+        self.run_id = run.id
+        self.limit = Decimal(run.scope["cell_budget"])
         self.entries = {
             r.step: r for r in db.scalars(select(Receipt).filter_by(job_id=job.id))
         }
@@ -41,6 +39,8 @@ class Meter:
             item = self.entries[step]
             if item.result is None:
                 raise Pause("unconfirmed provider charge")
+            if item.result.get("_failed"):
+                raise ProviderError("Previously failed")
             return Result(item.result, item.cost)
         if ceiling < 0:
             raise ValueError("Invalid cost ceiling")
@@ -49,9 +49,19 @@ class Meter:
         with Session(
             self.bind, expire_on_commit=False, join_transaction_mode="create_savepoint"
         ) as ledger:
+            ceiling = ceiling.quantize(Decimal("0.00000001"), rounding=ROUND_UP)
             receipt = Receipt(job_id=self.job_id, step=step, cost=ceiling)
             if ceiling:
-                if self.cost + ceiling > self.limit:
+                # Hold the run lock only while checking and committing a reservation.
+                run = ledger.get(Run, self.run_id, with_for_update={"key_share": True})
+                if run.status != "running":
+                    raise Pause("stopped")
+                outstanding = reserved(ledger, run.id)
+                if (
+                    self.cost + ceiling > self.limit
+                    or Decimal(run.checkpoint["spent"]) + outstanding + ceiling
+                    > run.budget
+                ):
                     raise Pause("budget")
                 ledger.add(receipt)
                 ledger.commit()
@@ -64,9 +74,16 @@ class Meter:
                     ledger.commit()
                     self.entries.pop(step)
                 raise
-            except ProviderError:
+            except LostResponse:
                 if ceiling:
                     raise Pause("unconfirmed provider charge") from None
+                raise
+            except ProviderError as error:
+                receipt.cost = error.cost
+                receipt.result = {"_failed": True}
+                ledger.add(receipt)
+                ledger.commit()
+                self.entries[step] = receipt
                 raise
             if not 0 <= result.cost <= ceiling:
                 raise Pause("provider exceeded reservation")
@@ -97,26 +114,18 @@ def evaluate(spec, params, fields, parents, meter):
 
 
 def work_one(db: Session, execute=evaluate):
-    # Serialize budgets within a run. Other workers can claim other runs.
-    run = db.scalar(
-        select(Run)
-        .filter_by(status="running")
-        .order_by(Run.id)
-        .with_for_update(skip_locked=True)
-        .limit(1)
-    )
-    if run is None:
-        return False
+    # NO KEY UPDATE permits FK checks by the independent receipt writer.
     job = db.scalar(
         select(Job)
-        .filter_by(run_id=run.id, status="pending")
-        .order_by(Job.id)
-        .with_for_update(skip_locked=True, key_share=True)
+        .join(Run)
+        .where(Run.status == "running", Job.status == "pending")
+        .order_by(Job.run_id, Job.id)
+        .with_for_update(of=Job, skip_locked=True, key_share=True)
         .limit(1)
     )
     if job is None:
-        enqueue(db, run)
-        return True
+        return False
+    run = db.get(Run, job.run_id)
     state = run.checkpoint.copy()
     stage = run.scope["stages"][state["stage"]]
     spec = db.get(RecipeVersion, stage["version"]).spec
@@ -125,6 +134,7 @@ def work_one(db: Session, execute=evaluate):
     history = latest(db, [row.id], [column.id, *stage["deps"].values()]).get(row.id, {})
     digest, fields, parents = inputs(row, stage, spec, history)
     meter = Meter(db, run, job)
+    pause = None
     try:
         if (
             digest != job.input_hash
@@ -169,17 +179,25 @@ def work_one(db: Session, execute=evaluate):
             )
             job.status = "done"
     except Pause as exc:
-        run.status = "paused"
-        run.checkpoint = {**state, "reason": str(exc), "reserved": str(meter.cost)}
-        return True
+        pause = str(exc)
     except Unsupported:
         job.status = "unsupported"
     except (ProviderError, CredentialError, KeyError, TypeError, ValueError):
         job.status = "failed"
 
+    db.flush()
+    db.refresh(run, with_for_update={"key_share": True})
+    state = run.checkpoint.copy()
+    state["reserved"] = str(reserved(db, run.id))
+    if pause:
+        if run.status == "running":
+            run.status = "paused"
+            state["reason"] = pause
+        run.checkpoint = state
+        return True
     state[job.status] += 1
-    state.update(spent=str(Decimal(state["spent"]) + meter.cost), reserved="0")
-    if state["sampled"] < run.scope["sample_size"]:
+    state.update(spent=str(Decimal(state["spent"]) + meter.cost))
+    if run.status == "running" and state["sampled"] < run.scope["sample_size"]:
         state["sampled"] += 1
         state["bad"] += int(job.status in ("failed", "unsupported"))
         if (

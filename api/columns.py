@@ -1,3 +1,4 @@
+import os
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,8 +32,15 @@ class Research(BaseModel):
     source: Literal["web", "pdl", "input"] = "web"
     input_field: str
     value_type: Literal["number", "bool", "string", "date", "list"] | None = None
-    model: str = Field(default="gpt-4o-mini", min_length=1, max_length=150)
-    provider: Literal["openai", "anthropic"] = "openai"
+    model: str = Field(
+        default_factory=lambda: os.getenv("OPENCLAY_MODEL", "gpt-4o-mini"),
+        min_length=1,
+        max_length=150,
+    )
+    provider: Literal["openai", "anthropic"] = Field(
+        default_factory=lambda: os.getenv("OPENCLAY_PROVIDER", "openai"),
+        validate_default=True,
+    )
     params: dict[str, str | int | float | bool] = Field(default_factory=dict)
 
 
@@ -45,7 +53,19 @@ def research_spec(body, table):
     numeric = any(
         w in q for w in ("how many", "number of", "employee count", "funding")
     )
-    boolean = q.split()[0] in {"is", "are", "does", "do", "has", "have", "can"}
+    boolean = q.split()[0] in {
+        "is",
+        "are",
+        "does",
+        "do",
+        "has",
+        "have",
+        "can",
+        "did",
+        "was",
+        "were",
+        "will",
+    }
     kind = body.value_type or ("number" if numeric else "bool" if boolean else "string")
     spec = {
         "type": "research",
@@ -143,8 +163,15 @@ class Reasoning(BaseModel):
     prompt: str | None = Field(default=None, max_length=1500)
     depends_on: list[Name] = Field(default_factory=list)
     params: dict[Name, str | int | float | bool] = Field(default_factory=dict)
-    model: str = Field(default="gpt-4o-mini", min_length=1, max_length=150)
-    provider: Literal["openai", "anthropic"] = "openai"
+    model: str = Field(
+        default_factory=lambda: os.getenv("OPENCLAY_MODEL", "gpt-4o-mini"),
+        min_length=1,
+        max_length=150,
+    )
+    provider: Literal["openai", "anthropic"] = Field(
+        default_factory=lambda: os.getenv("OPENCLAY_PROVIDER", "openai"),
+        validate_default=True,
+    )
 
 
 def reasoning_spec(body, available):

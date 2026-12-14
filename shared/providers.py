@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 
 from shared.credentials import credential, reveal
 from shared.pages import fetch_page
-from shared.provider_runtime import ProviderError, Result, Throttled, cached, price
+from shared.provider_runtime import (
+    LostResponse,
+    ProviderError,
+    Result,
+    Throttled,
+    cached,
+    price,
+)
 
 
 class Chat(Protocol):
@@ -94,6 +101,8 @@ class Providers:
                 if secret and secret in json.dumps(body, ensure_ascii=False):
                     raise ProviderError("Unsafe provider response")
                 return decode(body)
+            except httpx.TransportError:
+                raise LostResponse("No provider response") from None
             except (
                 httpx.HTTPError,
                 KeyError,
@@ -138,28 +147,35 @@ class Providers:
             ]
 
             def decode(body):
-                if anthropic:
-                    message = next(
-                        (
-                            part["text"]
-                            for part in body["content"]
-                            if part["type"] == "text"
-                        ),
-                        "",
-                    )
-                    fields = ("input_tokens", "output_tokens")
-                else:
-                    message = body["choices"][0]["message"]["content"]
-                    fields = ("prompt_tokens", "completion_tokens")
+                fields = (
+                    ("input_tokens", "output_tokens")
+                    if anthropic
+                    else ("prompt_tokens", "completion_tokens")
+                )
                 tokens = [body["usage"][field] for field in fields]
-                value = json.loads(message)
-                if not isinstance(value, dict) or any(
-                    type(n) is not int or n < 0 for n in tokens
-                ):
-                    raise ProviderError("Expected JSON object and token counts")
+                if any(type(n) is not int or n < 0 for n in tokens):
+                    raise ProviderError("Invalid token counts")
                 cost = (rates[0] * tokens[0] + rates[1] * tokens[1]) / Decimal(
                     1_000_000
                 )
+                try:
+                    message = (
+                        next(
+                            (
+                                part["text"]
+                                for part in body["content"]
+                                if part["type"] == "text"
+                            ),
+                            "",
+                        )
+                        if anthropic
+                        else body["choices"][0]["message"]["content"]
+                    )
+                    value = json.loads(message)
+                    if not isinstance(value, dict):
+                        raise TypeError
+                except (ValueError, KeyError, TypeError, IndexError):
+                    raise ProviderError("Invalid model content", cost) from None
                 return Result(
                     {
                         "json": value,

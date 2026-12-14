@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.db import get_session
-from shared.models import Run, Table
-from shared.runs import PlanError, start
+from shared.models import Job, Receipt, Run, Table
+from shared.runs import PlanError, enqueue, reserved, start
 
 router = APIRouter()
 Database = Annotated[Session, Depends(get_session)]
@@ -52,7 +52,46 @@ def create(table_id: int, body: Start, db: Database):
 
 @router.get("/runs/{run_id}")
 def status(run_id: int, db: Database):
-    return summary(db.get(Run, run_id))
+    data = summary(db.get(Run, run_id))
+    data["reserved"] = str(reserved(db, run_id))
+    if data["status"] == "paused":
+        data["unconfirmed"] = [
+            {"job_id": r.job_id, "step": r.step, "reserved": str(r.cost)}
+            for r in db.scalars(
+                select(Receipt)
+                .join(Job)
+                .filter(
+                    Job.run_id == run_id,
+                    Job.status == "pending",
+                    Receipt.result.is_(None),
+                )
+            )
+        ]
+    return data
+
+
+class Resolution(BaseModel):
+    job_id: int
+    step: str
+    outcome: Literal["charged", "not charged"]
+
+
+@router.post("/runs/{run_id}/resolve")
+def resolve(run_id: int, body: Resolution, db: Database):
+    job = db.scalar(
+        select(Job)
+        .filter_by(id=body.job_id, run_id=run_id, status="pending")
+        .with_for_update(skip_locked=True)
+    )
+    run = db.get(Run, run_id, with_for_update={"key_share": True})
+    receipt = db.get(Receipt, (body.job_id, body.step)) if job else None
+    if not run or run.status != "paused" or not receipt or receipt.result is not None:
+        raise HTTPException(409, "Choose an unresolved paused receipt")
+    receipt.result = {"_failed": True, "outcome": body.outcome}
+    if body.outcome == "not charged":
+        receipt.cost = 0
+    db.commit()
+    return status(run_id, db)
 
 
 @router.post("/runs/{run_id}/{action}")
@@ -62,21 +101,25 @@ def control(
     db: Database,
     limits: Limits | None = None,
 ):
-    run = db.get(Run, run_id, with_for_update=True)
+    run = db.get(Run, run_id, with_for_update={"key_share": True})
     if not run:
         raise HTTPException(404, "Unknown run")
     if action == "stop" and run.status == "running":
         run.status = "stopped"
     elif action == "resume" and run.status in ("stopped", "paused"):
-        db.get(Table, run.table_id, with_for_update=True)
+        db.get(Table, run.table_id, with_for_update={"key_share": True})
         if db.scalar(select(Run.id).filter_by(table_id=run.table_id, status="running")):
             raise HTTPException(409, "Table already running")
         if limits:
-            if limits.budget < Decimal(run.checkpoint["spent"]):
+            if limits.budget < Decimal(run.checkpoint["spent"]) + reserved(db, run_id):
                 raise HTTPException(422, "Budget below spend")
             run.budget = limits.budget
             run.scope = {**run.scope, **limits.model_dump(mode="json")}
         run.status = "running"
+        if not db.scalar(
+            select(Job.id).filter_by(run_id=run_id, status="pending").limit(1)
+        ):
+            enqueue(db, run)
         run.checkpoint = {**run.checkpoint, "reason": None}
     else:
         raise HTTPException(409, "Run cannot make this transition")
