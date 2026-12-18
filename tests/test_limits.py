@@ -10,7 +10,7 @@ def request(peer, forwarded=None):
 
 def test_forwarded_address_is_trusted_only_from_a_private_hop():
     assert limits.client_ip(request("172.18.0.5", "203.0.113.9, 172.18.0.4")) == "203.0.113.9"
-    assert limits.client_ip(request("198.51.100.7", "203.0.113.9")) == "198.51.100.7"
+    assert limits.client_ip(request("8.8.8.8", "203.0.113.9")) == "8.8.8.8"
     assert limits.client_ip(request("172.18.0.5")) == "172.18.0.5"
 
 
