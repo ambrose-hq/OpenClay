@@ -5,7 +5,7 @@ remembers its work. Partners connect their agents and tools to it in three ways:
 
 | Way in | Best for | Status |
 |---|---|---|
-| **Online MCP** at `https://mcp.<domain>/mcp` | AI agents (Claude, agent platforms) | Live, with access keys |
+| **Online MCP** at `https://mcp.<domain>/mcp` | AI agents (Claude, agent platforms) | Live, with access keys or OAuth |
 | **HTTP API** at `https://api.<domain>` | Your own backend | Live. A versioned `/v1` API with an OpenAPI spec is coming |
 | **CLI** (`python -m clients`) | Scripts and local work | Live |
 
@@ -16,8 +16,8 @@ workspace's tables, runs, keys and results.
 
 ### 1. Get an access key
 
-An owner creates access keys while signed in. Today you sign in with the
-owner session that the server prints at setup. Google and email sign-in are coming.
+An owner signs in at `https://app.<domain>/sign-in` (Google or an emailed link),
+then creates a key in the account menu. Or, with a signed-in session, use the API:
 
 ```sh
 curl -X POST https://api.<domain>/v1/access-keys \
@@ -47,10 +47,13 @@ claude mcp add --transport http open-prospect https://mcp.<domain>/mcp \
 **Any MCP client:** use the URL `https://mcp.<domain>/mcp`, the streamable HTTP
 transport, and the header `Authorization: Bearer <access key>`.
 
-Clients that only support OAuth sign-in (for example connectors added in a chat
-app's settings) can connect once OAuth for MCP ships. The server already
-publishes its protected-resource metadata at
-`/.well-known/oauth-protected-resource/mcp`.
+**Clients that sign in with OAuth** (for example connectors added in a chat
+app's settings) need only the URL `https://mcp.<domain>/mcp`. The client finds
+the authorization server at `https://app.<domain>`, registers itself, and opens
+a consent page. There, a signed-in user approves access to their current
+workspace. Access tokens last 15 minutes and refresh tokens rotate. Removing a
+user from the workspace cuts off their agents immediately. Revoke a client's
+access through `POST https://app.<domain>/revoke`.
 
 ### 3. Try the core loop
 
