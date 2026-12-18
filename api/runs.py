@@ -52,7 +52,7 @@ def create(table_id: int, body: Start, db: Database):
 
 @router.get("/runs/{run_id}")
 def status(run_id: int, db: Database):
-    data = summary(db.get(Run, run_id))
+    data = summary(db.get(Run, run_id, populate_existing=True))
     data["reserved"] = str(reserved(db, run_id))
     if data.get("failed"):
         data["conflicts"] = [
@@ -93,7 +93,11 @@ def resolve(run_id: int, body: Resolution, db: Database):
         .with_for_update(skip_locked=True)
     )
     run = db.get(Run, run_id, with_for_update={"key_share": True})
-    receipt = db.get(Receipt, (body.job_id, body.step)) if job else None
+    receipt = (
+        db.get(Receipt, (body.job_id, body.step), populate_existing=True)
+        if job
+        else None
+    )
     if not run or run.status != "paused" or not receipt or receipt.result is not None:
         raise HTTPException(409, "Choose an unresolved paused receipt")
     receipt.result = {"_failed": True, "outcome": body.outcome}

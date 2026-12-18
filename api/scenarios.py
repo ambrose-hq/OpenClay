@@ -18,7 +18,6 @@ from shared.models import (
     Cell,
     CellRun,
     Column,
-    RecipeVersion,
     ResponseCache,
     Row,
     Run,
@@ -26,6 +25,7 @@ from shared.models import (
 )
 from shared.provider_runtime import ProviderError
 from shared.runs import SegmentConflict, inputs, segment_rule
+from shared.workspaces import recipe_spec, workspace_id
 from worker.reasoning import judge
 from worker.research import Unsupported, research
 
@@ -123,9 +123,9 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             )
         ).all()
     )
-    specs = {k: db.get(RecipeVersion, cols[k].recipe_version_hash).spec for k in deps}
+    specs = {k: recipe_spec(db, cols[k].recipe_version_hash) for k in deps}
     baseline = {
-        version: db.get(RecipeVersion, version).spec
+        version: recipe_spec(db, version)
         for version in {target.recipe_version_hash}
         | {rule["recipe_version_hash"] for rule in target.segment_rules}
     }
@@ -296,7 +296,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             }
         )
     if pending:
-        db.execute(insert(CellRun), pending)
+        db.execute(insert(CellRun).values(workspace_id=workspace_id(db)), pending)
     if refresh is not None:
         run.status = "completed"
         run.checkpoint = {"spent": str(meter.cost)}
@@ -348,7 +348,7 @@ def report(s):
 
 
 def get(db, sid, lock=False):
-    s = db.get(Scenario, sid, with_for_update=lock)
+    s = db.get(Scenario, sid, populate_existing=True, with_for_update=lock)
     if not s:
         raise HTTPException(404, "Unknown scenario")
     if lock:
@@ -487,7 +487,12 @@ def apply(sid: int, body: Apply, db: Database):
 
 def point(db, pointers):
     for index in range(0, len(pointers), 1000):
-        stmt = upsert(Cell).values(pointers[index : index + 1000])
+        stmt = upsert(Cell).values(
+            [
+                dict(p, workspace_id=workspace_id(db))
+                for p in pointers[index : index + 1000]
+            ]
+        )
         db.execute(
             stmt.on_conflict_do_update(
                 index_elements=[Cell.row_id, Cell.column_id],

@@ -20,7 +20,8 @@ change only the host port in the corresponding Compose mapping.
 The API migrates PostgreSQL and generates a Fernet key in the persistent
 `keys` volume on first start. Back up that volume separately from `pgdata`.
 Use `docker compose down` to stop and keep both volumes.
-This is an unauthenticated, single-workspace app. Keep it on a trusted local machine.
+By default the API uses one local workspace without authentication. Keep this
+configuration on a trusted local machine.
 
 ## Try the sample
 
@@ -91,6 +92,37 @@ With `OPENCLAY_AUTH=off` there is no token check, and the server refuses any
 address that is not loopback. The CLI and stdio server send `OPENCLAY_TOKEN`
 as the bearer token when it is set.
 
+## Workspace access
+
+Migration 0008 puts existing data in the Default workspace. Back up the database
+before upgrading. Downgrading removes accounts and keys and is blocked if a
+second workspace exists.
+
+Set `OPENCLAY_AUTH=on` on the API to require bearer credentials for data routes.
+In Compose, run `OPENCLAY_AUTH=on docker compose up --build`. The health check
+remains public. The current web UI expects local mode.
+
+From a trusted terminal, run
+`docker compose exec api python -m shared.auth owner@example.com` with your
+own address. This creates the first owner of the Default workspace or issues
+a fresh session to an existing owner. The command prints a 12-hour bearer
+token once. Keep it private.
+
+Send `Authorization: Bearer <token>` with each request. The server derives the
+workspace and role from the credential and its current membership.
+
+| Request | Result |
+|---|---|
+| `GET /v1/me` | User, workspace ID, role and scopes for a valid session or access key |
+| `POST /v1/access-keys` with `{"name":"integration"}` | New access key, including its token this one time |
+| `GET /v1/access-keys` | Names, IDs and masked keys for the current workspace |
+| `DELETE /v1/access-keys/{id}` | Revoke a key immediately |
+
+Managing keys requires an owner session. Access keys can read and write
+workspace data until revoked or their membership is removed. Use an access
+key for the CLI or MCP. With `OPENCLAY_AUTH=off`, local data routes use the
+Default workspace and `/v1/me` rejects token verification.
+
 ## Local development
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume
@@ -137,7 +169,7 @@ compare trimmed case-sensitive text instead.
 
 ## Provider setup
 
-Use only on a trusted local machine. This single-workspace API has no sign-in.
+Use the default configuration only on a trusted local machine.
 Outside Compose, generate a Fernet key once with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
 in a Python environment with the project dependencies. Store it securely as
 `OPENCLAY_ENCRYPTION_KEY` in the backend environment and keep a backup separate

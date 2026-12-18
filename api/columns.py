@@ -19,6 +19,7 @@ from shared.models import (
     Table,
 )
 from shared.runs import PlanError, plan
+from shared.workspaces import workspace_id
 
 router = APIRouter()
 Database = Annotated[Session, Depends(get_session)]
@@ -117,7 +118,9 @@ def version(db, spec):
     recipe = RecipeVersion(spec)
     db.execute(
         insert(RecipeVersion)
-        .values(spec=spec, content_hash=recipe.content_hash)
+        .values(
+            workspace_id=workspace_id(db), spec=spec, content_hash=recipe.content_hash
+        )
         .on_conflict_do_nothing()
     )
     return recipe.content_hash
@@ -205,7 +208,7 @@ def reasoning(table_id: int, body: Reasoning, db: Database):
 @router.put("/tables/{table_id}/columns/{column_id}")
 def edit(table_id: int, column_id: int, body: Research | Reasoning, db: Database):
     table = editable(db, table_id)
-    col = db.get(Column, column_id)
+    col = db.get(Column, column_id, populate_existing=True)
     if col is None or col.table_id != table.id:
         raise HTTPException(404, "Unknown column")
     if body.name != col.name or isinstance(body, Research) != isinstance(
@@ -228,7 +231,7 @@ class EditRow(BaseModel):
 @router.patch("/tables/{table_id}/rows/{row_id}")
 def edit_input(table_id: int, row_id: int, body: EditRow, db: Database):
     table = editable(db, table_id)
-    row = db.get(Row, row_id)
+    row = db.get(Row, row_id, populate_existing=True)
     if row is None or row.table_id != table.id:
         raise HTTPException(404, "Unknown row")
     if table.row_key_field in body.inputs or not body.inputs.keys() <= set(

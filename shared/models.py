@@ -23,31 +23,94 @@ from shared.db import Base
 from shared.hashing import content_hash
 
 
-class Table(Base):
+class Workspace(Base):
+    __tablename__ = "workspaces"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(unique=True)
+
+
+class Membership(Base):
+    __tablename__ = "memberships"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    role: Mapped[str]
+    __table_args__ = (CheckConstraint("role IN ('owner', 'member')"),)
+
+
+class AccessKey(Base):
+    __tablename__ = "access_keys"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int]
+    user_id: Mapped[int]
+    kind: Mapped[str]
+    name: Mapped[str]
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    suffix: Mapped[str] = mapped_column(String(4))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "user_id"],
+            ["memberships.workspace_id", "memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("kind IN ('session','access')"),
+        CheckConstraint("kind != 'session' OR expires_at IS NOT NULL"),
+    )
+
+
+class WorkspaceOwned:
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id"), server_default="1"
+    )
+
+
+def workspace_ref(field, parent):
+    return ForeignKeyConstraint(
+        ["workspace_id", field], [f"{parent}.workspace_id", f"{parent}.id"]
+    )
+
+
+class Table(WorkspaceOwned, Base):
     __tablename__ = "tables"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
     row_key_field: Mapped[str]
     key_type: Mapped[str] = mapped_column(default="text")
     input_fields: Mapped[list] = mapped_column(JSONB, default=list)
-    __table_args__ = (CheckConstraint("key_type IN ('text', 'domain')"),)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id"),
+        CheckConstraint("key_type IN ('text', 'domain')"),
+    )
 
 
-class Row(Base):
+class Row(WorkspaceOwned, Base):
     __tablename__ = "rows"
     id: Mapped[int] = mapped_column(primary_key=True)
-    table_id: Mapped[int] = mapped_column(ForeignKey("tables.id"))
+    table_id: Mapped[int]
     row_key: Mapped[str]
     inputs: Mapped[dict] = mapped_column(JSONB)
     segment_tags: Mapped[list] = mapped_column(JSONB, default=list)
     __table_args__ = (
+        workspace_ref("table_id", "tables"),
+        UniqueConstraint("workspace_id", "id"),
         UniqueConstraint("table_id", "row_key"),
         UniqueConstraint("table_id", "id"),
     )
 
 
-class RecipeVersion(Base):
+class RecipeVersion(WorkspaceOwned, Base):
     __tablename__ = "recipe_versions"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id"), primary_key=True, server_default="1"
+    )
     content_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     spec: Mapped[dict] = mapped_column(JSONB)
 
@@ -62,22 +125,26 @@ def check_recipe_hash(mapper, connection, recipe):
         raise ValueError("Recipe spec changed after hashing")
 
 
-class Column(Base):
+class Column(WorkspaceOwned, Base):
     __tablename__ = "columns"
     id: Mapped[int] = mapped_column(primary_key=True)
-    table_id: Mapped[int] = mapped_column(ForeignKey("tables.id"))
+    table_id: Mapped[int]
     name: Mapped[str]
     params: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     segment_rules: Mapped[list] = mapped_column(JSONB, server_default="[]")
     kind: Mapped[str]
-    recipe_version_hash: Mapped[str] = mapped_column(
-        ForeignKey("recipe_versions.content_hash")
-    )
+    recipe_version_hash: Mapped[str] = mapped_column(String(64))
     __mapper_args__: ClassVar[dict] = {
         "polymorphic_on": "kind",
         "polymorphic_abstract": True,
     }
     __table_args__ = (
+        workspace_ref("table_id", "tables"),
+        UniqueConstraint("workspace_id", "id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "recipe_version_hash"],
+            ["recipe_versions.workspace_id", "recipe_versions.content_hash"],
+        ),
         UniqueConstraint("table_id", "id"),
         UniqueConstraint("table_id", "name"),
         CheckConstraint("kind IN ('research', 'reasoning')"),
@@ -96,32 +163,39 @@ class ReasoningColumn(Column):
     __mapper_args__: ClassVar[dict] = {"polymorphic_identity": "reasoning"}
 
 
-class Scenario(Base):
+class Scenario(WorkspaceOwned, Base):
     __tablename__ = "scenarios"
     id: Mapped[int] = mapped_column(primary_key=True)
-    table_id: Mapped[int] = mapped_column(ForeignKey("tables.id"))
+    table_id: Mapped[int]
     name: Mapped[str]
     versions: Mapped[dict] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(default="draft")
-    __table_args__ = (CheckConstraint("status IN ('draft','applied')"),)
+    __table_args__ = (
+        workspace_ref("table_id", "tables"),
+        UniqueConstraint("workspace_id", "id"),
+        CheckConstraint("status IN ('draft','applied')"),
+    )
 
 
-class Run(Base):
+class Run(WorkspaceOwned, Base):
     __tablename__ = "runs"
     id: Mapped[int] = mapped_column(primary_key=True)
-    table_id: Mapped[int] = mapped_column(ForeignKey("tables.id"))
-    scenario_id: Mapped[int | None] = mapped_column(ForeignKey("scenarios.id"))
+    table_id: Mapped[int]
+    scenario_id: Mapped[int | None]
     scope: Mapped[dict] = mapped_column(JSONB)
     budget: Mapped[Decimal] = mapped_column(Numeric(18, 8))
     status: Mapped[str] = mapped_column(default="pending")
     checkpoint: Mapped[dict] = mapped_column(JSONB, default=dict)
     __table_args__ = (
+        workspace_ref("table_id", "tables"),
+        workspace_ref("scenario_id", "scenarios"),
+        UniqueConstraint("workspace_id", "id"),
         CheckConstraint("budget >= 0"),
         UniqueConstraint("table_id", "id"),
     )
 
 
-class Evidence(Base):
+class Evidence(WorkspaceOwned, Base):
     __tablename__ = "evidence"
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
@@ -136,6 +210,8 @@ class Evidence(Base):
     cost: Mapped[Decimal] = mapped_column(Numeric(18, 8))
     research_run_id: Mapped[int]
     __table_args__ = (
+        workspace_ref("table_id", "tables"),
+        UniqueConstraint("workspace_id", "id"),
         ForeignKeyConstraint(["table_id", "row_id"], ["rows.table_id", "rows.id"]),
         ForeignKeyConstraint(
             ["table_id", "research_run_id"], ["runs.table_id", "runs.id"]
@@ -162,19 +238,15 @@ class Evidence(Base):
     )
 
 
-class CellRun(Base):
-    scenario_id: Mapped[int | None] = mapped_column(
-        ForeignKey("scenarios.id"), index=True
-    )
+class CellRun(WorkspaceOwned, Base):
+    scenario_id: Mapped[int | None] = mapped_column(index=True)
     __tablename__ = "cell_runs"
     segment: Mapped[str | None]
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
     row_id: Mapped[int]
     column_id: Mapped[int]
-    recipe_version_hash: Mapped[str] = mapped_column(
-        ForeignKey("recipe_versions.content_hash")
-    )
+    recipe_version_hash: Mapped[str] = mapped_column(String(64))
     input_hash: Mapped[str] = mapped_column(String(64))
     value: Mapped[object] = mapped_column(JSONB)
     evidence_ids: Mapped[list] = mapped_column(JSONB, default=list)
@@ -185,6 +257,14 @@ class CellRun(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     __table_args__ = (
+        workspace_ref("table_id", "tables"),
+        workspace_ref("scenario_id", "scenarios"),
+        UniqueConstraint("workspace_id", "id"),
+        Index("ix_cell_runs_workspace_table", "workspace_id", "table_id", "id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "recipe_version_hash"],
+            ["recipe_versions.workspace_id", "recipe_versions.content_hash"],
+        ),
         ForeignKeyConstraint(["table_id", "row_id"], ["rows.table_id", "rows.id"]),
         ForeignKeyConstraint(
             ["table_id", "column_id"], ["columns.table_id", "columns.id"]
@@ -196,12 +276,14 @@ class CellRun(Base):
     )
 
 
-class Cell(Base):
+class Cell(WorkspaceOwned, Base):
     __tablename__ = "cells"
     row_id: Mapped[int] = mapped_column(primary_key=True)
     column_id: Mapped[int] = mapped_column(primary_key=True)
     latest_run_id: Mapped[int]
     __table_args__ = (
+        workspace_ref("latest_run_id", "cell_runs"),
+        Index("ix_cells_latest_workspace", "latest_run_id", "workspace_id"),
         ForeignKeyConstraint(
             ["row_id", "column_id", "latest_run_id"],
             ["cell_runs.row_id", "cell_runs.column_id", "cell_runs.id"],
@@ -209,8 +291,11 @@ class Cell(Base):
     )
 
 
-class ResponseCache(Base):
+class ResponseCache(WorkspaceOwned, Base):
     __tablename__ = "response_cache"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id"), primary_key=True, server_default="1"
+    )
     request_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     hits: Mapped[int] = mapped_column(server_default="0")
     provider: Mapped[str | None]
@@ -221,43 +306,53 @@ class ResponseCache(Base):
     __table_args__ = (CheckConstraint("ttl_seconds >= 0 AND cost >= 0"),)
 
 
-class ProviderKey(Base):
+class ProviderKey(WorkspaceOwned, Base):
     __tablename__ = "provider_keys"
     id: Mapped[int] = mapped_column(primary_key=True)
-    provider: Mapped[str] = mapped_column(unique=True)
+    provider: Mapped[str]
+    __table_args__ = (UniqueConstraint("workspace_id", "provider"),)
     ciphertext: Mapped[bytes] = mapped_column(deferred=True)
 
 
-class Job(Base):
+class Job(WorkspaceOwned, Base):
     __tablename__ = "jobs"
     reason: Mapped[str | None]
     id: Mapped[int] = mapped_column(primary_key=True)
-    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"))
-    row_id: Mapped[int] = mapped_column(ForeignKey("rows.id"))
-    column_id: Mapped[int] = mapped_column(ForeignKey("columns.id"))
+    run_id: Mapped[int]
+    row_id: Mapped[int]
+    column_id: Mapped[int]
     input_hash: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(default="pending")
     __table_args__ = (
+        workspace_ref("run_id", "runs"),
+        workspace_ref("row_id", "rows"),
+        workspace_ref("column_id", "columns"),
+        UniqueConstraint("workspace_id", "id"),
         UniqueConstraint("run_id", "column_id", "row_id"),
         Index("ix_jobs_ready", "run_id", "status", "id"),
     )
 
 
-class Receipt(Base):
+class Receipt(WorkspaceOwned, Base):
     """Durable dispatch intent, then replayable result, independent of the job transaction."""
 
     __tablename__ = "receipts"
-    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    __table_args__ = (
+        workspace_ref("job_id", "jobs"),
+        Index("ix_receipts_workspace", "workspace_id"),
+    )
+    job_id: Mapped[int] = mapped_column(primary_key=True)
     step: Mapped[str] = mapped_column(primary_key=True)
     cost: Mapped[Decimal] = mapped_column(Numeric(18, 8))
     result: Mapped[dict | None] = mapped_column(JSONB)
 
 
-class CellRunEvidence(Base):
+class CellRunEvidence(WorkspaceOwned, Base):
     __tablename__ = "cell_run_evidence"
-    cell_run_id: Mapped[int] = mapped_column(
-        ForeignKey("cell_runs.id"), primary_key=True
+    __table_args__ = (
+        workspace_ref("cell_run_id", "cell_runs"),
+        workspace_ref("evidence_id", "evidence"),
+        Index("ix_cell_run_evidence_workspace", "workspace_id"),
     )
-    evidence_id: Mapped[int] = mapped_column(
-        ForeignKey("evidence.id"), primary_key=True
-    )
+    cell_run_id: Mapped[int] = mapped_column(primary_key=True)
+    evidence_id: Mapped[int] = mapped_column(primary_key=True)

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from shared.db import get_session
 from shared.models import Cell, CellRun, Column, Row, Table
+from shared.workspaces import workspace_id
 
 router = APIRouter(prefix="/tables")
 Database = Annotated[Session, Depends(get_session)]
@@ -118,7 +119,7 @@ def import_csv(upload: ImportCSV, table_id: int | None, db: Session):
             name=upload.name, input_fields=fields, row_key_field=key, key_type=key_type
         )
     else:
-        table = db.get(Table, table_id)
+        table = db.get(Table, table_id, populate_existing=True)
         if table is None:
             raise HTTPException(404, "Table not found")
         if (
@@ -155,7 +156,12 @@ def import_csv(upload: ImportCSV, table_id: int | None, db: Session):
             db.scalars(
                 stmt,
                 [
-                    {"table_id": table.id, "row_key": k, "inputs": inputs}
+                    {
+                        "workspace_id": workspace_id(db),
+                        "table_id": table.id,
+                        "row_key": k,
+                        "inputs": inputs,
+                    }
                     for k, (_, inputs) in pending.items()
                 ],
             )
@@ -228,7 +234,7 @@ def export_rows(db, table):
 
 @router.get("/{table_id}/export")
 def export_csv(table_id: int, db: Database):
-    table = db.get(Table, table_id)
+    table = db.get(Table, table_id, populate_existing=True)
     if table is None:
         raise HTTPException(404, "Table not found")
     return StreamingResponse(
