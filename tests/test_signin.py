@@ -260,3 +260,19 @@ def test_revoked_inviter_cannot_grant_access(browser, db, mails):
     db.flush()
     assert browser.post(CONFIRM, json=body).status_code == 403
     assert browser.get("/v1/me").status_code == 401
+
+
+def test_cookie_writes_to_data_routes_need_the_app_origin(browser, db):
+    _, headers = account(db, "carol")
+    browser.cookies.set(COOKIE, headers["Authorization"].removeprefix("Bearer "))
+    body = {"name": "t", "row_key_field": "domain", "fields": ["domain"]}
+    # A cross-site page can make the browser send the cookie, but not our Origin.
+    for origin in ("https://foreign.example", "null", None):
+        sent = {"Origin": origin} if origin else {}
+        request = browser.build_request("POST", "/tables", json=body, headers=sent)
+        if origin is None:
+            del request.headers["origin"]
+        assert browser.send(request).status_code == 403
+    assert browser.post("/tables", json=body).status_code == 201
+    # Reads are allowed without Origin; they cannot be read cross-site anyway.
+    assert browser.get("/tables", headers={"Origin": "https://foreign.example"}).is_success
