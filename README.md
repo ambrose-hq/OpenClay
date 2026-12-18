@@ -70,6 +70,26 @@ client to launch the virtual environment's Python with arguments
 Both interfaces support create, import, add column, run, status, simulate,
 compare, apply and export. The server accepts CSV text and returns CSV text.
 
+### Remote MCP over HTTP
+
+`python -m clients.server --http` serves the same tools over streamable HTTP
+at `/mcp` (port `OPENCLAY_MCP_PORT`, default 8001) for agents on other machines.
+Each caller sends `Authorization: Bearer <access key>`. The server checks it with
+the API's `GET /v1/me` and forwards it on every call, so a caller only reaches its
+own workspace. The server stores no tokens.
+
+| Variable | Purpose |
+|---|---|
+| `OPENCLAY_MCP_URL` | Public URL of the endpoint, for example `https://mcp.example.com/mcp` (required) |
+| `OPENCLAY_AUTH_ISSUER` | Authorization server URL advertised to clients (defaults to the MCP URL) |
+| `OPENCLAY_MCP_BIND` | Address to listen on (default `127.0.0.1`) |
+| `OPENCLAY_MCP_HOSTS` | Allowed `Host` headers, comma separated (default `localhost:*,127.0.0.1:*`) |
+| `OPENCLAY_MCP_ORIGINS` | Allowed browser origins, comma separated (default none) |
+
+With `OPENCLAY_AUTH=off` there is no token check, and the server refuses any
+address that is not loopback. The CLI and stdio server send `OPENCLAY_TOKEN`
+as the bearer token when it is set.
+
 ## Local development
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume

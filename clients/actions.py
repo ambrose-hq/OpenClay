@@ -5,10 +5,19 @@ import os
 import httpx
 
 
+def api_url():
+    return os.getenv("OPENCLAY_URL", "http://127.0.0.1:8000")
+
+
+def token_source():
+    """The caller's access key. The HTTP MCP server replaces this per request."""
+    return os.getenv("OPENCLAY_TOKEN")
+
+
 def request(method, path, body=None):
-    with httpx.Client(
-        base_url=os.getenv("OPENCLAY_URL", "http://127.0.0.1:8000"), timeout=300
-    ) as client:
+    token = token_source()
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    with httpx.Client(base_url=api_url(), timeout=300, headers=headers) as client:
         response = client.request(method, path, json=body)
         if not response.is_success:
             raise ValueError(f"HTTP {response.status_code}: {response.text[:500]}")

@@ -2,7 +2,8 @@ FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY clients/requirements.txt clients-requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt -r clients-requirements.txt
 COPY alembic.ini .
 COPY migrations migrations
 COPY api api
