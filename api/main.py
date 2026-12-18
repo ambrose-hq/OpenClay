@@ -5,6 +5,7 @@ from api.auth import router as auth
 from api.columns import router as columns
 from api.csv_io import router
 from api.grid import router as grid
+from api.integrations import router as integrations
 from api.keys import router as keys
 from api.oauth import router as oauth
 from api.runs import router as runs
@@ -16,7 +17,7 @@ app = FastAPI(title="OpenClay")
 app.include_router(auth)
 app.include_router(signin)
 app.include_router(oauth)
-for resource in (router, tables, grid, columns, keys, scenarios, runs):
+for resource in (router, tables, grid, columns, keys, scenarios, runs, integrations):
     app.include_router(resource, dependencies=[Depends(authenticate)])
 
 
