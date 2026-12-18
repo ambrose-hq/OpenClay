@@ -1,0 +1,127 @@
+"""Authenticate once per request. Never take workspace identity from request data."""
+
+import os
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from shared.auth import digest, issue_token
+from shared.db import get_session
+from shared.models import AccessKey, Membership, User
+from shared.workspaces import DEFAULT_WORKSPACE, workspace_scope
+
+Database = Annotated[Session, Depends(get_session)]
+bearer = HTTPBearer(auto_error=False)
+router = APIRouter(prefix="/v1")
+
+
+def authenticate(
+    request: Request,
+    db: Database,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+):
+    if os.getenv("OPENCLAY_AUTH", "off") == "off":
+        # An unauthenticated local API must never validate arbitrary MCP credentials.
+        with workspace_scope(db, DEFAULT_WORKSPACE):
+            yield None
+        return
+    invalid = HTTPException(
+        401, "Invalid or expired token", headers={"WWW-Authenticate": "Bearer"}
+    )
+    if credentials is None or len(request.headers.getlist("authorization")) != 1:
+        raise invalid
+    record = db.execute(
+        select(AccessKey, Membership.role, User.email)
+        .join(
+            Membership,
+            (Membership.user_id == AccessKey.user_id)
+            & (Membership.workspace_id == AccessKey.workspace_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .where(
+            AccessKey.digest == digest(credentials.credentials),
+            or_(AccessKey.expires_at.is_(None), AccessKey.expires_at > func.now()),
+        )
+    ).one_or_none()
+    if not record:
+        raise invalid
+    key, role, email = record
+    identity = {
+        "workspace_id": key.workspace_id,
+        "user": {"id": key.user_id, "email": email},
+        "role": role,
+        "scopes": ["read", "write"],
+    }
+    with workspace_scope(db, key.workspace_id):
+        yield identity, key.kind
+
+
+Auth = Annotated[tuple[dict, str] | None, Depends(authenticate)]
+
+
+def identity(auth: Auth):
+    if not auth:
+        raise HTTPException(401, "Authentication disabled")
+    return auth[0]
+
+
+def owner(auth: Auth):
+    if not auth or auth[1] != "session" or auth[0]["role"] != "owner":
+        raise HTTPException(403, "Owner session required")
+    return auth[0]
+
+
+@router.get("/me")
+def me(caller: Annotated[dict, Depends(identity)]):
+    return caller
+
+
+Owner = Annotated[dict, Depends(owner)]
+
+
+class NewAccessKey(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+def masked(key):
+    return {"id": key.id, "name": key.name, "masked": "****" + key.suffix}
+
+
+@router.post("/access-keys", status_code=201)
+def create_key(body: NewAccessKey, db: Database, caller: Owner):
+    token = issue_token(
+        db, caller["workspace_id"], caller["user"]["id"], kind="access", name=body.name
+    )
+    key = db.scalar(select(AccessKey).filter_by(digest=digest(token)))
+    result = {**masked(key), "token": token}
+    db.commit()
+    return result
+
+
+@router.get("/access-keys")
+def list_keys(db: Database, caller: Owner):
+    return [
+        masked(key)
+        for key in db.scalars(
+            select(AccessKey)
+            .filter_by(workspace_id=caller["workspace_id"], kind="access")
+            .order_by(AccessKey.id)
+        )
+    ]
+
+
+@router.delete("/access-keys/{key_id}", status_code=204)
+def revoke(key_id: int, db: Database, caller: Owner):
+    key = db.scalar(
+        select(AccessKey).filter_by(
+            id=key_id, workspace_id=caller["workspace_id"], kind="access"
+        )
+    )
+    if key is None:
+        raise HTTPException(404, "Unknown access key")
+    db.delete(key)
+    db.commit()

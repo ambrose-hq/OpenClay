@@ -7,7 +7,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from shared.hashing import content_hash, input_hash
-from shared.models import Cell, CellRun, Column, Job, RecipeVersion, Row, Run, Table
+from shared.models import Cell, CellRun, Column, Job, Row, Run, Table
+from shared.workspaces import recipe_spec, workspace_id
 
 BATCH = 250
 
@@ -54,7 +55,7 @@ def plan(db: Session, table_id: int, requested: list[int]):
     names = {col.name: col.id for col in columns}
 
     def dependencies(version):
-        spec = db.get(RecipeVersion, version).spec
+        spec = recipe_spec(db, version)
         deps = spec.get("depends_on", [])
         if not isinstance(deps, list) or any(
             not isinstance(d, str) or d not in names for d in deps
@@ -213,7 +214,7 @@ def enqueue(db, run):
                 continue
             version = effective["version"]
             if version not in specs:
-                specs[version] = db.get(RecipeVersion, version).spec
+                specs[version] = recipe_spec(db, version)
             digest, _, parents = inputs(row, effective, specs[version], upstream)
             current = upstream.get(stage["id"])
             if len(parents) != len(effective["deps"]) or any(
@@ -257,7 +258,12 @@ def enqueue(db, run):
             if reusable:
                 stmt = insert(Cell).values(
                     [
-                        {"row_id": r, "column_id": stage["id"], "latest_run_id": v}
+                        {
+                            "workspace_id": workspace_id(db),
+                            "row_id": r,
+                            "column_id": stage["id"],
+                            "latest_run_id": v,
+                        }
                         for r, v in reusable.items()
                     ]
                 )

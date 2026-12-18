@@ -6,10 +6,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.credentials import CredentialError
-from shared.models import CellRun, Column, Job, Receipt, RecipeVersion, Row, Run
+from shared.models import CellRun, Column, Job, Receipt, Row, Run
 from shared.provider_runtime import LostResponse, ProviderError, Result, price
 from shared.providers import Providers
 from shared.runs import SegmentConflict, enqueue, inputs, latest, reserved, row_stage
+from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
 from worker.research import Unsupported, research
 
@@ -23,6 +24,7 @@ class Meter:
 
     def __init__(self, db, run, job):
         self.bind = db.get_bind()
+        self.workspace_id = job.workspace_id
         self.job_id = job.id
         self.run_id = run.id
         self.limit = Decimal(run.scope["cell_budget"])
@@ -47,7 +49,10 @@ class Meter:
         # The independent transaction records the provider result even if the worker
         # dies before writing the cell. The job lock excludes other consumers.
         with Session(
-            self.bind, expire_on_commit=False, join_transaction_mode="create_savepoint"
+            self.bind,
+            info={"workspace_id": self.workspace_id},
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
         ) as ledger:
             ceiling = ceiling.quantize(Decimal("0.00000001"), rounding=ROUND_UP)
             receipt = Receipt(job_id=self.job_id, step=step, cost=ceiling)
@@ -125,6 +130,11 @@ def work_one(db: Session, execute=evaluate):
     )
     if job is None:
         return False
+    with workspace_scope(db, job.workspace_id):
+        return process_job(db, job, execute)
+
+
+def process_job(db, job, execute):
     run = db.get(Run, job.run_id)
     state = run.checkpoint.copy()
     planned = run.scope["stages"][state["stage"]]
@@ -140,7 +150,7 @@ def work_one(db: Session, execute=evaluate):
         ):
             raise Pause("inputs changed; start a new run")
         stage = row_stage(planned, row)
-        spec = db.get(RecipeVersion, stage["version"]).spec
+        spec = recipe_spec(db, stage["version"])
         history = latest(db, [row.id], [column.id, *stage["deps"].values()]).get(
             row.id, {}
         )

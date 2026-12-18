@@ -91,7 +91,7 @@ def test_invalid_fact(db, sheet, kind, value):
 
 def test_history_and_latest_pointer(db, sheet):
     row, column, run = sheet
-    recipe = db.get(RecipeVersion, column.recipe_version_hash)
+    recipe = db.get(RecipeVersion, (column.workspace_id, column.recipe_version_hash))
     assert recipe.content_hash == content_hash(recipe.spec)
     criterion = RecipeVersion(spec={"formula": "size >= 50", "depends_on": ["size"]})
     db.add(criterion)

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from shared.credentials import CredentialError, Provider, reveal, seal
 from shared.db import get_session
 from shared.models import ProviderKey
+from shared.workspaces import workspace_id
 
 
 class KeyRoute(APIRoute):
@@ -55,7 +56,9 @@ def add_key(body: NewKey, db: Database):
     ):
         raise HTTPException(422, "Invalid credential")
     stmt = insert(ProviderKey).values(
-        provider=body.provider, ciphertext=seal(body.provider, value)
+        workspace_id=workspace_id(db),
+        provider=body.provider,
+        ciphertext=seal(body.provider, value),
     )
     row = db.scalar(stmt.on_conflict_do_nothing().returning(ProviderKey))
     if row is None:
@@ -74,7 +77,7 @@ def list_keys(db: Database):
 
 @router.delete("/{key_id}", status_code=204)
 def delete_key(key_id: int, db: Database):
-    row = db.get(ProviderKey, key_id)
+    row = db.get(ProviderKey, key_id, populate_existing=True)
     if row is None:
         raise HTTPException(404, "Credential not found")
     db.delete(row)

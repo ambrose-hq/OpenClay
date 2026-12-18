@@ -29,7 +29,7 @@ def tables(db: Database):
 
 @router.get("/tables/{table_id}")
 def grid(table_id: int, db: Database):
-    table = db.get(Table, table_id)
+    table = db.get(Table, table_id, populate_existing=True)
     if not table:
         raise HTTPException(404, "Unknown table")
     columns = [
