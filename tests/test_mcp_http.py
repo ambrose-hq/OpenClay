@@ -1,0 +1,116 @@
+import json
+
+import httpx
+import pytest
+
+pytest.importorskip("mcp")
+
+from starlette.testclient import TestClient  # noqa: E402
+
+from clients import actions, server  # noqa: E402
+
+GOOD = "ock_test_good_token"
+HEADERS = {
+    "Accept": "application/json, text/event-stream",
+    "Content-Type": "application/json",
+    "Host": "localhost:8001",
+}
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """A stand-in API that knows one token and records what reaches it."""
+    seen = []
+
+    def handle(request):
+        seen.append((request.url.path, request.headers.get("authorization")))
+        if request.headers.get("authorization") != "Bearer " + GOOD:
+            return httpx.Response(401, json={"detail": "Invalid token"})
+        if request.url.path == "/v1/me":
+            return httpx.Response(200, json={"workspace_id": 7, "scopes": []})
+        return httpx.Response(200, json={"id": 3, "status": "completed"})
+
+    transport = httpx.MockTransport(handle)
+    real = httpx.Client
+    monkeypatch.setattr(
+        actions.httpx, "Client", lambda **kw: real(transport=transport, **kw)
+    )
+    monkeypatch.setattr(actions, "token_source", actions.token_source)
+    monkeypatch.setenv("OPENCLAY_MCP_URL", "https://mcp.example.test/mcp")
+    monkeypatch.delenv("OPENCLAY_AUTH", raising=False)
+    app = server.build(http=True, verifier=server.ApiTokens(transport)).streamable_http_app()
+    with TestClient(app, base_url="http://localhost:8001") as client:
+        yield client, seen
+
+
+def rpc(client, method, params, token=GOOD):
+    headers = dict(HEADERS, Authorization="Bearer " + token) if token else HEADERS
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    return client.post("/mcp", headers=headers, json=body)
+
+
+def result(response):
+    assert response.status_code == 200, response.text
+    text = response.text
+    if text.startswith("event:") or "data:" in text:
+        text = next(line[5:] for line in text.splitlines() if line.startswith("data:"))
+    return json.loads(text)["result"]
+
+
+def init(client, token=GOOD):
+    return rpc(
+        client,
+        "initialize",
+        {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+        token,
+    )
+
+
+def test_rejects_missing_and_unknown_tokens(api):
+    client, _ = api
+    for token in (None, "ock_wrong"):
+        response = init(client, token)
+        assert response.status_code == 401
+        assert "resource_metadata" in response.headers["www-authenticate"]
+
+
+def test_publishes_protected_resource_metadata(api):
+    client, _ = api
+    meta = client.get("/.well-known/oauth-protected-resource/mcp").json()
+    assert meta["resource"] == "https://mcp.example.test/mcp"
+
+
+def test_lists_tools_and_forwards_the_callers_token(api):
+    client, seen = api
+    assert result(init(client))["serverInfo"]["name"] == "OpenClay"
+    names = {t["name"] for t in result(rpc(client, "tools/list", {}))["tools"]}
+    assert {"run", "simulate", "apply", "export"} <= names
+    call = result(rpc(client, "tools/call", {"name": "status", "arguments": {"run_id": 3}}))
+    assert not call["isError"]
+    assert ("/runs/3", "Bearer " + GOOD) in seen
+
+
+def test_auth_off_refuses_a_public_address(monkeypatch):
+    monkeypatch.setenv("OPENCLAY_AUTH", "off")
+    monkeypatch.setenv("OPENCLAY_MCP_BIND", "0.0.0.0")
+    with pytest.raises(SystemExit):
+        server.build(http=True)
+
+
+def test_cli_sends_token_from_environment(monkeypatch):
+    seen = []
+    transport = httpx.MockTransport(
+        lambda r: seen.append(r.headers.get("authorization"))
+        or httpx.Response(200, json={})
+    )
+    real = httpx.Client
+    monkeypatch.setattr(actions.httpx, "Client", lambda **kw: real(transport=transport, **kw))
+    monkeypatch.setenv("OPENCLAY_TOKEN", GOOD)
+    actions.status(1)
+    monkeypatch.delenv("OPENCLAY_TOKEN")
+    actions.status(1)
+    assert seen == ["Bearer " + GOOD, None]
