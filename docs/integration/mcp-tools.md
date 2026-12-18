@@ -16,6 +16,13 @@ it can only use stored facts and formulas.
 | `compare` | `ids` (two or more scenario IDs) | the scenarios side by side |
 | `apply` | `scenario_id`, optional `segment` | `rows` changed. With `segment`, the rule is saved for that segment's future runs |
 | `export` | `table_id` | CSV text |
+| `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
+| `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
+| `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
+
+The CRM and Slack tools use the connection a workspace owner saved under
+`PUT /v1/integrations/{hubspot|salesforce|slack}`. Any member can push, but
+only owners can see or change a connection, and they only ever see it masked.
 
 ## Column definitions
 

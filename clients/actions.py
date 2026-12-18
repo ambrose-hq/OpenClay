@@ -113,6 +113,49 @@ def export(table_id: int):
     return request("GET", f"/tables/{table_id}/export")
 
 
+def push_hubspot(
+    table_id: int,
+    mapping: dict[str, str],
+    domain_field: str = "domain",
+    only: str | None = None,
+    create_properties: bool = False,
+):
+    """Upsert the table's companies into the workspace's HubSpot by domain. mapping: column name to HubSpot property."""
+    return request(
+        "POST",
+        f"/v1/tables/{table_id}/push/hubspot",
+        {
+            "mapping": mapping,
+            "domain_field": domain_field,
+            "only": only,
+            "create_properties": create_properties,
+        },
+    )
+
+
+def push_salesforce(
+    table_id: int,
+    mapping: dict[str, str],
+    domain_field: str = "domain",
+    only: str | None = None,
+):
+    """Upsert the table's companies into the workspace's Salesforce Accounts by website. mapping: column name to Account field."""
+    return request(
+        "POST",
+        f"/v1/tables/{table_id}/push/salesforce",
+        {"mapping": mapping, "domain_field": domain_field, "only": only},
+    )
+
+
+def notify_slack(table_id: int, only: str | None = None, show: list[str] | None = None):
+    """Post a summary of the table to the workspace's Slack channel. only: a yes/no column to filter rows."""
+    return request(
+        "POST",
+        f"/v1/tables/{table_id}/notify/slack",
+        {"only": only, "show": show or []},
+    )
+
+
 operations = [
     create_table,
     import_csv,
@@ -123,4 +166,7 @@ operations = [
     compare,
     apply,
     export,
+    push_hubspot,
+    push_salesforce,
+    notify_slack,
 ]
