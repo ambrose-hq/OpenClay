@@ -2,7 +2,7 @@ x-backend: &backend
   build: .
   volumes:
     - keys:/var/lib/openclay
-  environment:
+  environment: &backend-env
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-development}
     OPENCLAY_KEY_FILE: /var/lib/openclay/master.key
     OPENCLAY_ENCRYPTION_KEY: ${OPENCLAY_ENCRYPTION_KEY:-}
@@ -34,6 +34,16 @@ services:
 
   api:
     <<: *backend
+    environment:
+      <<: *backend-env
+      OPENCLAY_ORIGIN: ${OPENCLAY_ORIGIN:-}
+      OPENCLAY_GOOGLE_CLIENT_ID: ${OPENCLAY_GOOGLE_CLIENT_ID:-}
+      OPENCLAY_GOOGLE_CLIENT_SECRET: ${OPENCLAY_GOOGLE_CLIENT_SECRET:-}
+      OPENCLAY_SMTP_HOST: ${OPENCLAY_SMTP_HOST:-}
+      OPENCLAY_SMTP_PORT: ${OPENCLAY_SMTP_PORT:-465}
+      OPENCLAY_SMTP_FROM: ${OPENCLAY_SMTP_FROM:-}
+      OPENCLAY_SMTP_USER: ${OPENCLAY_SMTP_USER:-}
+      OPENCLAY_SMTP_PASSWORD: ${OPENCLAY_SMTP_PASSWORD:-}
     command: ["sh", "-c", "python -m shared.init_key && alembic upgrade head && exec uvicorn api.main:app --host 0.0.0.0"]
     ports: ["127.0.0.1:8000:8000"]
     healthcheck:

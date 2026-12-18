@@ -33,6 +33,27 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(unique=True)
+    google_subject: Mapped[str | None] = mapped_column(unique=True)
+
+
+class SignInLink(Base):
+    """Before sign-in only invitations belong to a workspace."""
+
+    __tablename__ = "sign_in_links"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(index=True)
+    workspace_id: Mapped[int | None]
+    inviter_id: Mapped[int | None]
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "inviter_id"],
+            ["memberships.workspace_id", "memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("(workspace_id IS NULL) = (inviter_id IS NULL)"),
+    )
 
 
 class Membership(Base):
