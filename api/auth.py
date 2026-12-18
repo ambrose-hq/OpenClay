@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from shared.auth import digest, issue_token
 from shared.db import get_session
-from shared.models import AccessKey, Membership, User
+from shared.models import AccessKey, Membership, OAuthGrant, User
 from shared.workspaces import DEFAULT_WORKSPACE, workspace_scope
 
 Database = Annotated[Session, Depends(get_session)]
@@ -70,25 +70,32 @@ def authenticate(
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             same_origin(request)
     request.state.token_digest = digest(token)
+    if token.startswith("ocm_"):
+        model = OAuthGrant
+        conditions = (
+            model.access_digest == request.state.token_digest,
+            model.resource == os.getenv("OPENCLAY_MCP_URL"),
+            model.access_expires_at > func.now(),
+            model.expires_at > func.now(),
+        )
+    else:
+        model = AccessKey
+        conditions = (
+            model.digest == request.state.token_digest,
+            or_(model.expires_at.is_(None), model.expires_at > func.now()),
+        )
     record = db.execute(
-        select(AccessKey, Membership.role, User.email)
-        .join(
-            Membership,
-            (Membership.user_id == AccessKey.user_id)
-            & (Membership.workspace_id == AccessKey.workspace_id),
-        )
+        select(model, Membership.role, User.email)
+        .join_from(model, Membership)
         .join(User, User.id == Membership.user_id)
-        .where(
-            AccessKey.digest == request.state.token_digest,
-            or_(AccessKey.expires_at.is_(None), AccessKey.expires_at > func.now()),
-        )
+        .where(*conditions)
     ).one_or_none()
     if not record:
         raise invalid
     key, role, email = record
     identity = user_info(key.user_id, email, key.workspace_id, role)
     with workspace_scope(db, key.workspace_id):
-        yield identity, key.kind
+        yield identity, "mcp" if model is OAuthGrant else key.kind
 
 
 def user_info(uid, email, wid, role):

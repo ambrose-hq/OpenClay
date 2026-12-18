@@ -377,3 +377,58 @@ class CellRunEvidence(WorkspaceOwned, Base):
     )
     cell_run_id: Mapped[int] = mapped_column(primary_key=True)
     evidence_id: Mapped[int] = mapped_column(primary_key=True)
+
+
+class OAuthClient(Base):
+    """Public registration is independent of workspace consent."""
+
+    __tablename__ = "oauth_clients"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    redirects: Mapped[list] = mapped_column(JSONB)
+    method: Mapped[str]
+    secret_digest: Mapped[str | None]
+    refresh: Mapped[bool]
+
+
+class OAuthGrant(Base):
+    """One workspace consent, then a single-use code and a rotating token family."""
+
+    __tablename__ = "oauth_grants"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int]
+    user_id: Mapped[int]
+    client_id: Mapped[str] = mapped_column(ForeignKey("oauth_clients.id"))
+    redirect_uri: Mapped[str]
+    resource: Mapped[str]
+    state: Mapped[str | None]
+    challenge: Mapped[str]
+    session_digest: Mapped[str]
+    consent_digest: Mapped[str | None] = mapped_column(unique=True)
+    code_digest: Mapped[str | None] = mapped_column(unique=True)
+    access_digest: Mapped[str | None] = mapped_column(unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    access_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "user_id"],
+            ["memberships.workspace_id", "memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "id"),
+    )
+
+
+class OAuthRefresh(Base):
+    __tablename__ = "oauth_refresh"
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int]
+    grant_id: Mapped[int] = mapped_column(index=True)
+    used: Mapped[bool] = mapped_column(default=False)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "grant_id"],
+            ["oauth_grants.workspace_id", "oauth_grants.id"],
+            ondelete="CASCADE",
+        ),
+    )
