@@ -43,8 +43,9 @@ This is an unauthenticated, single-workspace app. Keep it on a trusted local mac
 
 A preview uses direct research columns. A model judgement can replay stored facts
 within the preview budget. Missing or stale facts require explicit Refresh.
-The estimate uses previous provider prices and can be unknown. A segment apply
-changes only the selected cells. The table-wide rule still governs subsequent runs.
+The estimate uses previous provider prices and can be unknown. Applying to a
+segment saves its rule for future runs until you undo it, replace it, or apply
+a rule to all rows.
 To permanently remove a table and its history, use
 `DELETE /tables/{table_id}?confirm=ExactName` in the [API docs](http://localhost:8000/docs).
 Stop runs first. Provider keys, shared response cache and recipe definitions remain.

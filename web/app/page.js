@@ -398,6 +398,12 @@ function Scenario({ result, change }) {
                 onChange={(e) => setSegment(e.target.value)}
               />
             </label>
+            {!segment && s.replaced_segments?.map(({ segment, rows }) => (
+              <p key={segment}>
+                Apply to all also replaces the rule for {segment} ({rows}{" "}
+                {rows === 1 ? "row" : "rows"}).
+              </p>
+            ))}
             <button onClick={() => change("apply", segment)}>
               Apply {segment || "to all"}
             </button>
@@ -424,6 +430,7 @@ function Scenario({ result, change }) {
       {changed.slice(0, limit).map((r) => (
         <p key={r.row_id}>
           <strong>{r.key}</strong> · {r.criterion} · {show(r.facts)} ·{" "}
+          {r.before_rule && "Current rule: " + r.before_rule + " · "}
           {r.missing.length
             ? "Missing " + r.missing.join(", ")
             : show(r.before) + " → " + show(r.after)}
@@ -451,7 +458,7 @@ function History({ cell, close }) {
             {h.current ? "Current" : "Past"} · {show(h.value)}
           </h3>
           <p>
-            {new Date(h.date).toLocaleString()} · {h.mode} ·{" "}
+            {new Date(h.date).toLocaleString()} · {h.mode} · Rule {h.rule} ·{" "}
             {h.model || "No model"} · {money(h.cost)}{" "}
             {h.scenario && "· Scenario " + h.scenario}
           </p>

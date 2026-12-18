@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 from api.columns import Database, Reasoning, editable, reasoning_spec, version
 from api.runs import Money
 from shared.credentials import CredentialError
+from shared.formulas import formula_value
 from shared.hashing import content_hash
 from shared.models import (
     Cell,
@@ -24,7 +25,7 @@ from shared.models import (
     Scenario,
 )
 from shared.provider_runtime import ProviderError
-from shared.runs import inputs
+from shared.runs import SegmentConflict, inputs, segment_rule
 from worker.reasoning import judge
 from worker.research import Unsupported, research
 
@@ -82,7 +83,10 @@ def snapshot(db, table_id):
     ):
         live.setdefault(result.row_id, {})[result.column_id] = result
     stamp = content_hash(
-        [[c.id, c.recipe_version_hash, c.params] for c in cols.values()]
+        [
+            [c.id, c.recipe_version_hash, c.params, *c.segment_rules]
+            for c in cols.values()
+        ]
         + [
             [
                 r.id,
@@ -120,6 +124,11 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         ).all()
     )
     specs = {k: db.get(RecipeVersion, cols[k].recipe_version_hash).spec for k in deps}
+    baseline = {
+        version: db.get(RecipeVersion, version).spec
+        for version in {target.recipe_version_hash}
+        | {rule["recipe_version_hash"] for rule in target.segment_rules}
+    }
     details = []
     pending = []
     refresh_cost = Decimal(meta.get("refresh_cost", "0"))
@@ -142,6 +151,24 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         original = live.get(row.id, {})
         current = original.get(target.id)
         before = bool(current and current.value)
+        # A tag edit may change the effective rule before the next normal run.
+        # Re-evaluate local formulas only. Never charge to reconstruct a baseline.
+        try:
+            rule = segment_rule(target.segment_rules, row.segment_tags)
+        except SegmentConflict:
+            before_rule = "conflict"
+        else:
+            before_rule = f"segment {rule['segment']}" if rule else "default"
+            prior = baseline[
+                rule["recipe_version_hash"] if rule else target.recipe_version_hash
+            ]
+            if "formula" in prior:
+                try:
+                    facts = {k: original[cols[k].id].value for k in prior["depends_on"]}
+                    params = rule["params"] if rule else target.params
+                    before = formula_value(prior["formula"], {**facts, **params})
+                except (KeyError, TypeError, ValueError):
+                    pass
         parents = original.copy()
         missing = []
         for name, cid in deps.items():
@@ -259,6 +286,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 "row_id": row.id,
                 "key": row.row_key,
                 "before": before,
+                "before_rule": before_rule,
                 "after": after,
                 "change": change,
                 "facts": values,
@@ -277,6 +305,13 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         for k in ("kept", "new", "dropped", "refresh", "out")
     }
     summary.update(
+        replaced_segments=[
+            {
+                "segment": rule["segment"],
+                "rows": sum(rule["segment"] in row.segment_tags for row in rows),
+            }
+            for rule in target.segment_rules
+        ],
         total=len(rows),
         before=sum(r["before"] for r in details),
         after=sum(r["after"] is True for r in details),
@@ -344,6 +379,7 @@ def simulate(table_id: int, body: Draft, db: Database):
             "params": body.criterion.params,
             "base_version": target.recipe_version_hash,
             "base_params": target.params,
+            "base_segment_rules": target.segment_rules,
         },
     )
     db.add(draft)
@@ -393,6 +429,34 @@ def apply(sid: int, body: Apply, db: Database):
     chosen = {r.id for r in rows if not body.segment or body.segment in r.segment_tags}
     if not chosen or any(r["missing"] and r["row_id"] in chosen for r in m["details"]):
         raise HTTPException(409, "Empty selection or missing facts. Refresh first")
+    target = cols[m["column"]]
+    if body.segment:
+        rules = [
+            rule for rule in target.segment_rules if rule["segment"] != body.segment
+        ]
+        rules.append(
+            {
+                "segment": body.segment,
+                "recipe_version_hash": m["version"],
+                "params": m["params"],
+            }
+        )
+        conflicts = []
+        for row in rows:
+            if row.id in chosen:
+                try:
+                    segment_rule(rules, row.segment_tags)
+                except SegmentConflict:
+                    conflicts.append(row.row_key)
+        if conflicts:
+            raise HTTPException(
+                409, "Conflicting segment rules for " + ", ".join(conflicts)
+            )
+        target.segment_rules = rules
+    else:
+        target.segment_rules = []
+        target.recipe_version_hash = m["version"]
+        target.params = m["params"]
     changes = []
     pointers = []
     for result in db.scalars(select(CellRun).filter_by(scenario_id=sid)):
@@ -408,13 +472,15 @@ def apply(sid: int, body: Apply, db: Database):
             }
         )
     point(db, pointers)
-    target = cols[m["column"]]
-    if not body.segment:
-        target.recipe_version_hash = m["version"]
-        target.params = m["params"]
     db.flush()
     s.status = "applied"
-    s.versions = {**m, "undo": changes, "applied_stamp": snapshot(db, s.table_id)[-1]}
+    s.versions = {
+        **m,
+        "undo": changes,
+        "applied_segment": body.segment,
+        "applied_rows": sorted(chosen) if body.segment else [],
+        "applied_stamp": snapshot(db, s.table_id)[-1],
+    }
     db.commit()
     return {"status": "applied", "rows": len(chosen)}
 
@@ -447,6 +513,7 @@ def undo(sid: int, db: Database):
     target = cols[m["column"]]
     target.recipe_version_hash = m["base_version"]
     target.params = m["base_params"]
+    target.segment_rules = m.get("base_segment_rules", [])
     s.status = "draft"
     db.commit()
     return {"status": "draft"}

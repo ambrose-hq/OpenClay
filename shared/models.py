@@ -68,6 +68,7 @@ class Column(Base):
     table_id: Mapped[int] = mapped_column(ForeignKey("tables.id"))
     name: Mapped[str]
     params: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    segment_rules: Mapped[list] = mapped_column(JSONB, server_default="[]")
     kind: Mapped[str]
     recipe_version_hash: Mapped[str] = mapped_column(
         ForeignKey("recipe_versions.content_hash")
@@ -166,6 +167,7 @@ class CellRun(Base):
         ForeignKey("scenarios.id"), index=True
     )
     __tablename__ = "cell_runs"
+    segment: Mapped[str | None]
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
     row_id: Mapped[int]
@@ -228,6 +230,7 @@ class ProviderKey(Base):
 
 class Job(Base):
     __tablename__ = "jobs"
+    reason: Mapped[str | None]
     id: Mapped[int] = mapped_column(primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"))
     row_id: Mapped[int] = mapped_column(ForeignKey("rows.id"))
