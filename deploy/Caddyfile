@@ -6,6 +6,10 @@
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
+	# CSV imports are capped at 10 MB by the API. Refuse anything far larger at the edge.
+	request_body {
+		max_size 12MB
+	}
 }
 
 app.{$OPENCLAY_DOMAIN} {
