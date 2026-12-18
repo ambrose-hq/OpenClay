@@ -1,0 +1,68 @@
+@font-face {
+  font-family: "Host Grotesk";
+  font-style: normal;
+  font-weight: 300 800;
+  src: url("./fonts/host-grotesk.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  font-style: normal;
+  font-weight: 200 800;
+  src: url("./fonts/atkinson-hyperlegible-mono.woff2") format("woff2");
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --body: "Host Grotesk", system-ui, sans-serif;
+  --mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --paper: #101215;
+  --surface: #171a1e;
+  --subtle: #1c2025;
+  --hover: #242930;
+  --ink: #f2f4f7;
+  --secondary: #c5cbd3;
+  --muted: #a0a9b5;
+  --line: #2c3137;
+  --strong-line: #454d57;
+  --input: #121417;
+  --amber: #ffbf4e;
+  --on-amber: #251a08;
+  --hover-amber: #ffd17a;
+  --focus: #ffc451;
+  --blue: #85bef7;
+  --blue-wash: #182c40;
+  --good: #7cdbad;
+  --good-wash: #173329;
+  --bad: #ff9b92;
+  --bad-wash: #3c2525;
+  --veil: #07090db3;
+  --none: transparent;
+  --radius: 6px;
+  --duration: 220ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root[data-mode="light"] {
+  color-scheme: light;
+  --paper: #f5f5f2;
+  --surface: #fefefd;
+  --subtle: #eeefed;
+  --hover: #e6e9eb;
+  --ink: #191d23;
+  --secondary: #3e454e;
+  --muted: #58616c;
+  --line: #d8dcdf;
+  --strong-line: #a6aeb6;
+  --input: #fefefd;
+  --amber: #ffbc41;
+  --on-amber: #2e1a00;
+  --hover-amber: #ffcd72;
+  --focus: #955300;
+  --blue: #1b60a5;
+  --blue-wash: #e6f1fc;
+  --good: #116742;
+  --good-wash: #dcf3e6;
+  --bad: #9e3029;
+  --bad-wash: #fbe6e4;
+  --veil: #171c254a;
+}

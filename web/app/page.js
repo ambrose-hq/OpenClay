@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import "./style.css";
+import { Brand, ThemeSwitch, Icon } from "./shell";
 
 async function api(path, body, method = body ? "POST" : "GET") {
   const res = await fetch("/api" + path, {
@@ -31,12 +31,30 @@ function Grid({ table, inspect, tag }) {
       <table aria-label={table.name} aria-rowcount={rows.length + 1}>
         <thead>
           <tr>
+            <th className="rowNum" aria-label="Row number">
+              #
+            </th>
             {fields.map((f) => (
-              <th key={f}>{f}</th>
+              <th key={f}>
+                <span>
+                  <Icon name="text" />
+                  {f}
+                </span>
+              </th>
             ))}
-            <th>Segments</th>
+            <th>
+              <span>
+                <Icon name="tag" />
+                Segments
+              </span>
+            </th>
             {columns.map((c) => (
-              <th key={c.id}>{c.name}</th>
+              <th key={c.id} title={c.kind}>
+                <span className="computed">
+                  <Icon name={c.kind === "research" ? "search" : "formula"} />
+                  {c.name}
+                </span>
+              </th>
             ))}
           </tr>
         </thead>
@@ -46,20 +64,32 @@ function Grid({ table, inspect, tag }) {
           </tr>
           {rows.slice(start, end).map((row, i) => (
             <tr key={row.id} aria-rowindex={start + i + 2}>
+              <td className="rowNum">{start + i + 1}</td>
               {fields.map((f) => (
                 <td key={f} title={row.inputs[f]}>
                   {row.inputs[f]}
                 </td>
               ))}
               <td>
-                <button onClick={() => tag(row)}>
+                <button className="tag" onClick={() => tag(row)}>
+                  {!row.tags.length && <Icon name="plus" />}
                   {row.tags.join(", ") || "Add tag"}
                 </button>
               </td>
               {columns.map((c) => (
                 <td key={c.id}>
                   <button onClick={() => inspect(row, c)}>
-                    {show(row.values[c.id])}
+                    <span
+                      className={
+                        typeof row.values[c.id] === "boolean"
+                          ? row.values[c.id]
+                            ? "positive"
+                            : "negative"
+                          : "reading"
+                      }
+                    >
+                      {show(row.values[c.id])}
+                    </span>
                   </button>
                 </td>
               ))}
@@ -165,7 +195,7 @@ function Upload({ act, open }) {
 }
 function Keys({ act, keys, refresh }) {
   return (
-    <section>
+    <section className="keys">
       <h2>Provider keys</h2>
       {keys.map((k) => (
         <p key={k.id}>
@@ -365,24 +395,46 @@ function Scenario({ result, change }) {
   return (
     <article>
       <h3>
-        {name} · {status}
+        {name} <small>{status}</small>
       </h3>
       <p>
         {spec.formula || spec.prompt}{" "}
         {Object.keys(result.params).length > 0 && show(result.params)}
       </p>
-      <strong>
-        Qualified {s.before} → {s.after} of {s.total}
-      </strong>
-      <p>
-        {s.kept} kept · {s.new} new · {s.dropped} dropped · {s.refresh} need
-        research
-      </p>
-      <p>
-        {s.reused_pct}% reused · Formula {money(s.formula_cost)} · Replay{" "}
-        {money(s.replay_cost)} · Refresh {money(s.refresh_cost)} · Estimated
-        remaining {money(s.refresh_estimate)}
-      </p>
+      <div className="qualified">
+        Qualified{" "}
+        <b>
+          {s.before} → {s.after}
+        </b>{" "}
+        of {s.total}
+      </div>
+      <dl className="stats">
+        {[
+          [s.kept, "kept"],
+          [s.new, "new"],
+          [s.dropped, "dropped"],
+          [s.refresh, "need research"],
+        ].map(([n, k]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{n}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl className="costs">
+        {[
+          ["Evidence reused", s.reused_pct + "%"],
+          ["Formula", money(s.formula_cost)],
+          ["Replay", money(s.replay_cost)],
+          ["Refresh", money(s.refresh_cost)],
+          ["Estimated remaining", money(s.refresh_estimate)],
+        ].map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
       {status === "draft" ? (
         s.refresh ? (
           <button onClick={() => change("refresh")}>
@@ -422,8 +474,14 @@ function Scenario({ result, change }) {
         </select>
       </label>
       {changed.slice(0, limit).map((r) => (
-        <p key={r.row_id}>
-          <strong>{r.key}</strong> · {r.criterion} · {show(r.facts)} ·{" "}
+        <p className="diff" key={r.row_id}>
+          <strong>{r.key}</strong>
+          <span>{r.criterion}</span>
+          <span>
+            {Object.entries(r.facts)
+              .map(([k, v]) => k + " = " + show(v))
+              .join(", ")}
+          </span>
           {r.missing.length
             ? "Missing " + r.missing.join(", ")
             : show(r.before) + " → " + show(r.after)}
@@ -441,19 +499,24 @@ function History({ cell, close }) {
     ref.current.showModal();
   }, []);
   return (
-    <dialog ref={ref} onClose={close}>
-      <button onClick={() => ref.current.close()}>Close</button>
+    <dialog aria-label={cell.title} ref={ref} onClose={close}>
+      <button className="close" onClick={() => ref.current.close()}>
+        <Icon name="close" />
+        Close
+      </button>
       <h2>{cell.title}</h2>
       {!cell.history.length && <p>No results yet</p>}
       {cell.history.map((h) => (
         <article key={h.id}>
           <h3>
-            {h.current ? "Current" : "Past"} · {show(h.value)}
+            <small>{h.current ? "Current" : "Past"}</small> {show(h.value)}
           </h3>
-          <p>
-            {new Date(h.date).toLocaleString()} · {h.mode} ·{" "}
-            {h.model || "No model"} · {money(h.cost)}{" "}
-            {h.scenario && "· Scenario " + h.scenario}
+          <p className="meta">
+            <time>{new Date(h.date).toLocaleString()}</time>
+            <span>{h.mode}</span>
+            <span>{h.model || "No model"}</span>
+            <span>{money(h.cost)}</span>
+            {h.scenario && <span>Scenario {h.scenario}</span>}
           </p>
           {h.evidence.map((e, i) => (
             <blockquote key={i}>
@@ -506,7 +569,9 @@ export default function Home() {
     setTable(data);
     setPage(selected ? "Grid" : "Import");
     setResults([]);
-    setBudget(data?.run?.budget ?? "0");
+    setBudget(
+      Number(data?.run?.budget) === 0 ? "0" : (data?.run?.budget ?? "0"),
+    );
     setEach(data?.run?.cell_budget ?? "0");
   }
   async function update() {
@@ -570,7 +635,7 @@ export default function Home() {
   return (
     <main>
       <header>
-        <h1>OpenClay</h1>
+        <Brand />
         {!!tables.length && (
           <select
             aria-label="Table"
@@ -579,17 +644,13 @@ export default function Home() {
           >
             {tables.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name} · {t.id}
+                {t.name} (#{t.id})
               </option>
             ))}
           </select>
         )}
         <nav>
-          {[
-            ...(id ? ["Grid", "Add column", "Simulate"] : []),
-            "Import",
-            "Keys",
-          ].map((p) => (
+          {[...(id ? ["Grid", "Simulate"] : []), "Import", "Keys"].map((p) => (
             <button
               key={p}
               aria-pressed={p === page}
@@ -600,15 +661,52 @@ export default function Home() {
                 if (p === "Keys") act(refreshKeys);
               }}
             >
+              <Icon
+                name={
+                  {
+                    Grid: "grid",
+                    Simulate: "simulate",
+                    Import: "upload",
+                    Keys: "key",
+                  }[p]
+                }
+              />
               {p}
             </button>
           ))}
         </nav>
-        {id && <a href={"/api" + base + "/export"}>Export CSV</a>}
+        <ThemeSwitch />
       </header>
       {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">Working…</p>}
+      {busy && (
+        <p className="working" role="status">
+          Working…
+        </p>
+      )}
       <fieldset disabled={busy}>
+        {table && !["Import", "Keys"].includes(page) && (
+          <div className="heading">
+            <h2>{table.name}</h2>
+            <span className="quantity">{table.rows.length} rows</span>
+            <div className="actions">
+              <a className="btn" href={"/api" + base + "/export"}>
+                <Icon name="download" />
+                Export CSV
+              </a>
+              <button
+                type="button"
+                aria-pressed={page === "Add column"}
+                onClick={() => {
+                  setPage("Add column");
+                  setError("");
+                }}
+              >
+                <Icon name="plus" />
+                Add column
+              </button>
+            </div>
+          </div>
+        )}
         {table && page !== "Keys" && page !== "Import" && (
           <div className="tools">
             <label>
@@ -634,21 +732,39 @@ export default function Home() {
                   />
                 </label>
                 {run?.status === "running" ? (
-                  <button onClick={() => control("stop")}>Stop</button>
+                  <button className="primary" onClick={() => control("stop")}>
+                    Stop
+                  </button>
                 ) : (
-                  <button onClick={() => control("start")}>Start run</button>
+                  <button className="primary" onClick={() => control("start")}>
+                    <Icon name="start" />
+                    Start run
+                  </button>
                 )}
                 {["paused", "stopped"].includes(run?.status) && (
                   <button onClick={() => control("resume")}>Resume</button>
                 )}
                 {run && (
-                  <span role="status">
-                    {run.status} {run.reason} ·{" "}
-                    {run.done + run.skipped + run.failed + run.unsupported}/
-                    {run.total} · {run.failed} failed · {run.unsupported}{" "}
-                    unsupported · {money(run.spent)} spent ·{" "}
-                    {money(run.reserved || 0)} reserved
-                  </span>
+                  <div className="run" role="status">
+                    <strong>
+                      {run.status} {run.reason}
+                    </strong>
+                    <progress
+                      aria-label="Run progress"
+                      value={
+                        run.done + run.skipped + run.failed + run.unsupported
+                      }
+                      max={run.total || 1}
+                    />
+                    <span>
+                      {run.done + run.skipped + run.failed + run.unsupported}/
+                      {run.total}
+                    </span>
+                    <span>{run.failed} failed</span>
+                    <span>{run.unsupported} unsupported</span>
+                    <span>{money(run.spent)} spent</span>
+                    <span>{money(run.reserved || 0)} reserved</span>
+                  </div>
                 )}
               </>
             )}
@@ -656,16 +772,13 @@ export default function Home() {
         )}
         {page === "Grid" && table && (
           <>
-            <h2>
-              {table.name} · {table.rows.length} rows
-            </h2>
             <Grid
               key={id}
               table={table}
               inspect={(row, c) =>
                 act(async () =>
                   setCell({
-                    title: c.name + " · row " + row.id,
+                    title: c.name + " / row " + row.id,
                     history: await api(base + "/cells/" + row.id + "/" + c.id),
                   }),
                 )
@@ -734,7 +847,7 @@ export default function Home() {
                 {table.scenarios.map((s) => (
                   <label key={s.id}>
                     <input type="checkbox" name="ids" value={s.id} />
-                    {s.name} · {s.status}
+                    {s.name} ({s.status})
                   </label>
                 ))}
                 <button>View or compare</button>

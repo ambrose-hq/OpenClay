@@ -1,0 +1,197 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (by request) · console: graphite and paper · modes: light+dark · posture: restrained · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S5 R5 V4 · weakest: H, put the threshold directly above the sample rows */
+.motion {
+  max-width: 984px;
+  --speed: 1;
+  padding-bottom: 40px;
+}
+.motion.slow {
+  --speed: 2;
+}
+.motion header a {
+  margin-left: auto;
+  font-size: 0.875rem;
+}
+.motionTitle,
+.demoBar,
+.demoRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.motionTitle {
+  margin: 48px 0 12px;
+}
+.motion > p {
+  color: var(--secondary);
+  margin: 0 0 24px;
+}
+.demo {
+  background: var(--surface);
+  border: 1px solid var(--strong-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.demoBar {
+  padding: 20px 24px;
+  background: var(--subtle);
+}
+.demoBar span,
+.motionNotes p {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.threshold {
+  display: flex;
+  position: relative;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px;
+}
+.threshold button {
+  background: var(--none);
+  position: relative;
+  border: 0;
+  width: 76px;
+  color: var(--secondary);
+}
+.threshold button[aria-pressed="true"],
+.threshold button:hover {
+  background: var(--none);
+  color: var(--ink);
+}
+.threshold button[aria-pressed="true"] {
+  color: var(--on-amber);
+}
+.slider {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: 76px;
+  border-radius: 4px;
+  background: var(--amber);
+  transition: transform calc(220ms * var(--speed))
+    cubic-bezier(0.25, 0.7, 0.25, 1);
+}
+.slider.second {
+  transform: translateX(100%);
+}
+.demoRow {
+  padding: 8px 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+.demoRow strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.demoRow button {
+  font: 400 0.9375rem var(--mono);
+  background: var(--none);
+  color: var(--blue);
+  border-color: var(--none);
+}
+.demoRow span {
+  justify-self: end;
+  padding: 4px 8px;
+  font-size: 0.875rem;
+  border-radius: 4px;
+}
+.demoRow .lost {
+  background: var(--bad-wash);
+  color: var(--bad);
+}
+.demoRow .kept {
+  color: var(--good);
+  background: var(--good-wash);
+}
+.demoRows .demoRow:nth-child(-n + 3) span {
+  animation: markChange calc(220ms * var(--speed)) var(--ease);
+}
+.motionNotes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 24px;
+  margin: 32px 0;
+}
+.motionNotes dt {
+  color: var(--ink);
+  font-weight: 550;
+}
+.motionNotes dd {
+  font: 400 1rem var(--mono);
+  color: var(--blue);
+  margin: 4px 0;
+}
+.motionNotes p {
+  margin: 8px 0 0;
+}
+.motion .theme span {
+  animation: iconChange calc(120ms * var(--speed)) var(--ease);
+}
+.motion dialog[open] {
+  animation: revealEvidence calc(240ms * var(--speed)) var(--ease);
+}
+.motion dialog.leaving {
+  animation: dismissEvidence calc(160ms * var(--speed)) ease-in forwards;
+}
+@keyframes markChange {
+  from {
+    opacity: 0.5;
+    transform: translateY(4px);
+  }
+}
+@keyframes iconChange {
+  from {
+    opacity: 0.4;
+    transform: rotate(-25deg) scale(0.85);
+  }
+}
+@keyframes revealEvidence {
+  from {
+    opacity: 0.4;
+    transform: translateX(64px);
+  }
+}
+@keyframes dismissEvidence {
+  to {
+    opacity: 0;
+    transform: translateX(44px);
+  }
+}
+@media (max-width: 560px) {
+  .demoRow,
+  .demoBar {
+    padding: 12px;
+  }
+  .demoRow {
+    gap: 4px;
+    font-size: 0.875rem;
+  }
+  .demoRow button {
+    padding-inline: 4px;
+  }
+  .motionTitle {
+    margin-top: 28px;
+  }
+  .motion header a {
+    font-size: 0.8125rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motion * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.motion button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.motion button:active {
+  opacity: 0.8;
+}

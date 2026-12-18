@@ -1,0 +1,21 @@
+[
+ {
+  "theme": "console",
+  "nav": "table switcher and tabs",
+  "waived": [],
+  "prompt": "OpenClay Console in graphite and paper",
+  "axes": "dark/grotesk-sans/chromatic-amber",
+  "scope": "app",
+  "signature": "comparison of qualification outcomes",
+  "finish": "in-thread, mobile first column pinned, row count retained beside heading",
+  "sections": [
+   "grid",
+   "simulate",
+   "import",
+   "keys"
+  ],
+  "shape": "app screen",
+  "date": "2026-12-15",
+  "mode": "build"
+ }
+]
