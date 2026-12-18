@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Account from "./account";
 import "./style.css";
 
 async function api(path, body, method = body ? "POST" : "GET") {
@@ -11,6 +12,8 @@ async function api(path, body, method = body ? "POST" : "GET") {
   });
   if (res.status === 204) return;
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && data?.detail === "Invalid or expired token")
+    window.location.replace("/signin");
   if (!res.ok)
     throw new Error(
       Array.isArray(data?.detail)
@@ -578,6 +581,7 @@ export default function Home() {
     <main>
       <header>
         <h1>OpenClay</h1>
+        <Account />
         {!!tables.length && (
           <select
             aria-label="Table"

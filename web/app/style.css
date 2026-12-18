@@ -147,3 +147,41 @@ dialog::backdrop {
 [role="alert"] {
   color: #9c280b;
 }
+.signin {
+  max-width: 420px;
+  margin: 12vh auto;
+  display: grid;
+  gap: 14px;
+}
+.signin form {
+  border: 0;
+}
+.button {
+  display: inline-block;
+  text-align: center;
+  padding: 8px 12px;
+  border: 1px solid #abb9c5;
+  border-radius: 4px;
+  background: #f5f7fa;
+  text-decoration: none;
+  color: inherit;
+}
+.account {
+  margin-left: auto;
+  position: relative;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.account .panel {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 10;
+  width: min(420px, 90vw);
+  padding: 14px;
+  background: white;
+  border: 1px solid #d4dbe1;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+}
