@@ -42,7 +42,7 @@ export default function Confirm() {
       )}
       {error && <p role="alert">{error}</p>}
       <p>
-        <a href="/signin">Request a new link</a>
+        <a href="/sign-in">Request a new link</a>
       </p>
     </main>
   );

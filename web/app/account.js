@@ -16,7 +16,7 @@ export default function Account() {
         return call("/workspaces").then(setSpaces);
       })
       .catch((e) => {
-        if (signedOut(e)) window.location.replace("/signin");
+        if (signedOut(e)) window.location.replace("/sign-in");
         else if (!localMode(e)) setMessage(e.message);
       });
   }, []);
@@ -40,7 +40,7 @@ export default function Account() {
   const signOut = () =>
     act(async () => {
       await call("/auth/logout", {});
-      window.location.replace("/signin");
+      window.location.replace("/sign-in");
     });
 
   return (
