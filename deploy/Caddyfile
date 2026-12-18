@@ -1,0 +1,28 @@
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+app.{$OPENCLAY_DOMAIN} {
+	import common
+	header X-Frame-Options DENY
+	reverse_proxy web:3000
+}
+
+api.{$OPENCLAY_DOMAIN} {
+	import common
+	reverse_proxy api:8000
+}
+
+mcp.{$OPENCLAY_DOMAIN} {
+	import common
+	# Streamed MCP responses must not be buffered.
+	reverse_proxy mcp:8001 {
+		flush_interval -1
+	}
+}
