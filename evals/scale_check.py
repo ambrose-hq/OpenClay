@@ -1,7 +1,6 @@
 """Dogfood-size load check with simulated providers: no keys, no network, $0.
 
-Stop the normal worker first so it cannot take these jobs, then run:
-    docker compose stop worker
+It runs in a temporary database that it creates and drops, so it leaves no data.
     docker compose run --rm -v "$PWD/evals:/app/evals" api python -m evals.scale_check
 """
 
@@ -24,6 +23,26 @@ os.environ["OPENCLAY_PRICES"] = json.dumps(
 )
 os.environ["OPENCLAY_OPENAI_BASE_URL"] = "http://localhost:9/v1"
 os.environ["OPENCLAY_REQUESTS_PER_SECOND"] = "100000"
+
+import subprocess  # noqa: E402
+
+from sqlalchemy import URL, create_engine, make_url, text  # noqa: E402
+
+# Work in a throwaway database so the test suite's database stays clean. Set it
+# before importing shared.db, which connects on import.
+base = make_url(os.getenv("DATABASE_URL") or URL.create(
+    "postgresql+psycopg",
+    username="openclay",
+    password=os.getenv("POSTGRES_PASSWORD"),
+    host="postgres",
+    database="openclay",
+))
+SCRATCH = f"openclay_scale_{os.getpid()}"
+admin = create_engine(base, isolation_level="AUTOCOMMIT")
+with admin.connect() as c:
+    c.execute(text(f"CREATE DATABASE {SCRATCH}"))
+os.environ["DATABASE_URL"] = base.set(database=SCRATCH).render_as_string(False)
+subprocess.run(["alembic", "upgrade", "head"], check=True, capture_output=True)
 
 import httpx  # noqa: E402
 import uvicorn  # noqa: E402
@@ -224,4 +243,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        engine.dispose()
+        with admin.connect() as c:
+            c.execute(text(f"DROP DATABASE IF EXISTS {SCRATCH} WITH (FORCE)"))
