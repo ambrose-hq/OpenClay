@@ -6,6 +6,7 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from shared.events import end_run
 from shared.hashing import content_hash, input_hash
 from shared.models import Cell, CellRun, Column, Job, Row, Run, Table
 from shared.workspaces import recipe_spec, workspace_id
@@ -280,7 +281,7 @@ def enqueue(db, run):
             db.add_all(jobs)
             break
     else:
-        run.status = "completed"
+        end_run(db, run, state)
     run.checkpoint = state
     db.flush()
 
