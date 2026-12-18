@@ -9,6 +9,10 @@ internet: it gets HTTPS certificates automatically and forwards three addresses.
 | `api.<domain>` | Public API for partners and the CLI |
 | `mcp.<domain>/mcp` | Online MCP for remote agents |
 
+On `app.<domain>`, Caddy sends `/authorize`, `/token`, `/register`, `/revoke`
+and `/.well-known/oauth-authorization-server` to the API. Those addresses are the
+OAuth server that agent platforms use to connect to the MCP.
+
 The API, MCP server, web app and database are only reachable inside Docker's
 private network. Sign-in is on (`OPENCLAY_AUTH=on`).
 

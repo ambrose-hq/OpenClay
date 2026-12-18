@@ -11,7 +11,14 @@
 app.{$OPENCLAY_DOMAIN} {
 	import common
 	header X-Frame-Options DENY
-	reverse_proxy web:3000
+	# The OAuth authorization server for MCP clients lives on the app origin.
+	@oauth path /authorize /token /register /revoke /.well-known/oauth-authorization-server
+	handle @oauth {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
 }
 
 api.{$OPENCLAY_DOMAIN} {
