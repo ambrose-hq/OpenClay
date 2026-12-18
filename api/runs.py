@@ -54,6 +54,15 @@ def create(table_id: int, body: Start, db: Database):
 def status(run_id: int, db: Database):
     data = summary(db.get(Run, run_id))
     data["reserved"] = str(reserved(db, run_id))
+    if data.get("failed"):
+        data["conflicts"] = [
+            {"row_id": row, "column_id": col, "reason": reason}
+            for row, col, reason in db.execute(
+                select(Job.row_id, Job.column_id, Job.reason)
+                .where(Job.run_id == run_id, Job.reason.is_not(None))
+                .order_by(Job.id)
+            )
+        ]
     if data["status"] == "paused":
         data["unconfirmed"] = [
             {"job_id": r.job_id, "step": r.step, "reserved": str(r.cost)}

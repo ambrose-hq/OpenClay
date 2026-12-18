@@ -9,7 +9,7 @@ from shared.credentials import CredentialError
 from shared.models import CellRun, Column, Job, Receipt, RecipeVersion, Row, Run
 from shared.provider_runtime import LostResponse, ProviderError, Result, price
 from shared.providers import Providers
-from shared.runs import enqueue, inputs, latest, reserved
+from shared.runs import SegmentConflict, enqueue, inputs, latest, reserved, row_stage
 from worker.reasoning import judge
 from worker.research import Unsupported, research
 
@@ -127,20 +127,25 @@ def work_one(db: Session, execute=evaluate):
         return False
     run = db.get(Run, job.run_id)
     state = run.checkpoint.copy()
-    stage = run.scope["stages"][state["stage"]]
-    spec = db.get(RecipeVersion, stage["version"]).spec
+    planned = run.scope["stages"][state["stage"]]
     row = db.get(Row, job.row_id)
     column = db.get(Column, job.column_id)
-    history = latest(db, [row.id], [column.id, *stage["deps"].values()]).get(row.id, {})
-    digest, fields, parents = inputs(row, stage, spec, history)
     meter = Meter(db, run, job)
     pause = None
     try:
         if (
-            digest != job.input_hash
-            or column.recipe_version_hash != stage["version"]
-            or column.params != stage["params"]
+            column.recipe_version_hash != planned["version"]
+            or column.params != planned["params"]
+            or column.segment_rules != planned.get("segment_rules", [])
         ):
+            raise Pause("inputs changed; start a new run")
+        stage = row_stage(planned, row)
+        spec = db.get(RecipeVersion, stage["version"]).spec
+        history = latest(db, [row.id], [column.id, *stage["deps"].values()]).get(
+            row.id, {}
+        )
+        digest, fields, parents = inputs(row, stage, spec, history)
+        if digest != job.input_hash:
             raise Pause("inputs changed; start a new run")
         if column.id in history and history[column.id].input_hash == digest:
             job.status = "skipped"
@@ -170,6 +175,7 @@ def work_one(db: Session, execute=evaluate):
                     column_id=column.id,
                     input_hash=digest,
                     recipe_version_hash=stage["version"],
+                    segment=stage.get("segment"),
                     value=value,
                     mode=mode,
                     model=spec.get("model"),
@@ -180,6 +186,9 @@ def work_one(db: Session, execute=evaluate):
             job.status = "done"
     except Pause as exc:
         pause = str(exc)
+    except SegmentConflict as exc:
+        job.status = "failed"
+        job.reason = str(exc)
     except Unsupported:
         job.status = "unsupported"
     except (ProviderError, CredentialError, KeyError, TypeError, ValueError):

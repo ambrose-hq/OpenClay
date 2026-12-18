@@ -83,6 +83,25 @@ def history(table_id: int, row_id: int, column_id: int, db: Database):
         .order_by(CellRun.id.desc())
     ).all()
     ids = {i for r in records for i in r.evidence_ids}
+    # Scenario results are immutable. Apply records the selected rows separately.
+    scenario_ids = {r.scenario_id for r in records if r.scenario_id is not None}
+    applied = {}
+    if scenario_ids:
+        applied = dict(
+            db.execute(
+                select(Scenario.id, Scenario.versions["applied_segment"].astext).where(
+                    Scenario.id.in_(scenario_ids),
+                    Scenario.versions["applied_rows"].contains([row_id]),
+                )
+            ).all()
+        )
+
+    def rule(record):
+        segment = record.segment
+        if record.scenario_id and record.mode != "refresh":
+            segment = applied.get(record.scenario_id)
+        return f"segment {segment}" if segment else "default"
+
     sources = {
         e.id: {
             "url": e.source_url,
@@ -97,6 +116,7 @@ def history(table_id: int, row_id: int, column_id: int, db: Database):
     return [
         {
             "current": r.id == live,
+            "rule": rule(r),
             "id": r.id,
             "value": r.value,
             "date": r.created_at,

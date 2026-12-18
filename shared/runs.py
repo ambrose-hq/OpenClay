@@ -16,39 +16,83 @@ class PlanError(Exception):
     pass
 
 
+class SegmentConflict(Exception):
+    pass
+
+
+def segment_rule(rules, tags):
+    match = None
+    for rule in rules:
+        if rule["segment"] not in tags:
+            continue
+        if match and (
+            rule["recipe_version_hash"] != match["recipe_version_hash"]
+            or rule["params"] != match["params"]
+        ):
+            raise SegmentConflict("conflicting segment rules")
+        match = rule
+    return match
+
+
+def row_stage(stage, row):
+    rule = segment_rule(stage.get("segment_rules", []), row.segment_tags)
+    if not rule:
+        return stage
+    version = rule["recipe_version_hash"]
+    return {
+        "version": version,
+        "params": rule["params"],
+        "deps": stage["segment_deps"][version],
+        "segment": rule["segment"],
+    }
+
+
 def plan(db: Session, table_id: int, requested: list[int]):
     columns = db.scalars(
         select(Column).filter_by(table_id=table_id).order_by(Column.id)
     ).all()
     names = {col.name: col.id for col in columns}
-    stages = {}
-    for col in columns:
-        spec = db.get(RecipeVersion, col.recipe_version_hash).spec
+
+    def dependencies(version):
+        spec = db.get(RecipeVersion, version).spec
         deps = spec.get("depends_on", [])
         if not isinstance(deps, list) or any(
             not isinstance(d, str) or d not in names for d in deps
         ):
             raise PlanError("Unknown column dependency")
+        return {name: names[name] for name in deps}
+
+    stages = {}
+    graph = {}
+    for col in columns:
+        deps = dependencies(col.recipe_version_hash)
+        overrides = {
+            version: dependencies(version)
+            for version in {r["recipe_version_hash"] for r in col.segment_rules}
+        }
+        # Schedule all prerequisites, but hash and evaluate only this row's facts.
+        graph[col.id] = set(deps.values())
+        for extra in overrides.values():
+            graph[col.id].update(extra.values())
         stages[col.id] = {
             "id": col.id,
             "version": col.recipe_version_hash,
             "params": col.params,
-            "deps": {name: names[name] for name in deps},
+            "deps": deps,
+            "segment_rules": col.segment_rules,
+            "segment_deps": overrides,
+            "all_deps": sorted(graph[col.id]),
         }
     if not stages or not set(requested) <= stages.keys():
         raise PlanError("Choose existing columns")
     try:
-        order = list(
-            TopologicalSorter(
-                {k: v["deps"].values() for k, v in stages.items()}
-            ).static_order()
-        )
+        order = list(TopologicalSorter(graph).static_order())
     except CycleError:
         raise PlanError("Circular column dependencies") from None
     selected = set(requested or stages.keys())
     for key in reversed(order):
         if key in selected:
-            selected.update(stages[key]["deps"].values())
+            selected.update(graph[key])
     return [stages[key] for key in order if key in selected]
 
 
@@ -134,14 +178,15 @@ def enqueue(db, run):
         if not batch:
             state.update(stage=state["stage"] + 1, offset=0, sampled=0, bad=0)
             continue
-        spec = db.get(RecipeVersion, stage["version"]).spec
-        history = latest(db, batch, [stage["id"], *stage["deps"].values()])
+        deps = stage.get("all_deps", list(stage["deps"].values()))
+        specs = {}
+        history = latest(db, batch, [stage["id"], *deps])
         blocked = set(
-            db.scalars(
-                select(Job.row_id).where(
+            db.execute(
+                select(Job.row_id, Job.column_id).where(
                     Job.run_id == run.id,
                     Job.row_id.in_(batch),
-                    Job.column_id.in_(stage["deps"].values()),
+                    Job.column_id.in_(deps),
                     Job.status.in_(["failed", "unsupported"]),
                 )
             )
@@ -149,9 +194,31 @@ def enqueue(db, run):
         jobs = []
         for row in db.scalars(select(Row).where(Row.id.in_(batch)).order_by(Row.id)):
             upstream = history.get(row.id, {})
-            digest, _, parents = inputs(row, stage, spec, upstream)
+            try:
+                effective = row_stage(stage, row)
+            except SegmentConflict as exc:
+                state["failed"] += 1
+                db.add(
+                    Job(
+                        run_id=run.id,
+                        row_id=row.id,
+                        column_id=stage["id"],
+                        input_hash=content_hash(
+                            [stage["segment_rules"], row.segment_tags]
+                        ),
+                        status="failed",
+                        reason=str(exc),
+                    )
+                )
+                continue
+            version = effective["version"]
+            if version not in specs:
+                specs[version] = db.get(RecipeVersion, version).spec
+            digest, _, parents = inputs(row, effective, specs[version], upstream)
             current = upstream.get(stage["id"])
-            if row.id in blocked or len(parents) != len(stage["deps"]):
+            if len(parents) != len(effective["deps"]) or any(
+                (row.id, cid) in blocked for cid in effective["deps"].values()
+            ):
                 state["unsupported"] += 1
                 db.add(
                     Job(
