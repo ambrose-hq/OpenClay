@@ -151,6 +151,27 @@ The following paths omit the proxy's `/api` prefix.
 Keep OAuth callback query strings out of access logs. Configure request limits
 for public sign-in routes at the ingress before exposing the service.
 
+### OAuth for MCP clients
+
+For hosted sign-in, set `OPENCLAY_MCP_URL` on the API and MCP server to the
+same exact HTTPS resource URL, including `/mcp`. Set the MCP server's
+`OPENCLAY_AUTH_ISSUER` to the web origin in `OPENCLAY_ORIGIN`. Route
+`/.well-known/oauth-authorization-server`, `/register`, `/authorize`,
+`/token` and `/revoke` on that origin directly to the API. Keep the regular
+`/api` proxy for sign-in. Apply request limits to public endpoints.
+
+Register HTTPS callback URLs (loopback HTTP is allowed for native clients).
+Request the authorization code grant, plus the refresh token grant if needed.
+Public clients specify `token_endpoint_auth_method=none`. Confidential clients
+can use HTTP Basic or a POST secret. Use S256 PKCE and include the exact
+`resource` on authorization, token and refresh requests. The user signs in
+and confirms the named workspace. Consent grants both read and write access.
+
+Codes expire after two minutes. Access tokens last up to 15 minutes. Refresh
+tokens rotate with each exchange and the grant expires after 30 days. Reusing a
+consumed code or refresh token revokes the grant. Clients should replace both
+tokens atomically and send the current token to `/revoke` when disconnecting.
+
 ## Local development
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume

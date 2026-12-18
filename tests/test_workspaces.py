@@ -29,7 +29,7 @@ def test_workspace_migration(db):
         text("""
         SELECT table_name FROM information_schema.tables t
         WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
-        AND table_name NOT IN ('alembic_version','users','workspaces','sign_in_links')
+        AND table_name NOT IN ('alembic_version','users','workspaces','sign_in_links','oauth_clients')
         AND NOT EXISTS (
           SELECT FROM information_schema.columns c
           WHERE c.table_schema=t.table_schema AND c.table_name=t.table_name
