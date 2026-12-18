@@ -1,0 +1,44 @@
+# MCP tools
+
+The same operations are available as MCP tools, CLI commands
+(`python -m clients <name-with-dashes>`) and HTTP routes. Money values are
+strings in US dollars. A budget of `"0"` means the run can't spend anything:
+it can only use stored facts and formulas.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `create_table` | `name`, `row_key_field`, `key_type` (`domain` or `text`), `fields` | the new table's ID |
+| `import_csv` | `csv_text`, `mapping` (CSV header to field), `row_key_field`, optional `table_id`, `name`, `key_type` | `table_id`, `inserted`, `duplicate_lines`, `invalid_rows` |
+| `add_column` | `table_id`, `kind` (`research` or `reasoning`), `definition` | the column with its version |
+| `run` | `table_id`, `budget`, `cell_budget` | the run: `id`, `status`, `done`, `spent` |
+| `status` | `run_id` | progress, spend, pause reason, and any cell conflicts |
+| `simulate` | `table_id`, `name`, `criterion`, `budget` | a scenario with `summary` (before, after, kept, new, dropped, cost) and per-row details |
+| `compare` | `ids` (two or more scenario IDs) | the scenarios side by side |
+| `apply` | `scenario_id`, optional `segment` | `rows` changed. With `segment`, the rule is saved for that segment's future runs |
+| `export` | `table_id` | CSV text |
+
+## Column definitions
+
+**Research** (it finds a fact per row):
+```json
+{"name": "employees", "prompt": "Employee count", "source": "pdl", "input_field": "domain"}
+```
+`source` is `web` (search, read pages, extract with a model, quote the source),
+`pdl` (People Data Labs), or `input` (a value already in the row). Set
+`value_type` (`number`, `bool`, `string`, `date` or `list`) when the question is
+ambiguous. For example, "What funding stage…" should be `string`.
+
+**Reasoning** (it decides per row from facts that are already stored):
+```json
+{"name": "fit", "formula": "employees >= threshold", "params": {"threshold": 200}}
+{"name": "saas", "prompt": "Is this a growth-stage software company?", "depends_on": ["industry", "stage"]}
+```
+Formulas cost nothing to rerun, so tweak thresholds with `simulate` before you `apply`.
+
+## Errors
+
+Every tool error carries the HTTP status and a short message:
+- `401`: the access key is missing, unknown or revoked.
+- `404`: not found in your workspace. Other workspaces' records are never revealed.
+- `409`: a conflict, such as conflicting segment rules or a run already in progress.
+- `422`: invalid input.
