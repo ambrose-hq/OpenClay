@@ -1,0 +1,121 @@
+import json
+
+import httpx
+import pytest
+
+from integrations.hubspot import HubSpot, HubSpotError, push
+
+GRID = {
+    "columns": [
+        {"id": 1, "name": "employees", "kind": "research"},
+        {"id": 2, "name": "fit", "kind": "reasoning"},
+    ],
+    "rows": [
+        {"inputs": {"domain": "acme.com"}, "values": {"1": 450, "2": True}},
+        {"inputs": {"domain": "WWW.Beta.io"}, "values": {"1": 12, "2": False}},
+        {"inputs": {"domain": "gamma.org"}, "values": {"1": 900, "2": True}},
+        {"inputs": {"domain": ""}, "values": {"1": 5, "2": True}},
+    ],
+}
+
+
+class FakeHubSpot:
+    """Companies in memory, with HubSpot's request shapes."""
+
+    def __init__(self, companies=None, throttle=0):
+        self.companies = dict(companies or {})
+        self.properties = {"domain", "numberofemployees"}
+        self.throttle = throttle
+        self.calls = []
+
+    def __call__(self, request):
+        self.calls.append((request.method, request.url.path))
+        assert request.headers["authorization"] == "Bearer pat-test"
+        if self.throttle:
+            self.throttle -= 1
+            return httpx.Response(429, headers={"Retry-After": "1"})
+        body = json.loads(request.content) if request.content else {}
+        path = request.url.path
+        if path.startswith("/crm/v3/properties/companies/"):
+            name = path.rsplit("/", 1)[1]
+            return httpx.Response(200 if name in self.properties else 404, json={})
+        if path == "/crm/v3/properties/companies":
+            self.properties.add(body["name"])
+            return httpx.Response(201, json={})
+        if path.endswith("/search"):
+            wanted = set(body["filterGroups"][0]["filters"][0]["values"])
+            assert len(wanted) <= 100
+            hits = [
+                {"id": i, "properties": {"domain": c["domain"]}}
+                for i, c in self.companies.items()
+                if c["domain"] in wanted
+            ]
+            return httpx.Response(200, json={"results": hits})
+        if path.endswith("/batch/update"):
+            for item in body["inputs"]:
+                self.companies[item["id"]].update(item["properties"])
+            return httpx.Response(200, json={})
+        if path.endswith("/batch/create"):
+            assert len(body["inputs"]) <= 100
+            for item in body["inputs"]:
+                self.companies[str(len(self.companies) + 100)] = dict(item["properties"])
+            return httpx.Response(201, json={})
+        return httpx.Response(404, json={})
+
+
+def client(fake):
+    return HubSpot("pat-test", transport=httpx.MockTransport(fake), sleep=lambda s: None)
+
+
+def test_updates_existing_and_creates_the_rest_without_duplicates():
+    fake = FakeHubSpot({"7": {"domain": "acme.com", "name": "Acme"}})
+    mapping = {"employees": "numberofemployees"}
+    assert push(client(fake), GRID, mapping) == {
+        "updated": 1, "created": 2, "created_properties": []
+    }
+    assert fake.companies["7"] == {
+        "domain": "acme.com", "name": "Acme", "numberofemployees": 450
+    }
+    domains = sorted(c["domain"] for c in fake.companies.values())
+    assert domains == ["acme.com", "beta.io", "gamma.org"]
+    # A second push changes nothing and creates nothing.
+    assert push(client(fake), GRID, mapping)["created"] == 0
+    assert len(fake.companies) == 3
+
+
+def test_only_pushes_rows_that_pass_and_creates_missing_properties():
+    fake = FakeHubSpot()
+    result = push(
+        client(fake), GRID, {"employees": "numberofemployees", "fit": "openclay_fit"},
+        only="fit", create_properties=True,
+    )
+    assert result == {"updated": 0, "created": 2, "created_properties": ["openclay_fit"]}
+    assert {c["domain"] for c in fake.companies.values()} == {"acme.com", "gamma.org"}
+    assert all(c["openclay_fit"] == "true" for c in fake.companies.values())
+
+
+def test_large_tables_are_sent_in_batches_of_100():
+    grid = {
+        "columns": GRID["columns"],
+        "rows": [{"inputs": {"domain": f"c{i}.com"}, "values": {"1": i}} for i in range(250)],
+    }
+    fake = FakeHubSpot()
+    assert push(client(fake), grid, {"employees": "numberofemployees"})["created"] == 250
+    assert fake.calls.count(("POST", "/crm/v3/objects/companies/batch/create")) == 3
+
+
+def test_retries_after_rate_limit():
+    fake = FakeHubSpot(throttle=2)
+    assert push(client(fake), GRID, {"employees": "numberofemployees"})["created"] == 3
+
+
+def test_unknown_columns_and_errors_are_reported():
+    with pytest.raises(HubSpotError, match="Unknown columns: nope"):
+        push(client(FakeHubSpot()), GRID, {"nope": "x"})
+    broken = HubSpot(
+        "pat-test",
+        transport=httpx.MockTransport(lambda r: httpx.Response(401, text="x" * 1000)),
+    )
+    with pytest.raises(HubSpotError) as error:
+        push(broken, GRID, {"employees": "numberofemployees"})
+    assert str(error.value).startswith("HubSpot 401") and len(str(error.value)) < 330
