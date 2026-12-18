@@ -28,9 +28,11 @@ def db():
 def client(db):
     from fastapi.testclient import TestClient
 
+    from api.limits import buckets
     from api.main import app
     from shared.db import get_session
 
+    buckets.clear()
     app.dependency_overrides[get_session] = lambda: db
     try:
         with TestClient(app) as test_client:
