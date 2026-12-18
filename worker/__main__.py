@@ -8,17 +8,18 @@ from sqlalchemy.orm import Session
 
 from shared.db import engine, workers
 from worker.engine import work_one
+from worker.notifications import deliver_one
 
 stop = Event()
 signal.signal(signal.SIGTERM, lambda *_: stop.set())
 log = logging.getLogger(__name__)
 
 
-def consume():
+def consume(process):
     while not stop.is_set():
         try:
             with Session(engine) as db, db.begin():
-                worked = work_one(db)
+                worked = process(db)
             if not worked:
                 stop.wait(1)
         except SQLAlchemyError:
@@ -27,7 +28,8 @@ def consume():
             stop.wait(5)
 
 
-with ThreadPoolExecutor(max_workers=workers) as pool:
-    tasks = [pool.submit(consume) for _ in range(workers)]
+with ThreadPoolExecutor(max_workers=workers + 1) as pool:
+    tasks = [pool.submit(consume, work_one) for _ in range(workers)]
+    tasks.append(pool.submit(consume, deliver_one))
     for task in tasks:
         task.result()

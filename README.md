@@ -172,6 +172,36 @@ tokens rotate with each exchange and the grant expires after 30 days. Reusing a
 consumed code or refresh token revokes the grant. Clients should replace both
 tokens atomically and send the current token to `/revoke` when disconnecting.
 
+### Workspace integrations
+
+In hosted mode an owner session manages destinations. Local mode uses the
+default workspace. Save a destination with `PUT /v1/integrations/{provider}`.
+
+| Provider | JSON fields |
+|---|---|
+| `hubspot` | `token` for a HubSpot private app |
+| `salesforce` | `instance_url` and `token` for the Salesforce org |
+| `slack` | `webhook_url` and an optional `events` array |
+
+List masked destinations with `GET /v1/integrations`. Remove one with
+`DELETE /v1/integrations/{provider}`. Credentials use the backend encryption
+key and are scoped to the workspace.
+
+Workspace members can send results with the following POST requests.
+The optional `only` field names a column whose value must be true.
+
+| Endpoint | JSON fields |
+|---|---|
+| `/v1/tables/{id}/push/hubspot` | `mapping` from column names to properties, optional `domain_field`, `only`, `create_properties` |
+| `/v1/tables/{id}/push/salesforce` | `mapping` from column names to Account fields, optional `domain_field`, `only` |
+| `/v1/tables/{id}/notify/slack` | Optional `only` and `show` (list of column names) |
+
+Slack event notifications default to off. Include
+`"events": ["run.finished", "alert.raised"]` when saving a webhook to
+subscribe to future events. A worker sends summaries after commit with
+up to five attempts. Delivery may repeat if the worker stops after sending.
+Replacing or deleting a webhook discards its pending notifications.
+
 ## Local development
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume

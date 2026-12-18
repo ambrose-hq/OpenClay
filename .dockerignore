@@ -3,6 +3,7 @@
 !alembic.ini
 !api/
 !clients/
+!integrations/
 !worker/
 !shared/
 !migrations/

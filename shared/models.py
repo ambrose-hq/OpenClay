@@ -447,3 +447,36 @@ class Event(WorkspaceOwned, Base):
         CheckConstraint("jsonb_typeof(payload) = 'object'"),
         Index("ix_events_workspace_id", "workspace_id", "id"),
     )
+
+
+class Integration(WorkspaceOwned, Base):
+    __tablename__ = "integrations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str]
+    ciphertext: Mapped[bytes] = mapped_column(deferred=True)
+    suffix: Mapped[str] = mapped_column(String(4))
+    events: Mapped[list] = mapped_column(JSONB)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "provider"),
+        UniqueConstraint("workspace_id", "id"),
+        CheckConstraint("provider IN ('hubspot','salesforce','slack')"),
+    )
+
+
+class SlackDelivery(WorkspaceOwned, Base):
+    __tablename__ = "slack_deliveries"
+    event_id: Mapped[int] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), primary_key=True
+    )
+    integration_id: Mapped[int]
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    next_attempt: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "integration_id"],
+            ["integrations.workspace_id", "integrations.id"],
+            ondelete="CASCADE",
+        ),
+    )
