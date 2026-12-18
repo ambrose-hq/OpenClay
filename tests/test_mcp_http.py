@@ -114,3 +114,20 @@ def test_cli_sends_token_from_environment(monkeypatch):
     monkeypatch.delenv("OPENCLAY_TOKEN")
     actions.status(1)
     assert seen == ["Bearer " + GOOD, None]
+
+
+def test_crm_tools_call_the_workspace_routes(api):
+    client, seen = api
+    init(client)
+    names = {t["name"] for t in result(rpc(client, "tools/list", {}))["tools"]}
+    assert {"push_hubspot", "push_salesforce", "notify_slack"} <= names
+    calls = [
+        ("push_hubspot", {"table_id": 4, "mapping": {"fit": "icp_fit"}}),
+        ("push_salesforce", {"table_id": 4, "mapping": {"fit": "ICP_Fit__c"}}),
+        ("notify_slack", {"table_id": 4, "only": "fit"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("push/hubspot", "push/salesforce", "notify/slack"):
+        assert ("/v1/tables/4/" + path, "Bearer " + GOOD) in seen
