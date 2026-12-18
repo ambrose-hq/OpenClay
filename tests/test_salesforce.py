@@ -38,7 +38,7 @@ class FakeOrg:
                 hits = [
                     {"Id": a["Id"], "Website": a.get("Website")}
                     for a in self.accounts.values()
-                    if any(n in (a.get("Website") or "") for n in needles)
+                    if any(n in (a.get("Website") or "").lower() for n in needles)  # SOQL LIKE ignores case
                 ]
                 self.pending = hits
             page, self.pending = self.pending[: self.page_size], self.pending[self.page_size :]
