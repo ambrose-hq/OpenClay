@@ -1,8 +1,8 @@
 "use client";
 // Calls to the API's sign-in routes. Same-origin requests carry the session cookie.
-export async function call(path, body) {
+export async function call(path, body, method = body === undefined ? "GET" : "POST") {
   const res = await fetch("/api/v1" + path, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",

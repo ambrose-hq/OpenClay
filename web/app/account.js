@@ -64,6 +64,7 @@ export default function Account() {
         <div className="panel">
           {owner && <Invite act={act} setMessage={setMessage} />}
           {owner && <AccessKeys act={act} />}
+          {owner && <Integrations act={act} />}
           <button onClick={signOut}>Sign out</button>
         </div>
       )}
@@ -125,8 +126,7 @@ function AccessKeys({ act }) {
               onClick={() =>
                 act(async () => {
                   if (!confirm("Revoke " + k.name + "? Anything using it stops working.")) return;
-                  const res = await fetch("/api/v1/access-keys/" + k.id, { method: "DELETE" });
-                  if (!res.ok) throw new Error("Could not revoke the key");
+                  await call("/access-keys/" + k.id, undefined, "DELETE");
                   await load();
                 })
               }
@@ -151,5 +151,113 @@ function AccessKeys({ act }) {
         <button>Create key</button>
       </form>
     </section>
+  );
+}
+
+const PROVIDERS = {
+  hubspot: { label: "HubSpot", fields: [["token", "Private app token"]] },
+  salesforce: {
+    label: "Salesforce",
+    fields: [
+      ["instance_url", "Instance URL (https://….my.salesforce.com)"],
+      ["token", "Access token"],
+    ],
+  },
+  slack: { label: "Slack", fields: [["webhook_url", "Incoming webhook URL"]] },
+};
+
+// Owners connect the workspace's CRM and Slack. Saved secrets come back masked only.
+function Integrations({ act }) {
+  const [saved, setSaved] = useState([]);
+  const [editing, setEditing] = useState(null);
+  const load = () => call("/integrations").then(setSaved);
+  useEffect(() => {
+    act(load);
+  }, []);
+  const find = (p) => saved.find((s) => s.provider === p);
+
+  return (
+    <section>
+      <h2>Integrations</h2>
+      <ul>
+        {Object.entries(PROVIDERS).map(([p, { label }]) => (
+          <li key={p}>
+            {label}: {find(p) ? <code>{find(p).masked}</code> : "not connected"}{" "}
+            <button onClick={() => setEditing(editing === p ? null : p)}>
+              {find(p) ? "Replace" : "Connect"}
+            </button>
+            {find(p) && (
+              <button
+                onClick={() =>
+                  act(async () => {
+                    if (!confirm("Disconnect " + label + "?")) return;
+                    await call("/integrations/" + p, undefined, "DELETE");
+                    await load();
+                  })
+                }
+              >
+                Disconnect
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editing && (
+        <Connect
+          provider={editing}
+          act={act}
+          done={async () => {
+            setEditing(null);
+            await load();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function Connect({ provider, act, done }) {
+  const { label, fields } = PROVIDERS[provider];
+  const [values, setValues] = useState({});
+  const [events, setEvents] = useState([]);
+  const toggle = (e) =>
+    setEvents(events.includes(e) ? events.filter((x) => x !== e) : [...events, e]);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        act(async () => {
+          const body = provider === "slack" ? { ...values, events } : values;
+          await call("/integrations/" + provider, body, "PUT");
+          await done();
+        });
+      }}
+    >
+      <h2>Connect {label}</h2>
+      {fields.map(([key, name]) => (
+        <input
+          key={key}
+          type="password"
+          autoComplete="off"
+          required
+          aria-label={name}
+          placeholder={name}
+          value={values[key] || ""}
+          onChange={(e) => setValues({ ...values, [key]: e.target.value })}
+        />
+      ))}
+      {provider === "slack" &&
+        [
+          ["run.finished", "Post when a run finishes"],
+          ["alert.raised", "Post alerts"],
+        ].map(([e, text]) => (
+          <label key={e}>
+            <input type="checkbox" checked={events.includes(e)} onChange={() => toggle(e)} />
+            {text}
+          </label>
+        ))}
+      <button>Save</button>
+    </form>
   );
 }
