@@ -123,6 +123,34 @@ workspace data until revoked or their membership is removed. Use an access
 key for the CLI or MCP. With `OPENCLAY_AUTH=off`, local data routes use the
 Default workspace and `/v1/me` rejects token verification.
 
+### Browser sign-in
+
+Set `OPENCLAY_AUTH=on` and `OPENCLAY_ORIGIN` to the public HTTPS web origin
+(for example `https://app.example.org`). Serve the API under `/api` on that
+origin. Cookie-authenticated writes require a matching Origin header.
+Session cookies are Secure, HttpOnly, SameSite=Lax and expire after 12 hours.
+The following paths omit the proxy's `/api` prefix.
+
+- Configure `OPENCLAY_GOOGLE_CLIENT_ID` and `OPENCLAY_GOOGLE_CLIENT_SECRET`.
+  Register `https://app.example.org/api/v1/auth/google/callback` with Google
+  using your own host. Navigate to `GET /v1/auth/google` to begin. Accounts
+  outside Gmail and Google Workspace should use the email flow.
+- Configure `OPENCLAY_SMTP_HOST`, `OPENCLAY_SMTP_PORT` (implicit TLS, default 465),
+  `OPENCLAY_SMTP_FROM`, `OPENCLAY_SMTP_USER` and `OPENCLAY_SMTP_PASSWORD`.
+  Send `{"email":"person@example.org"}` to `POST /v1/auth/magic-link` for a
+  15-minute link, or to `POST /v1/invites` as an owner for a 48-hour member
+  invitation. Requests within a minute of the previous send are coalesced.
+- The web client should read the token from `/auth/confirm#token=…`, remove
+  the fragment and ask for confirmation before sending `{"token":"…"}` to
+  `POST /v1/auth/confirm`. The link works once. First-time users get their
+  own workspace unless accepting an invitation. Invites preserve existing roles.
+- `GET /v1/workspaces` lists the signed-in user's memberships. Send
+  `{"workspace_id":2}` to `POST /v1/workspaces/switch` to rotate the session.
+  `POST /v1/auth/logout` revokes the session and clears the cookie.
+
+Keep OAuth callback query strings out of access logs. Configure request limits
+for public sign-in routes at the ingress before exposing the service.
+
 ## Local development
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume

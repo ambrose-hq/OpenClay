@@ -1,0 +1,357 @@
+"""Browser sessions, single-use mailbox links and Google authorization codes."""
+
+import base64
+import hashlib
+import os
+import secrets
+import smtplib
+import ssl
+from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
+from typing import Annotated
+from urllib.parse import urlencode
+
+import httpx
+import jwt
+from email_validator import EmailNotValidError, validate_email
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field, SecretStr, field_validator
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+
+from api.auth import (
+    SESSION_COOKIE,
+    Auth,
+    Database,
+    Owner,
+    origin,
+    same_origin,
+    user_info,
+)
+from shared.auth import digest, issue_token
+from shared.models import AccessKey, Membership, SignInLink, User, Workspace
+
+
+def hosted():
+    if os.getenv("OPENCLAY_AUTH", "off") == "off":
+        raise HTTPException(404, "Browser sign-in disabled")
+
+
+router = APIRouter(prefix="/v1", dependencies=[Depends(hosted)])
+GOOGLE_COOKIE = "__Host-openclay-google"
+GOOGLE_KEYS = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs", timeout=5)
+COOKIE_OPTIONS = {"secure": True, "httponly": True, "samesite": "lax", "path": "/"}
+
+
+def session_user(auth: Auth):
+    if not auth or auth[1] != "session":
+        raise HTTPException(403, "User session required")
+    return auth[0]
+
+
+SessionUser = Annotated[dict, Depends(session_user)]
+
+
+def address(value):
+    try:
+        return validate_email(
+            value.strip(), check_deliverability=False, allow_smtputf8=False
+        ).ascii_email.lower()
+    except EmailNotValidError:
+        raise ValueError("Invalid email address") from None
+
+
+class Mailbox(BaseModel):
+    email: str = Field(max_length=254)
+    normalize = field_validator("email")(address)
+
+
+class Confirmation(BaseModel):
+    token: SecretStr = Field(min_length=32, max_length=128)
+
+
+class Switch(BaseModel):
+    workspace_id: int
+
+
+def send_link(email, url, invite):
+    try:
+        message = EmailMessage()
+        message["From"] = os.environ["OPENCLAY_SMTP_FROM"]
+        message["To"] = email
+        message["Subject"] = (
+            "Join an Open Prospect workspace" if invite else "Sign in to Open Prospect"
+        )
+        lifetime = "48 hours" if invite else "15 minutes"
+        message.set_content(
+            f"Open this link to continue to Open Prospect. It expires in {lifetime}.\n\n{url}\n\nIf you did not expect this email, ignore it."
+        )
+        with smtplib.SMTP_SSL(
+            os.environ["OPENCLAY_SMTP_HOST"],
+            int(os.getenv("OPENCLAY_SMTP_PORT", "465")),
+            timeout=10,
+            context=ssl.create_default_context(),
+        ) as smtp:
+            smtp.login(
+                os.environ["OPENCLAY_SMTP_USER"], os.environ["OPENCLAY_SMTP_PASSWORD"]
+            )
+            smtp.send_message(message)
+    except (OSError, KeyError, ValueError, smtplib.SMTPException):
+        raise HTTPException(503, "Email delivery unavailable") from None
+
+
+def deliver(db, email, caller=None):
+    wid = caller["workspace_id"] if caller else None
+    inviter = caller["user"]["id"] if caller else None
+    now = datetime.now(UTC)
+    # Serialize retries, including concurrent requests to different API workers.
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:email, 0))"),
+        {"email": email},
+    )
+    previous = select(SignInLink).filter_by(email=email, workspace_id=wid)
+    if db.scalar(previous.where(SignInLink.sent_at > now - timedelta(minutes=1))):
+        return {"status": "accepted"}
+    db.execute(delete(SignInLink).where(SignInLink.expires_at <= now))
+    db.execute(delete(SignInLink).filter_by(email=email, workspace_id=wid))
+    token = secrets.token_urlsafe(32)
+    lifetime = timedelta(hours=48) if caller else timedelta(minutes=15)
+    db.add(
+        SignInLink(
+            digest=digest(token),
+            email=email,
+            workspace_id=wid,
+            inviter_id=inviter,
+            sent_at=now,
+            expires_at=now + lifetime,
+        )
+    )
+    db.flush()
+    send_link(email, origin() + "/auth/confirm#token=" + token, bool(caller))
+    db.commit()
+    return {"status": "accepted"}
+
+
+@router.post("/auth/magic-link", status_code=202, dependencies=[Depends(same_origin)])
+def magic_link(body: Mailbox, db: Database):
+    return deliver(db, body.email)
+
+
+@router.post("/invites", status_code=202)
+def invite(body: Mailbox, db: Database, caller: Owner):
+    return deliver(db, body.email, caller)
+
+
+def start_session(db, response, user, membership):
+    token = issue_token(db, membership.workspace_id, user.id, kind="session")
+    info = user_info(user.id, user.email, membership.workspace_id, membership.role)
+    db.commit()
+    response.set_cookie(SESSION_COOKIE, token, max_age=12 * 3600, **COOKIE_OPTIONS)
+    response.headers["Cache-Control"] = "no-store"
+    return info
+
+
+def login(db, response, email, *, wid=None, subject=None):
+    db.execute(insert(User).values(email=email).on_conflict_do_nothing())
+    user = db.scalar(select(User).filter_by(email=email).with_for_update())
+    if subject:
+        if user.google_subject not in (None, subject):
+            raise HTTPException(403, "Use email sign-in")
+        user.google_subject = subject
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(403, "Use email sign-in") from None
+    memberships = select(Membership).filter_by(user_id=user.id)
+    if wid is not None:
+        membership = db.scalar(memberships.filter_by(workspace_id=wid))
+    else:
+        membership = db.scalar(memberships.order_by(Membership.workspace_id))
+    if not membership:
+        if wid is None:
+            workspace = Workspace(name="My workspace")
+            db.add(workspace)
+            db.flush()
+        membership = Membership(
+            user_id=user.id,
+            workspace_id=wid if wid is not None else workspace.id,
+            role="member" if wid is not None else "owner",
+        )
+        db.add(membership)
+        db.flush()
+    return start_session(db, response, user, membership)
+
+
+@router.post("/auth/confirm", dependencies=[Depends(same_origin)])
+def confirm(body: Confirmation, db: Database, response: Response):
+    link = db.scalar(
+        delete(SignInLink)
+        .where(
+            SignInLink.digest == digest(body.token.get_secret_value()),
+            SignInLink.expires_at > func.now(),
+        )
+        .returning(SignInLink)
+    )
+    if not link:
+        raise HTTPException(400, "Link expired or already used")
+    if link.workspace_id is not None:
+        inviter = db.get(
+            Membership, (link.workspace_id, link.inviter_id), with_for_update=True
+        )
+        if not inviter or inviter.role != "owner":
+            raise HTTPException(403, "Invitation no longer valid")
+    return login(db, response, link.email, wid=link.workspace_id)
+
+
+def revoke_session(db, request):
+    db.execute(
+        delete(AccessKey).filter_by(digest=request.state.token_digest, kind="session")
+    )
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(db: Database, request: Request, response: Response, caller: SessionUser):
+    revoke_session(db, request)
+    db.commit()
+    response.delete_cookie(SESSION_COOKIE, **COOKIE_OPTIONS)
+
+
+@router.get("/workspaces")
+def workspaces(db: Database, caller: SessionUser):
+    return [
+        dict(r)
+        for r in db.execute(
+            select(Workspace.id, Workspace.name, Membership.role)
+            .join(Membership)
+            .where(Membership.user_id == caller["user"]["id"])
+            .order_by(Workspace.id)
+        ).mappings()
+    ]
+
+
+@router.post("/workspaces/switch")
+def switch(
+    body: Switch,
+    db: Database,
+    request: Request,
+    response: Response,
+    caller: SessionUser,
+):
+    uid = caller["user"]["id"]
+    membership = db.get(Membership, (body.workspace_id, uid))
+    if not membership:
+        raise HTTPException(403, "Membership required")
+    revoke_session(db, request)
+    return start_session(db, response, db.get(User, uid), membership)
+
+
+def google_config():
+    client = os.getenv("OPENCLAY_GOOGLE_CLIENT_ID")
+    secret = os.getenv("OPENCLAY_GOOGLE_CLIENT_SECRET")
+    if not client or not secret:
+        raise HTTPException(503, "Google sign-in unavailable")
+    return client, secret, origin() + "/api/v1/auth/google/callback"
+
+
+def pkce(verifier):
+    return (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        .decode()
+        .rstrip("=")
+    )
+
+
+@router.get("/auth/google")
+def google():
+    client, _, callback = google_config()
+    verifier = secrets.token_urlsafe(48)
+    params = urlencode(
+        {
+            "client_id": client,
+            "redirect_uri": callback,
+            "response_type": "code",
+            "scope": "openid email",
+            "state": digest("state:" + verifier),
+            "nonce": digest("nonce:" + verifier),
+            "code_challenge": pkce(verifier),
+            "code_challenge_method": "S256",
+        }
+    )
+    response = RedirectResponse(
+        "https://accounts.google.com/o/oauth2/v2/auth?" + params, 302
+    )
+    response.set_cookie(GOOGLE_COOKIE, verifier, max_age=600, **COOKIE_OPTIONS)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def google_identity(code, verifier, nonce):
+    client, secret, callback = google_config()
+    try:
+        result = httpx.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "client_id": client,
+                "client_secret": secret,
+                "code": code,
+                "code_verifier": verifier,
+                "redirect_uri": callback,
+                "grant_type": "authorization_code",
+            },
+            timeout=10,
+        )
+        result.raise_for_status()
+        raw = result.json()["id_token"]
+        key = GOOGLE_KEYS.get_signing_key_from_jwt(raw)
+        claims = jwt.decode(
+            raw,
+            key.key,
+            algorithms=["RS256"],
+            audience=client,
+            issuer=["accounts.google.com", "https://accounts.google.com"],
+            options={
+                "require": ["exp", "iat", "sub", "nonce", "email", "email_verified"]
+            },
+        )
+        email = address(claims["email"])
+        if (
+            claims["nonce"] != nonce
+            or not claims["sub"]
+            or claims["email_verified"] is not True
+            or claims.get("azp", client) != client
+            or not (email.endswith("@gmail.com") or claims.get("hd"))
+        ):
+            raise ValueError
+        return claims["sub"], email
+    except (
+        httpx.HTTPError,
+        jwt.PyJWTError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ):
+        raise HTTPException(400, "Google sign-in failed. Try email sign-in.") from None
+
+
+@router.get("/auth/google/callback")
+def callback(request: Request, db: Database, state: str = "", code: str = ""):
+    verifier = request.cookies.get(GOOGLE_COOKIE)
+    if (
+        not verifier
+        or not code
+        or not secrets.compare_digest(
+            state.encode(), digest("state:" + verifier).encode()
+        )
+    ):
+        raise HTTPException(400, "Invalid Google sign-in request")
+    subject, email = google_identity(code, verifier, digest("nonce:" + verifier))
+    response = RedirectResponse(
+        origin() + "/", 303, headers={"Referrer-Policy": "no-referrer"}
+    )
+    response.delete_cookie(GOOGLE_COOKIE, **COOKIE_OPTIONS)
+    login(db, response, email, subject=subject)
+    return response

@@ -8,3 +8,5 @@ uvicorn>=0.35,<1
 cryptography>=46
 trafilatura>=2,<3
 urllib3>=2.5,<3
+email-validator>=2.2,<3
+PyJWT[crypto]>=2.10,<3
