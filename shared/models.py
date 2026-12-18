@@ -432,3 +432,18 @@ class OAuthRefresh(Base):
             ondelete="CASCADE",
         ),
     )
+
+
+class Event(WorkspaceOwned, Base):
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[str]
+    payload: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    __table_args__ = (
+        CheckConstraint("type IN ('run.finished','run.paused','alert.raised')"),
+        CheckConstraint("jsonb_typeof(payload) = 'object'"),
+        Index("ix_events_workspace_id", "workspace_id", "id"),
+    )

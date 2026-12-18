@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.credentials import CredentialError
+from shared.events import end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run
 from shared.provider_runtime import LostResponse, ProviderError, Result, price
 from shared.providers import Providers
@@ -209,9 +210,7 @@ def process_job(db, job, execute):
     state = run.checkpoint.copy()
     state["reserved"] = str(reserved(db, run.id))
     if pause:
-        if run.status == "running":
-            run.status = "paused"
-            state["reason"] = pause
+        end_run(db, run, state, pause_reason=pause)
         run.checkpoint = state
         return True
     state[job.status] += 1
@@ -223,8 +222,7 @@ def process_job(db, job, execute):
             state["sampled"] == run.scope["sample_size"]
             and state["bad"] / state["sampled"] > run.scope["failure_threshold"]
         ):
-            run.status = "paused"
-            state["reason"] = "early stop"
+            end_run(db, run, state, pause_reason="early stop")
     run.checkpoint = state
     db.flush()
     if run.status == "running" and not db.scalar(
