@@ -176,3 +176,14 @@ def test_cli_parses_booleans_and_lists(monkeypatch):
     cli.main(["add-webhook", "--url", "https://example.org/h", "--events", '["run.finished"]'])
     assert sent[0] == ("PUT", "/settings", {"test_mode": False})
     assert sent[1][2]["events"] == ["run.finished"]
+
+
+def test_blame_tools(api):
+    client, seen = api
+    init(client)
+    args = {"table_id": 2, "before_run_id": 5, "after_run_id": 6, "column_id": 3}
+    for name, arguments in [("list_runs", {"table_id": 2}), ("explain_change", args)]:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    assert ("/v1/tables/2/runs", "Bearer " + GOOD) in seen
+    assert ("/v1/tables/2/blame", "Bearer " + GOOD) in seen
