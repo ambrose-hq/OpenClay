@@ -16,6 +16,9 @@ def token_source():
 
 
 def request(method, path, body=None):
+    # Every route is served under the versioned /v1 prefix.
+    if not path.startswith("/v1/"):
+        path = "/v1" + path
     token = token_source()
     headers = {"Authorization": "Bearer " + token} if token else {}
     with httpx.Client(base_url=api_url(), timeout=300, headers=headers) as client:
@@ -124,7 +127,7 @@ def push_hubspot(
     """Upsert the table's companies into the workspace's HubSpot by domain. mapping: column name to HubSpot property."""
     return request(
         "POST",
-        f"/v1/tables/{table_id}/push/hubspot",
+        f"/tables/{table_id}/push/hubspot",
         {
             "mapping": mapping,
             "domain_field": domain_field,
@@ -143,7 +146,7 @@ def push_salesforce(
     """Upsert the table's companies into the workspace's Salesforce Accounts by website. mapping: column name to Account field."""
     return request(
         "POST",
-        f"/v1/tables/{table_id}/push/salesforce",
+        f"/tables/{table_id}/push/salesforce",
         {"mapping": mapping, "domain_field": domain_field, "only": only},
     )
 
@@ -152,24 +155,24 @@ def notify_slack(table_id: int, only: str | None = None, show: list[str] | None 
     """Post a summary of the table to the workspace's Slack channel. only: a yes/no column to filter rows."""
     return request(
         "POST",
-        f"/v1/tables/{table_id}/notify/slack",
+        f"/tables/{table_id}/notify/slack",
         {"only": only, "show": show or []},
     )
 
 
 def create_client(name: str, monthly_cap: str):
     """Create a client workspace with a monthly dollar cap. Returns its first access key, shown once."""
-    return request("POST", "/v1/clients", {"name": name, "monthly_cap": monthly_cap})
+    return request("POST", "/clients", {"name": name, "monthly_cap": monthly_cap})
 
 
 def list_clients():
     """List your client workspaces with their monthly caps."""
-    return request("GET", "/v1/clients")
+    return request("GET", "/clients")
 
 
 def set_client_cap(client_id: int, monthly_cap: str):
     """Change a client's monthly dollar cap. It applies to the next paid call."""
-    return request("PATCH", f"/v1/clients/{client_id}", {"monthly_cap": monthly_cap})
+    return request("PATCH", f"/clients/{client_id}", {"monthly_cap": monthly_cap})
 
 
 def client_usage(client_id: int, month: str | None = None):
@@ -177,7 +180,22 @@ def client_usage(client_id: int, month: str | None = None):
     if month is not None and not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
         raise ValueError("Use a month like 2027-01")
     query = f"?month={month}" if month else ""
-    return request("GET", f"/v1/clients/{client_id}/usage{query}")
+    return request("GET", f"/clients/{client_id}/usage{query}")
+
+
+def set_test_mode(enabled: bool):
+    """Turn test mode on or off for this workspace. In test mode every provider is synthetic and free, and CRM and Slack pushes are simulated."""
+    return request("PUT", "/settings", {"test_mode": enabled})
+
+
+def add_webhook(url: str, events: list[str]):
+    """Send signed events (run.finished, run.paused, alert.raised) to a public HTTPS URL. Returns the signing secret once."""
+    return request("POST", "/webhooks", {"url": url, "events": events})
+
+
+def list_webhooks():
+    """List this workspace's webhooks, without their secrets."""
+    return request("GET", "/webhooks")
 
 
 operations = [
@@ -197,4 +215,7 @@ operations = [
     list_clients,
     set_client_cap,
     client_usage,
+    set_test_mode,
+    add_webhook,
+    list_webhooks,
 ]

@@ -91,7 +91,7 @@ def test_lists_tools_and_forwards_the_callers_token(api):
     assert {"run", "simulate", "apply", "export"} <= names
     call = result(rpc(client, "tools/call", {"name": "status", "arguments": {"run_id": 3}}))
     assert not call["isError"]
-    assert ("/runs/3", "Bearer " + GOOD) in seen
+    assert ("/v1/runs/3", "Bearer " + GOOD) in seen
 
 
 def test_auth_off_refuses_a_public_address(monkeypatch):
@@ -149,3 +149,30 @@ def test_partner_tools_call_the_client_routes(api):
         assert (path, "Bearer " + GOOD) in seen
     bad = {"client_id": 9, "month": "2027-01&format=csv"}
     assert result(rpc(client, "tools/call", {"name": "client_usage", "arguments": bad}))["isError"]
+
+
+def test_test_mode_and_webhook_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("set_test_mode", {"enabled": True}),
+        ("add_webhook", {"url": "https://example.org/hook", "events": ["run.finished"]}),
+        ("list_webhooks", {}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    assert ("/v1/settings", "Bearer " + GOOD) in seen
+    assert ("/v1/webhooks", "Bearer " + GOOD) in seen
+
+
+def test_cli_parses_booleans_and_lists(monkeypatch):
+    from clients import __main__ as cli
+    from clients import actions
+
+    sent = []
+    monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
+    cli.main(["set-test-mode", "--enabled", "false"])
+    cli.main(["add-webhook", "--url", "https://example.org/h", "--events", '["run.finished"]'])
+    assert sent[0] == ("PUT", "/settings", {"test_mode": False})
+    assert sent[1][2]["events"] == ["run.finished"]

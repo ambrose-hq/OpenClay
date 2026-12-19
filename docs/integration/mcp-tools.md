@@ -23,6 +23,9 @@ it can only use stored facts and formulas.
 | `list_clients` | none | your client workspaces with their caps |
 | `set_client_cap` | `client_id`, `monthly_cap` | the client with its new cap |
 | `client_usage` | `client_id`, optional `month` (`YYYY-MM`) | spend and open reservations by column and provider |
+| `set_test_mode` | `enabled` | the workspace's test mode setting |
+| `add_webhook` | `url` (public HTTPS), `events` | the webhook and its signing secret, shown once |
+| `list_webhooks` | none | the workspace's webhooks, without secrets |
 
 The client tools are for partners: an owner key in the parent workspace manages
 clients, and each client's own key does that client's work. Paid calls stop when
