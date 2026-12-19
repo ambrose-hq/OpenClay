@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from api.columns import Database
+from api.contracts import TableCreated
 from shared.models import Table
 
 router = APIRouter()
@@ -16,7 +17,7 @@ class NewTable(BaseModel):
     fields: list[str] = Field(default_factory=list)
 
 
-@router.post("/tables", status_code=201)
+@router.post("/tables", status_code=201, response_model=TableCreated)
 def create(body: NewTable, db: Database):
     fields = body.fields or [body.row_key_field]
     if body.row_key_field not in fields or len(set(fields)) != len(fields):

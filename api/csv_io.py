@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from api.contracts import ImportReport
 from shared.db import get_session
 from shared.models import Cell, CellRun, Column, Row, Table
 from shared.workspaces import workspace_id
@@ -97,12 +98,12 @@ def parse_upload(upload: ImportCSV, key_type: str):
         yield line, key, inputs
 
 
-@router.post("/import")
+@router.post("/import", response_model=ImportReport)
 def create_table(upload: ImportCSV, db: Database):
     return import_csv(upload, None, db)
 
 
-@router.post("/{table_id}/import")
+@router.post("/{table_id}/import", response_model=ImportReport)
 def append_rows(table_id: int, upload: ImportCSV, db: Database):
     return import_csv(upload, table_id, db)
 

@@ -8,6 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from api.contracts import ProviderInfo
+from api.paging import Paging
 from shared.credentials import CredentialError, Provider, reveal, seal
 from shared.db import get_session
 from shared.models import ProviderKey
@@ -45,7 +47,7 @@ def masked(row: ProviderKey):
     return {"id": row.id, "provider": row.provider, "masked": "****" + reveal(row)[-4:]}
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, response_model=ProviderInfo)
 def add_key(body: NewKey, db: Database):
     value = body.key.get_secret_value()
     if not (
@@ -68,11 +70,16 @@ def add_key(body: NewKey, db: Database):
     return result
 
 
-@router.get("")
-def list_keys(db: Database):
-    return [
-        masked(row) for row in db.scalars(select(ProviderKey).order_by(ProviderKey.id))
-    ]
+@router.get("", response_model=list[ProviderInfo])
+def list_keys(db: Database, page: Paging):
+    return page.trim(
+        [
+            masked(row)
+            for row in db.scalars(
+                page.query(select(ProviderKey).order_by(ProviderKey.id))
+            )
+        ]
+    )
 
 
 @router.delete("/{key_id}", status_code=204)

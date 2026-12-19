@@ -12,7 +12,9 @@ from sqlalchemy.dialects.postgresql import insert
 
 from api.auth import Auth, Database
 from api.columns import Name, Reasoning, editable, reasoning_spec, save
+from api.contracts import ClientInfo, ColumnInfo, NewClientInfo, UsageReport
 from api.csv_io import csv_value
+from api.paging import Paging
 from api.runs import Money
 from shared.auth import issue_token
 from shared.formulas import parse
@@ -77,7 +79,7 @@ def summary(row):
     return {"id": row.id, "name": row.name, "monthly_cap": str(row.monthly_cap)}
 
 
-@router.post("/clients", status_code=201)
+@router.post("/clients", status_code=201, response_model=NewClientInfo)
 def create_client(body: NewClient, db: Database, caller: Parent):
     """Create an isolated workspace and return its initial access key once."""
     row = Workspace(**body.model_dump(), parent_id=caller["workspace_id"])
@@ -92,26 +94,30 @@ def create_client(body: NewClient, db: Database, caller: Parent):
     return {**data, "token": token}
 
 
-@router.get("/clients")
-def list_clients(db: Database, caller: Parent):
+@router.get("/clients", response_model=list[ClientInfo])
+def list_clients(db: Database, caller: Parent, page: Paging):
     """List the client workspaces directly managed by this owner."""
-    return [
-        summary(row)
-        for row in db.scalars(
-            select(Workspace)
-            .filter_by(parent_id=caller["workspace_id"])
-            .order_by(Workspace.id)
-        )
-    ]
+    return page.trim(
+        [
+            summary(row)
+            for row in db.scalars(
+                page.query(
+                    select(Workspace)
+                    .filter_by(parent_id=caller["workspace_id"])
+                    .order_by(Workspace.id)
+                )
+            )
+        ]
+    )
 
 
-@router.get("/clients/{client_id}")
+@router.get("/clients/{client_id}", response_model=ClientInfo)
 def get_client(client: Client):
     """Read a client's name and monthly spending cap."""
     return summary(client)
 
 
-@router.patch("/clients/{client_id}")
+@router.patch("/clients/{client_id}", response_model=ClientInfo)
 def update_client(body: Changes, db: Database, client: Client):
     """Rename a client or change the limit for subsequent paid calls."""
     if body.name is None and body.monthly_cap is None:
@@ -124,7 +130,7 @@ def update_client(body: Changes, db: Database, client: Client):
     return summary(client)
 
 
-@router.get("/clients/{client_id}/usage")
+@router.get("/clients/{client_id}/usage", response_model=UsageReport)
 def client_usage(
     db: Database,
     client: Client,
@@ -235,7 +241,11 @@ def set_client_recipe(recipe_id: int, body: Settings, db: Database, client: Clie
     return body
 
 
-@router.post("/tables/{table_id}/shared-recipes/{recipe_id}", status_code=201)
+@router.post(
+    "/tables/{table_id}/shared-recipes/{recipe_id}",
+    status_code=201,
+    response_model=ColumnInfo,
+)
 def install_recipe(table_id: int, recipe_id: int, db: Database, caller: Owner):
     """Install a snapshot of an assigned template in the calling client's table."""
     table = editable(db, table_id)

@@ -7,8 +7,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 from shared.models import Evidence
-from shared.provider_runtime import ProviderError, price
-from shared.providers import Providers
+from shared.provider_runtime import ProviderError
 
 
 class Unsupported(Exception):
@@ -40,11 +39,11 @@ def chat(spec, prompt, meter):
     provider, model = spec["provider"], spec["model"]
     # Conservative input estimate in bytes, including an allowance for message framing.
     ceiling = (
-        (len(prompt.encode()) + 512) * price(f"{provider}/{model}/input")
-        + 1024 * price(f"{provider}/{model}/output")
+        (len(prompt.encode()) + 512) * meter.price(f"{provider}/{model}/input")
+        + 1024 * meter.price(f"{provider}/{model}/output")
     ) / Decimal(1_000_000)
     return meter.call(
-        "chat", ceiling, lambda s: Providers(s).chat(provider, model, prompt)
+        "chat", ceiling, lambda s: meter.providers(s).chat(provider, model, prompt)
     ).data["json"]
 
 
@@ -66,7 +65,7 @@ def collect(spec, params, fields, meter):
         return value, "input:" + key, target, "import"
     if source == "pdl":
         data = meter.call(
-            "company", price("pdl"), lambda s: Providers(s).company(target)
+            "company", meter.price("pdl"), lambda s: meter.providers(s).company(target)
         ).data
         if not data.get("match") or data.get(spec["field"]) is None:
             raise Unsupported
@@ -82,7 +81,7 @@ def collect(spec, params, fields, meter):
 
     query = target + " " + spec["prompt"]
     results = meter.call(
-        "search", price("serper"), lambda s: Providers(s).search(query)
+        "search", meter.price("serper"), lambda s: meter.providers(s).search(query)
     ).data["results"]
     pages = []
     for i, item in enumerate(results[:3]):
@@ -91,7 +90,9 @@ def collect(spec, params, fields, meter):
             continue
         try:
             page = meter.call(
-                f"page-{i}", Decimal(0), lambda s, url=url: Providers(s).fetch(url)
+                f"page-{i}",
+                Decimal(0),
+                lambda s, url=url: meter.providers(s).fetch(url),
             )
         except ProviderError:
             continue
@@ -136,7 +137,7 @@ def research(db, run, row, spec, fields, meter, params):
         value=value,
         source_url=url,
         quote=quote,
-        provider=provider,
+        provider="test" if meter.test_mode else provider,
         fetched_at=datetime.now(UTC),
         cost=meter.cost - start_cost,
         research_run_id=run.id,

@@ -1,0 +1,135 @@
+"""Response types shared across the original and versioned routes."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
+
+
+class Named(BaseModel):
+    id: int
+    name: str
+
+
+class WorkspaceInfo(Named):
+    role: str
+
+
+class ClientInfo(Named):
+    monthly_cap: str
+
+
+class NewClientInfo(ClientInfo):
+    token: str
+
+
+class AccessKeyInfo(Named):
+    masked: str
+
+
+class IssuedKey(AccessKeyInfo):
+    token: str
+
+
+class ProviderInfo(BaseModel):
+    id: int
+    masked: str
+    provider: str
+
+
+class DestinationInfo(BaseModel):
+    provider: str
+    masked: str
+    events: list[str]
+
+
+class TableCreated(BaseModel):
+    table_id: int
+
+
+class ImportReport(TableCreated):
+    inserted: int
+    duplicate_lines: list[int]
+    invalid_rows: list[dict]
+
+
+class ColumnInfo(Named):
+    spec: dict
+    params: dict
+    version: str
+
+
+class RunInfo(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    id: int
+    status: str
+    budget: str
+    cell_budget: str | None
+    done: int | None = None
+    failed: int | None = None
+    total: int | None = None
+    skipped: int | None = None
+    unsupported: int | None = None
+    spent: str
+
+
+class GridRow(BaseModel):
+    id: int
+    inputs: dict
+    tags: list[str]
+    values: dict
+
+
+class Grid(BaseModel):
+    name: str
+    fields: list[str]
+    columns: list[dict]
+    rows: list[GridRow]
+    run: RunInfo | None
+    scenarios: list[dict]
+
+
+class Observation(BaseModel):
+    id: int
+    current: bool
+    rule: str
+    value: object
+    date: datetime
+    scenario: int | None
+    mode: str
+    model: str | None
+    cost: str
+    evidence: list[dict]
+
+
+class UsageLine(BaseModel):
+    column: str
+    provider: str
+    calls: int
+    spent: str
+    reserved: str
+
+
+class UsageReport(BaseModel):
+    month: str
+    spent: str
+    reserved: str
+    items: list[UsageLine]
+
+
+class ScenarioReport(Named):
+    table_id: int
+    status: str
+    column: str
+    spec: dict
+    params: dict
+    summary: dict
+    rows: list[dict]
+
+
+class DeliveryInfo(BaseModel):
+    id: int
+    event_id: int
+    attempts: int
+    status_code: int | None
+    history: list[dict]
+    next_attempt: datetime | None

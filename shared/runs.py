@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from shared.events import end_run
 from shared.hashing import content_hash, input_hash
 from shared.models import Cell, CellRun, Column, Job, Row, Run, Table
+from shared.sandbox import enabled
 from shared.workspaces import recipe_spec, workspace_id
 
 BATCH = 250
@@ -46,6 +47,7 @@ def row_stage(stage, row):
         "params": rule["params"],
         "deps": stage["segment_deps"][version],
         "segment": rule["segment"],
+        "test_mode": stage.get("test_mode", False),
     }
 
 
@@ -112,7 +114,13 @@ def inputs(row, stage, spec, upstream):
     }
     return (
         input_hash(
-            stage["version"], values, hashes, spec.get("model"), stage["params"]
+            content_hash(["test", stage["version"]])
+            if stage.get("test_mode")
+            else stage["version"],
+            values,
+            hashes,
+            spec.get("model"),
+            stage["params"],
         ),
         values,
         parents,
@@ -138,6 +146,9 @@ def start(db, table_id, options):
     if db.scalar(select(Run.id).filter_by(table_id=table_id, status="running")):
         raise PlanError("Table already running")
     stages = plan(db, table_id, options["column_ids"])
+    mode = enabled(db, lock=True)
+    for stage in stages:
+        stage["test_mode"] = mode
     ids = db.scalars(select(Row.id).filter_by(table_id=table_id).order_by(Row.id)).all()
     if options["row_ids"]:
         chosen = set(options["row_ids"])
@@ -158,7 +169,7 @@ def start(db, table_id, options):
     }
     run = Run(
         table_id=table_id,
-        scope={**options, "stages": stages, "row_ids": ids},
+        scope={**options, "test_mode": mode, "stages": stages, "row_ids": ids},
         status="running",
         budget=options["budget"],
         checkpoint=state,

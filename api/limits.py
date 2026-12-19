@@ -9,7 +9,8 @@ import time
 from collections import defaultdict, deque
 
 from fastapi import Request
-from fastapi.responses import JSONResponse
+
+from api.errors import error
 
 # path: (per client, for everyone, window in seconds)
 LIMITS = {
@@ -50,9 +51,9 @@ async def limit_requests(request: Request, call_next):
             (path, client_ip(request)), each, window, now
         )
         if wait:
-            return JSONResponse(
-                {"detail": "Too many requests. Try again later."},
+            return error(
                 429,
+                "Too many requests. Try again later.",
                 headers={"Retry-After": str(wait)},
             )
     return await call_next(request)

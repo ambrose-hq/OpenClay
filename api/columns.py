@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from api.contracts import ColumnInfo
 from shared.db import get_session
 from shared.formulas import parse
 from shared.models import (
@@ -153,7 +154,7 @@ def save(db, table, body, spec, cls, existing=None):
     return result
 
 
-@router.post("/tables/{table_id}/research", status_code=201)
+@router.post("/tables/{table_id}/research", status_code=201, response_model=ColumnInfo)
 def research(table_id: int, body: Research, db: Database):
     table = editable(db, table_id)
     return save(db, table, body, research_spec(body, table), ResearchColumn)
@@ -198,14 +199,14 @@ def reasoning_spec(body, available):
     return spec
 
 
-@router.post("/tables/{table_id}/reasoning", status_code=201)
+@router.post("/tables/{table_id}/reasoning", status_code=201, response_model=ColumnInfo)
 def reasoning(table_id: int, body: Reasoning, db: Database):
     table = editable(db, table_id)
     names = db.scalars(select(Column.name).filter_by(table_id=table.id)).all()
     return save(db, table, body, reasoning_spec(body, names), ReasoningColumn)
 
 
-@router.put("/tables/{table_id}/columns/{column_id}")
+@router.put("/tables/{table_id}/columns/{column_id}", response_model=ColumnInfo)
 def edit(table_id: int, column_id: int, body: Research | Reasoning, db: Database):
     table = editable(db, table_id)
     col = db.get(Column, column_id, populate_existing=True)

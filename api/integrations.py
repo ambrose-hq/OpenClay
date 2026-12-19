@@ -10,11 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select, text
 
 from api.auth import Auth, Database
+from api.contracts import DestinationInfo
 from api.grid import grid
 from api.keys import KeyRoute
+from api.paging import Paging
 from integrations import hubspot, salesforce, slack
 from shared.integrations import decrypt, encrypt
 from shared.models import Integration
+from shared.sandbox import enabled
 from shared.workspaces import workspace_id
 
 router = APIRouter(prefix="/v1", route_class=KeyRoute)
@@ -96,15 +99,27 @@ def connection(db, provider):
     )
 
 
-@router.get("/integrations", dependencies=[Depends(manage)])
-def connections(db: Database):
-    return [
-        masked(row)
-        for row in db.scalars(select(Integration).order_by(Integration.provider))
-    ]
+@router.get(
+    "/integrations",
+    dependencies=[Depends(manage)],
+    response_model=list[DestinationInfo],
+)
+def connections(db: Database, page: Paging):
+    return page.trim(
+        [
+            masked(row)
+            for row in db.scalars(
+                page.query(select(Integration).order_by(Integration.provider))
+            )
+        ]
+    )
 
 
-@router.put("/integrations/{provider}", dependencies=[Depends(manage)])
+@router.put(
+    "/integrations/{provider}",
+    dependencies=[Depends(manage)],
+    response_model=DestinationInfo,
+)
 def save(provider: Provider, body: Connection, db: Database):
     fields = validate(provider, body)
     wid = workspace_id(db)
@@ -167,7 +182,8 @@ def inputs(db, table_id, provider, body):
     for item in data["rows"]:
         item["values"] = {str(k): v for k, v in item["values"].items()}
     row = connection(db, provider)
-    if not row:
+    sandbox = enabled(db)
+    if not row and not sandbox:
         raise HTTPException(
             422, f"Save a {provider} credential in this workspace first"
         )
@@ -179,7 +195,7 @@ def inputs(db, table_id, provider, body):
         raise HTTPException(422, "Choose existing columns")
     if isinstance(body, Push) and body.domain_field not in data["fields"]:
         raise HTTPException(422, "Choose an existing domain field")
-    return data, decrypt(row)
+    return data, None if sandbox else decrypt(row)
 
 
 def sanitized(value, fields):
@@ -196,6 +212,8 @@ def sanitized(value, fields):
 
 def push(db, table_id, provider, body):
     data, fields = inputs(db, table_id, provider, body)
+    if fields is None:
+        return {"test_mode": True, "rows": len(data["rows"])}
     library = hubspot if provider == "hubspot" else salesforce
     try:
         crm = (
@@ -232,6 +250,8 @@ def push_salesforce(table_id: int, body: Push, db: Database):
 @router.post("/tables/{table_id}/notify/slack")
 def notify(table_id: int, body: Notify, db: Database):
     data, fields = inputs(db, table_id, "slack", body)
+    if fields is None:
+        return {"posted": True, "test_mode": True}
     try:
         slack.post(fields["webhook_url"], slack.message(data, body.only, body.show))
     except (slack.SlackError, httpx.HTTPError, ValueError):
