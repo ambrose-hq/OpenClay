@@ -198,6 +198,31 @@ def list_webhooks():
     return request("GET", "/webhooks")
 
 
+def list_runs(table_id: int):
+    """List a table's runs, newest first, with their columns and whether they can be compared."""
+    return request("GET", f"/tables/{table_id}/runs")
+
+
+def explain_change(
+    table_id: int,
+    before_run_id: int,
+    after_run_id: int,
+    column_id: int,
+    metric: str = "passed",
+):
+    """Explain why a column's pass count (or, with metric "filled", fill count) changed between two completed runs. Returns the smallest set of rule changes that accounts for it. Makes no provider calls."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/blame",
+        {
+            "before_run_id": before_run_id,
+            "after_run_id": after_run_id,
+            "column_id": column_id,
+            "metric": metric,
+        },
+    )
+
+
 operations = [
     create_table,
     import_csv,
@@ -218,4 +243,6 @@ operations = [
     set_test_mode,
     add_webhook,
     list_webhooks,
+    list_runs,
+    explain_change,
 ]
