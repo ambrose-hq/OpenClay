@@ -131,3 +131,21 @@ def test_crm_tools_call_the_workspace_routes(api):
         assert not call["isError"]
     for path in ("push/hubspot", "push/salesforce", "notify/slack"):
         assert ("/v1/tables/4/" + path, "Bearer " + GOOD) in seen
+
+
+def test_partner_tools_call_the_client_routes(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("create_client", {"name": "Acme", "monthly_cap": "50"}),
+        ("list_clients", {}),
+        ("set_client_cap", {"client_id": 9, "monthly_cap": "75"}),
+        ("client_usage", {"client_id": 9, "month": "2027-01"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/clients", "/v1/clients/9", "/v1/clients/9/usage"):
+        assert (path, "Bearer " + GOOD) in seen
+    bad = {"client_id": 9, "month": "2027-01&format=csv"}
+    assert result(rpc(client, "tools/call", {"name": "client_usage", "arguments": bad}))["isError"]

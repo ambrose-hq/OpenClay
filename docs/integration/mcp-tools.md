@@ -19,6 +19,14 @@ it can only use stored facts and formulas.
 | `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
 | `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
 | `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
+| `create_client` | `name`, `monthly_cap` | the client workspace and its first access key, shown once |
+| `list_clients` | none | your client workspaces with their caps |
+| `set_client_cap` | `client_id`, `monthly_cap` | the client with its new cap |
+| `client_usage` | `client_id`, optional `month` (`YYYY-MM`) | spend and open reservations by column and provider |
+
+The client tools are for partners: an owner key in the parent workspace manages
+clients, and each client's own key does that client's work. Paid calls stop when
+a client reaches its monthly cap. Runs pause with the reason `monthly cap`.
 
 The CRM and Slack tools use the connection a workspace owner saved under
 `PUT /v1/integrations/{hubspot|salesforce|slack}`. Any member can push, but
