@@ -65,6 +65,7 @@ export default function Account() {
           {owner && <Invite act={act} setMessage={setMessage} />}
           {owner && <AccessKeys act={act} />}
           {owner && <Integrations act={act} />}
+          {owner && <Clients act={act} />}
           <button onClick={signOut}>Sign out</button>
         </div>
       )}
@@ -259,5 +260,90 @@ function Connect({ provider, act, done }) {
         ))}
       <button>Save</button>
     </form>
+  );
+}
+
+// Partners: client workspaces with monthly caps. Hidden inside a client workspace.
+function Clients({ act }) {
+  const [clients, setClients] = useState(null);
+  const [usage, setUsage] = useState({});
+  const [form, setForm] = useState({ name: "", monthly_cap: "" });
+  const [fresh, setFresh] = useState(null);
+
+  async function load() {
+    const list = await call("/clients");
+    setClients(list);
+    const spent = {};
+    for (const c of list) spent[c.id] = (await call("/clients/" + c.id + "/usage")).spent;
+    setUsage(spent);
+  }
+  useEffect(() => {
+    load().catch((e) => {
+      if (e.status !== 403) act(() => Promise.reject(e));
+    });
+  }, []);
+  if (!clients) return null;
+
+  return (
+    <section>
+      <h2>Clients</h2>
+      <p>Each client gets its own workspace, key and monthly spending cap.</p>
+      {fresh && (
+        <p role="status">
+          Key for {fresh.name}: <code>{fresh.token}</code>{" "}
+          <button onClick={() => navigator.clipboard.writeText(fresh.token)}>Copy</button>
+          <br />
+          It is shown once. Give it to the client's system.
+        </p>
+      )}
+      <ul>
+        {clients.map((c) => (
+          <li key={c.id}>
+            {c.name}: ${usage[c.id] ?? "…"} of ${c.monthly_cap} this month{" "}
+            <button
+              onClick={() => {
+                const cap = prompt("New monthly cap in dollars for " + c.name, c.monthly_cap);
+                if (cap)
+                  act(async () => {
+                    await call("/clients/" + c.id, { monthly_cap: cap }, "PATCH");
+                    await load();
+                  });
+              }}
+            >
+              Change cap
+            </button>{" "}
+            <a href={"/api/v1/clients/" + c.id + "/usage?format=csv"}>Usage CSV</a>
+          </li>
+        ))}
+      </ul>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          act(async () => {
+            const made = await call("/clients", form);
+            setFresh(made);
+            setForm({ name: "", monthly_cap: "" });
+            await load();
+          });
+        }}
+      >
+        <input
+          required
+          aria-label="Client name"
+          placeholder="Client name"
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+        />
+        <input
+          required
+          inputMode="decimal"
+          aria-label="Monthly cap in dollars"
+          placeholder="Monthly cap ($)"
+          value={form.monthly_cap}
+          onChange={(e) => setForm({ ...form, monthly_cap: e.target.value })}
+        />
+        <button>Add client</button>
+      </form>
+    </section>
   );
 }
