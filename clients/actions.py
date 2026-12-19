@@ -1,6 +1,7 @@
 """Shared operations. The caller controls the local server URL, never the model."""
 
 import os
+import re
 
 import httpx
 
@@ -156,6 +157,29 @@ def notify_slack(table_id: int, only: str | None = None, show: list[str] | None 
     )
 
 
+def create_client(name: str, monthly_cap: str):
+    """Create a client workspace with a monthly dollar cap. Returns its first access key, shown once."""
+    return request("POST", "/v1/clients", {"name": name, "monthly_cap": monthly_cap})
+
+
+def list_clients():
+    """List your client workspaces with their monthly caps."""
+    return request("GET", "/v1/clients")
+
+
+def set_client_cap(client_id: int, monthly_cap: str):
+    """Change a client's monthly dollar cap. It applies to the next paid call."""
+    return request("PATCH", f"/v1/clients/{client_id}", {"monthly_cap": monthly_cap})
+
+
+def client_usage(client_id: int, month: str | None = None):
+    """Spend and open reservations by column and provider for a UTC month (YYYY-MM, default this month)."""
+    if month is not None and not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
+        raise ValueError("Use a month like 2027-01")
+    query = f"?month={month}" if month else ""
+    return request("GET", f"/v1/clients/{client_id}/usage{query}")
+
+
 operations = [
     create_table,
     import_csv,
@@ -169,4 +193,8 @@ operations = [
     push_hubspot,
     push_salesforce,
     notify_slack,
+    create_client,
+    list_clients,
+    set_client_cap,
+    client_usage,
 ]
