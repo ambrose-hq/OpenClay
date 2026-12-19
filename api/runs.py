@@ -6,9 +6,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from api.contracts import RunInfo
 from shared.db import get_session
 from shared.models import Job, Receipt, Run, Table, UsageCharge
 from shared.runs import PlanError, enqueue, reserved, start
+from shared.sandbox import enabled
 from shared.usage import settle
 
 router = APIRouter()
@@ -40,7 +42,12 @@ def summary(run):
     }
 
 
-@router.post("/tables/{table_id}/runs", status_code=201)
+@router.post(
+    "/tables/{table_id}/runs",
+    status_code=201,
+    response_model=RunInfo,
+    response_model_exclude_unset=True,
+)
 def create(table_id: int, body: Start, db: Database):
     try:
         run = start(db, table_id, body.model_dump(mode="json"))
@@ -51,7 +58,7 @@ def create(table_id: int, body: Start, db: Database):
     return result
 
 
-@router.get("/runs/{run_id}")
+@router.get("/runs/{run_id}", response_model=RunInfo, response_model_exclude_unset=True)
 def status(run_id: int, db: Database):
     data = summary(db.get(Run, run_id, populate_existing=True))
     data["reserved"] = str(reserved(db, run_id))
@@ -86,7 +93,9 @@ class Resolution(BaseModel):
     outcome: Literal["charged", "not charged"]
 
 
-@router.post("/runs/{run_id}/resolve")
+@router.post(
+    "/runs/{run_id}/resolve", response_model=RunInfo, response_model_exclude_unset=True
+)
 def resolve(run_id: int, body: Resolution, db: Database):
     job = db.scalar(
         select(Job)
@@ -112,7 +121,9 @@ def resolve(run_id: int, body: Resolution, db: Database):
     return status(run_id, db)
 
 
-@router.post("/runs/{run_id}/{action}")
+@router.post(
+    "/runs/{run_id}/{action}", response_model=RunInfo, response_model_exclude_unset=True
+)
 def control(
     run_id: int,
     action: Literal["stop", "resume"],
@@ -128,6 +139,10 @@ def control(
         db.get(Table, run.table_id, with_for_update={"key_share": True})
         if db.scalar(select(Run.id).filter_by(table_id=run.table_id, status="running")):
             raise HTTPException(409, "Table already running")
+        if enabled(db, lock=True) != run.scope.get("test_mode", False):
+            raise HTTPException(
+                409, "Restore the original provider mode or start a new run"
+            )
         if limits:
             if limits.budget < Decimal(run.checkpoint["spent"]) + reserved(db, run_id):
                 raise HTTPException(422, "Budget below spend")

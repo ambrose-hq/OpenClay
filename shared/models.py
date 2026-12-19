@@ -28,6 +28,7 @@ class Workspace(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
 
+    test_mode: Mapped[bool] = mapped_column(server_default="false")
     parent_id: Mapped[int | None] = mapped_column(
         ForeignKey("workspaces.id"), index=True
     )
@@ -457,6 +458,7 @@ class Event(WorkspaceOwned, Base):
     __table_args__ = (
         CheckConstraint("type IN ('run.finished','run.paused','alert.raised')"),
         CheckConstraint("jsonb_typeof(payload) = 'object'"),
+        UniqueConstraint("workspace_id", "id", name="event_workspace"),
         Index("ix_events_workspace_id", "workspace_id", "id"),
     )
 
@@ -530,4 +532,50 @@ class UsageCharge(WorkspaceOwned, Base):
         Index("ix_usage_month", "workspace_id", "occurred_at"),
         UniqueConstraint("workspace_id", "job_id", "step"),
         CheckConstraint("amount >= 0"),
+    )
+
+
+class WriteRequest(WorkspaceOwned, Base):
+    __tablename__ = "write_requests"
+    key_id: Mapped[int] = mapped_column(
+        ForeignKey("access_keys.id", ondelete="CASCADE"), primary_key=True
+    )
+    nonce: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    response: Mapped[bytes | None]
+
+
+class Webhook(WorkspaceOwned, Base):
+    __tablename__ = "webhooks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str]
+    events: Mapped[list] = mapped_column(JSONB)
+    ciphertext: Mapped[bytes] = mapped_column(deferred=True)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "url"),
+    )
+
+
+class WebhookDelivery(WorkspaceOwned, Base):
+    __tablename__ = "webhook_deliveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    endpoint_id: Mapped[int]
+    event_id: Mapped[int]
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    next_attempt: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    status_code: Mapped[int | None]
+    history: Mapped[list] = mapped_column(JSONB, server_default="[]")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "endpoint_id"],
+            ["webhooks.workspace_id", "webhooks.id"],
+            ondelete="CASCADE",
+        ),
+        workspace_ref("event_id", "events"),
     )

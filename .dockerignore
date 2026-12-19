@@ -10,3 +10,5 @@
 !tests/
 **/__pycache__
 **/.env*
+
+!openapi.json

@@ -9,6 +9,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from api.contracts import AccessKeyInfo, IssuedKey
+from api.paging import Paging
+from api.requests import admit
 from shared.auth import digest, issue_token
 from shared.db import get_session
 from shared.models import AccessKey, Membership, OAuthGrant, User
@@ -95,6 +98,8 @@ def authenticate(
     key, role, email = record
     identity = user_info(key.user_id, email, key.workspace_id, role)
     with workspace_scope(db, key.workspace_id):
+        if model is AccessKey and key.kind == "access":
+            admit(db, key, request)
         yield identity, "mcp" if model is OAuthGrant else key.kind
 
 
@@ -138,7 +143,7 @@ def masked(key):
     return {"id": key.id, "name": key.name, "masked": "****" + key.suffix}
 
 
-@router.post("/access-keys", status_code=201)
+@router.post("/access-keys", status_code=201, response_model=IssuedKey)
 def create_key(body: NewAccessKey, db: Database, caller: Owner):
     token = issue_token(
         db, caller["workspace_id"], caller["user"]["id"], kind="access", name=body.name
@@ -149,16 +154,20 @@ def create_key(body: NewAccessKey, db: Database, caller: Owner):
     return result
 
 
-@router.get("/access-keys")
-def list_keys(db: Database, caller: Owner):
-    return [
-        masked(key)
-        for key in db.scalars(
-            select(AccessKey)
-            .filter_by(workspace_id=caller["workspace_id"], kind="access")
-            .order_by(AccessKey.id)
-        )
-    ]
+@router.get("/access-keys", response_model=list[AccessKeyInfo])
+def list_keys(db: Database, caller: Owner, page: Paging):
+    return page.trim(
+        [
+            masked(key)
+            for key in db.scalars(
+                page.query(
+                    select(AccessKey)
+                    .filter_by(workspace_id=caller["workspace_id"], kind="access")
+                    .order_by(AccessKey.id)
+                )
+            )
+        ]
+    )
 
 
 @router.delete("/access-keys/{key_id}", status_code=204)

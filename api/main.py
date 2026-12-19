@@ -1,39 +1,51 @@
 from fastapi import Depends, FastAPI
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException
 
 from api.auth import authenticate
 from api.auth import router as auth
 from api.columns import router as columns
 from api.csv_io import router
+from api.errors import http_error, invalid
 from api.grid import router as grid
 from api.integrations import router as integrations
 from api.keys import router as keys
 from api.limits import limit_requests
 from api.oauth import router as oauth
 from api.partners import router as partners
+from api.requests import Replay, replay_response, replay_writes
 from api.runs import router as runs
 from api.scenarios import router as scenarios
 from api.signin import router as signin
+from api.spec import publish
 from api.tables import router as tables
+from api.webhooks import router as webhooks
 
-app = FastAPI(title="OpenClay")
+app = FastAPI(
+    title="OpenClay",
+    version="1.0.0",
+    description="Use a workspace bearer key for /v1. List reads accept limit (default 100, maximum 500) and offset. Errors include code and message.",
+)
 app.middleware("http")(limit_requests)
+app.middleware("http")(replay_writes)
+app.add_exception_handler(Replay, replay_response)
+app.add_exception_handler(HTTPException, http_error)
+app.add_exception_handler(RequestValidationError, invalid)
 app.include_router(auth)
 app.include_router(signin)
 app.include_router(oauth)
-for resource in (
-    router,
-    tables,
-    grid,
-    columns,
-    keys,
-    scenarios,
-    runs,
-    integrations,
-    partners,
-):
+for resource in (router, tables, grid, columns, keys, scenarios, runs):
+    app.include_router(
+        resource, dependencies=[Depends(authenticate)], include_in_schema=False
+    )
+    app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
+for resource in (integrations, partners, webhooks):
     app.include_router(resource, dependencies=[Depends(authenticate)])
 
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+publish(app)

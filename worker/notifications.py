@@ -9,6 +9,7 @@ from integrations import slack
 from shared.credentials import CredentialError
 from shared.integrations import decrypt
 from shared.models import Event, Integration, SlackDelivery
+from shared.sandbox import enabled
 from shared.workspaces import workspace_scope
 
 
@@ -39,7 +40,8 @@ def deliver_one(db):
         row = db.get(Integration, item.integration_id, populate_existing=True)
         event = db.get(Event, item.event_id, populate_existing=True)
         if (
-            not row
+            enabled(db)
+            or not row
             or not event
             or row.provider != "slack"
             or event.type not in row.events

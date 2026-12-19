@@ -172,6 +172,41 @@ tokens rotate with each exchange and the grant expires after 30 days. Reusing a
 consumed code or refresh token revokes the grant. Clients should replace both
 tokens atomically and send the current token to `/revoke` when disconnecting.
 
+### Partner API
+
+The [OpenAPI document](openapi.json) describes the versioned routes. The API serves
+the same spec at `/openapi.json`. Use `Authorization: Bearer <workspace key>`.
+Legacy routes still work. Use `limit` (1–500, default 100) and `offset` on
+versioned collections and grid rows. Continue with the `X-Next-Offset` header
+until it disappears. Versioned errors include `code`, `message` and `detail`.
+Each API process allows 120 requests per minute per access key by default.
+Set `OPENCLAY_KEY_RPM` to change it. A 429 includes `Retry-After` in seconds.
+
+For writes, send a unique `Idempotency-Key` (1–160 printable ASCII characters).
+Retry with the same access key, method, path, query string, content type and
+body within 24 hours. The API encrypts the response, including any one-time
+credentials, and returns it on identical retries. A 409 indicates changed input,
+a pending write or an unknown outcome after interruption. Check the result
+before issuing a new write. Expired records are pruned on subsequent writes.
+
+Use an owner key to PUT `{"test_mode":true}` to `/v1/settings` in a dedicated
+test workspace. Research and judgement use repeatable synthetic data at no cost,
+CRM and Slack sends are simulated, and webhook delivery remains active. Finish
+active runs before switching modes. Switching preserves existing rows and history.
+Rerun the table to calculate results with the new providers.
+
+Register a receiver with `POST /v1/webhooks` and a body such as
+`{"url":"https://example.org/events","events":["run.finished","run.paused","alert.raised"]}`.
+Save the returned secret. Verify `X-OpenClay-Signature` against `sha256=`
+followed by the hex HMAC-SHA256 of the timestamp header
+(`X-OpenClay-Timestamp` in Unix seconds), a literal dot and the raw request body
+using the UTF-8 secret. Compare in constant time, reject stale timestamps and
+deduplicate by event ID. The worker sends JSON with `id`, `type`, `created_at`
+and `payload`. Return 2xx to acknowledge. The worker retries after 30, 60,
+120 and 240 seconds. GET `/v1/webhooks/{id}/deliveries` for the attempt log.
+POST to `/v1/webhooks/{id}/deliveries/{delivery_id}/replay` for a fresh delivery.
+DELETE `/v1/webhooks/{id}` removes the receiver and its history.
+
 ### Client workspaces
 
 With authentication on, use an owner session or owner access key in the parent

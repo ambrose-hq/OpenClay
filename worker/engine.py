@@ -8,9 +8,9 @@ from sqlalchemy.orm import Session
 from shared.credentials import CredentialError
 from shared.events import end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run
-from shared.provider_runtime import LostResponse, ProviderError, Result, price
-from shared.providers import Providers
+from shared.provider_runtime import LostResponse, ProviderError, Result
 from shared.runs import SegmentConflict, enqueue, inputs, latest, reserved, row_stage
+from shared.sandbox import ProviderMode
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
@@ -21,10 +21,11 @@ class Pause(Exception):
     pass
 
 
-class Meter:
+class Meter(ProviderMode):
     """Reserve before dispatch. Never silently repeat an ambiguous paid request."""
 
     def __init__(self, db, run, job):
+        self.test_mode = run.scope.get("test_mode", False)
         self.bind = db.get_bind()
         self.workspace_id = job.workspace_id
         self.job_id = job.id
@@ -127,7 +128,7 @@ def evaluate(spec, params, fields, parents, meter):
     if "company_field" in spec:
         domain = fields[spec["domain_input"]]
         result = meter.call(
-            "company", price("pdl"), lambda s: Providers(s).company(domain)
+            "company", meter.price("pdl"), lambda s: meter.providers(s).company(domain)
         )
         value = result.data.get(spec["company_field"])
         if not result.data.get("match") or value is None:

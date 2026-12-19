@@ -30,6 +30,8 @@ from api.auth import (
     same_origin,
     user_info,
 )
+from api.contracts import WorkspaceInfo
+from api.paging import Paging
 from shared.auth import digest, issue_token
 from shared.models import AccessKey, Membership, SignInLink, User, Workspace
 
@@ -219,17 +221,21 @@ def logout(db: Database, request: Request, response: Response, caller: SessionUs
     response.delete_cookie(SESSION_COOKIE, **COOKIE_OPTIONS)
 
 
-@router.get("/workspaces")
-def workspaces(db: Database, caller: SessionUser):
-    return [
-        dict(r)
-        for r in db.execute(
-            select(Workspace.id, Workspace.name, Membership.role)
-            .join(Membership)
-            .where(Membership.user_id == caller["user"]["id"])
-            .order_by(Workspace.id)
-        ).mappings()
-    ]
+@router.get("/workspaces", response_model=list[WorkspaceInfo])
+def workspaces(db: Database, caller: SessionUser, page: Paging):
+    return page.trim(
+        [
+            dict(r)
+            for r in db.execute(
+                page.query(
+                    select(Workspace.id, Workspace.name, Membership.role)
+                    .join(Membership)
+                    .where(Membership.user_id == caller["user"]["id"])
+                    .order_by(Workspace.id)
+                )
+            ).mappings()
+        ]
+    )
 
 
 @router.post("/workspaces/switch")
