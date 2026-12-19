@@ -6,7 +6,7 @@ remembers its work. Partners connect their agents and tools to it in three ways:
 | Way in | Best for | Status |
 |---|---|---|
 | **Online MCP** at `https://mcp.<domain>/mcp` | AI agents (Claude, agent platforms) | Live, with access keys or OAuth |
-| **HTTP API** at `https://api.<domain>` | Your own backend | Live. A versioned `/v1` API with an OpenAPI spec is coming |
+| **HTTP API** at `https://api.<domain>/v1` | Your own backend | Live, with an OpenAPI spec (`openapi.json` in the repository) |
 | **CLI** (`python -m clients`) | Scripts and local work | Live |
 
 Every request belongs to one **workspace**. A caller only ever sees its own
@@ -68,14 +68,51 @@ Ask your agent, or call the tools in this order (see [MCP tools](mcp-tools.md)):
 
 ## Push results to a CRM or Slack
 
-These run from the CLI today with your own credentials. Per-workspace stored
-credentials and API/MCP routes are coming.
+A workspace owner connects each destination once, in the account menu or with
+`PUT /v1/integrations/{hubspot|salesforce|slack}`. After that, any member key
+or agent can push:
 
-| Tool | Command | What it does |
-|---|---|---|
-| HubSpot | `HUBSPOT_TOKEN=... python -m integrations.hubspot --table-id 1 --mapping '{"employees":"numberofemployees"}' --only fit` | Updates existing companies by domain and creates the rest. Never duplicates |
-| Salesforce | `SALESFORCE_INSTANCE_URL=... SALESFORCE_TOKEN=... python -m integrations.salesforce --table-id 1 --mapping '{"employees":"NumberOfEmployees"}'` | Matches Accounts on Website, updates without renaming, creates the rest |
-| Slack | `SLACK_WEBHOOK_URL=... python -m integrations.slack --table-id 1 --only fit --show employees` | Posts how many rows pass and lists the first 20 |
+| Destination | MCP tool | HTTP route | What it does |
+|---|---|---|---|
+| HubSpot | `push_hubspot` | `POST /v1/tables/{id}/push/hubspot` | Updates existing companies by domain and creates the rest. Never duplicates |
+| Salesforce | `push_salesforce` | `POST /v1/tables/{id}/push/salesforce` | Matches Accounts on Website, updates without renaming, creates the rest |
+| Slack | `notify_slack` | `POST /v1/tables/{id}/notify/slack` | Posts how many rows pass and lists the first 20 |
+
+A Slack connection can also post automatically when a run finishes or an alert
+is raised.
+
+## Webhooks
+
+Register a public HTTPS receiver with `POST /v1/webhooks` (or the `add_webhook`
+tool) for `run.finished`, `run.paused` and `alert.raised`. The response includes
+a signing secret, shown once. Each delivery carries `X-OpenClay-Timestamp` and
+`X-OpenClay-Signature: sha256=<hex>`, an HMAC-SHA256 of `timestamp + "." + body`
+with that secret. Verify it, and reject timestamps more than five minutes old.
+A failed delivery is tried up to five times in all, with backoff. The attempt log is at
+`GET /v1/webhooks/{id}/deliveries`, and any finished delivery can be replayed.
+
+## Test mode
+
+Turn on test mode in a separate workspace (`PUT /v1/settings` with
+`{"test_mode": true}`, or the `set_test_mode` tool). Every provider is then
+synthetic and free, with the same answer for the same input, and CRM and Slack
+pushes are simulated. Use it to build and test your integration before you
+spend anything.
+
+## Partner accounts
+
+A partner's owner key creates a workspace for each client (`create_client`, or
+`POST /v1/clients`), each with its own access key and monthly spending cap.
+Paid calls stop when a client reaches its cap. `client_usage` reports spend by
+column and provider for each month, as JSON or CSV. An owner can share a
+reasoning recipe with clients and set per-client parameters.
+
+## Reliable writes
+
+Send an `Idempotency-Key` header with any write made with an access key. A
+retry with the same key and the same input returns the saved response instead
+of repeating the write, for 24 hours. List endpoints accept `limit` (up to 500)
+and `offset`. Each access key may make 120 requests a minute by default.
 
 ## Costs and safety
 
@@ -83,10 +120,3 @@ credentials and API/MCP routes are coming.
 - **Every run has a budget.** A run stops at its total budget and at its per-cell budget, and every provider call is recorded as a receipt.
 - **Unchanged cells are never paid for twice.** Each cell keeps a hash of its inputs, and reruns skip cells whose inputs haven't changed.
 - **Scraped pages are untrusted data.** Prompts tell the model to ignore instructions found in pages, and every research answer must quote its source word for word.
-
-## Coming next
-
-- **Webhooks** for `run.finished`, `run.paused` and `alert.raised`, signed with HMAC.
-- **Test mode:** a workspace with simulated providers, so you can build against the product for free.
-- **Partner accounts:** one account creates and manages client workspaces, each with its own keys, spending cap and usage report.
-- **The versioned `/v1` API,** with an OpenAPI spec, idempotency keys and pagination.
