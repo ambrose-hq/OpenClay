@@ -11,6 +11,7 @@ from shared.models import CellRun, Column, Job, Receipt, Row, Run
 from shared.provider_runtime import LostResponse, ProviderError, Result, price
 from shared.providers import Providers
 from shared.runs import SegmentConflict, enqueue, inputs, latest, reserved, row_stage
+from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
 from worker.research import Unsupported, research
@@ -57,6 +58,7 @@ class Meter:
         ) as ledger:
             ceiling = ceiling.quantize(Decimal("0.00000001"), rounding=ROUND_UP)
             receipt = Receipt(job_id=self.job_id, step=step, cost=ceiling)
+            charge = None
             if ceiling:
                 # Hold the run lock only while checking and committing a reservation.
                 run = ledger.get(Run, self.run_id, with_for_update={"key_share": True})
@@ -69,6 +71,17 @@ class Meter:
                     > run.budget
                 ):
                     raise Pause("budget")
+                try:
+                    charge = reserve(
+                        ledger,
+                        self.column_name,
+                        provider_for(step, self.provider),
+                        ceiling,
+                        self.job_id,
+                        step,
+                    )
+                except MonthlyLimit:
+                    raise Pause("monthly cap") from None
                 ledger.add(receipt)
                 ledger.commit()
                 self.entries[step] = receipt
@@ -76,6 +89,8 @@ class Meter:
                 result = action(ledger)
             except CredentialError:
                 if ceiling:
+                    if charge is not None:
+                        ledger.delete(charge)
                     ledger.delete(receipt)
                     ledger.commit()
                     self.entries.pop(step)
@@ -85,6 +100,7 @@ class Meter:
                     raise Pause("unconfirmed provider charge") from None
                 raise
             except ProviderError as error:
+                settle(charge, error.cost)
                 receipt.cost = error.cost
                 receipt.result = {"_failed": True}
                 ledger.add(receipt)
@@ -93,6 +109,7 @@ class Meter:
                 raise
             if not 0 <= result.cost <= ceiling:
                 raise Pause("provider exceeded reservation")
+            settle(charge, result.cost)
             receipt.result = result.data
             receipt.cost = result.cost
             ledger.add(receipt)
@@ -152,6 +169,8 @@ def process_job(db, job, execute):
             raise Pause("inputs changed; start a new run")
         stage = row_stage(planned, row)
         spec = recipe_spec(db, stage["version"])
+        meter.column_name = column.name
+        meter.provider = spec.get("provider")
         history = latest(db, [row.id], [column.id, *stage["deps"].values()]).get(
             row.id, {}
         )

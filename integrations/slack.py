@@ -76,7 +76,7 @@ def message(grid, only=None, show=(), key_field="domain"):
 
 
 def post(url, payload, transport=None):
-    with httpx.Client(timeout=15, transport=transport, follow_redirects=False) as client:
+    with httpx.Client(timeout=10, transport=transport, follow_redirects=False) as client:
         response = client.post(check_url(url), json=payload)
     if response.status_code != 200:
         # Never include the webhook URL: it is the secret.

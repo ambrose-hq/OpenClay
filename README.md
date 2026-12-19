@@ -172,6 +172,31 @@ tokens rotate with each exchange and the grant expires after 30 days. Reusing a
 consumed code or refresh token revokes the grant. Clients should replace both
 tokens atomically and send the current token to `/revoke` when disconnecting.
 
+### Client workspaces
+
+With authentication on, use an owner session or owner access key in the parent
+workspace. `POST /v1/clients` accepts `{"name":"Acme","monthly_cap":"50.00"}`.
+Save the returned client token immediately. Use it for the client's tables,
+runs and provider keys (`/keys`). The creator can also switch to the client
+workspace in a session and rotate its access keys. The parent can list clients
+with `GET /v1/clients` and read or PATCH a name or cap at `/v1/clients/{id}`.
+
+`GET /v1/clients/{id}/usage?month=2026-12&format=csv` reports calls, settled
+spend and open reservations by column name and provider. Omit either parameter
+to use the current UTC month or JSON. A run pauses with `monthly cap` before
+the next paid call could exceed the cap, including reservations from other
+tables and previews. Resume after raising the cap or starting a new month.
+An ambiguous run charge stays reserved until receipt resolution. Ambiguous
+preview calls count at their ceiling. Deleting tables preserves usage.
+
+To distribute a reasoning column, POST a normal reasoning body to
+`/v1/shared-recipes`, then PUT `{"params":{"threshold":500}}` to
+`/v1/shared-recipes/{recipe_id}/clients/{client_id}` to override a declared
+default. Use the client key to POST to
+`/v1/tables/{table_id}/shared-recipes/{recipe_id}`. Each installation creates
+a versioned snapshot which supports the usual per-segment rules. Changing
+the assignment affects future installations only.
+
 ### Workspace integrations
 
 In hosted mode an owner session manages destinations. Local mode uses the

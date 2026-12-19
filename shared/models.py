@@ -28,6 +28,18 @@ class Workspace(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
 
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("workspaces.id"), index=True
+    )
+    monthly_cap: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    __table_args__ = (
+        CheckConstraint(
+            "(parent_id IS NULL) = (monthly_cap IS NULL) AND monthly_cap >= 0",
+            name="client_cap",
+        ),
+        UniqueConstraint("parent_id", "id", name="client_parent"),
+    )
+
 
 class User(Base):
     __tablename__ = "users"
@@ -479,4 +491,43 @@ class SlackDelivery(WorkspaceOwned, Base):
             ["integrations.workspace_id", "integrations.id"],
             ondelete="CASCADE",
         ),
+    )
+
+
+class SharedRecipe(WorkspaceOwned, Base):
+    __tablename__ = "shared_recipes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    template: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (UniqueConstraint("workspace_id", "id"),)
+
+
+class ClientRecipe(WorkspaceOwned, Base):
+    __tablename__ = "client_recipes"
+    recipe_id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(primary_key=True)
+    params: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (
+        workspace_ref("recipe_id", "shared_recipes"),
+        ForeignKeyConstraint(
+            ["workspace_id", "client_id"], ["workspaces.parent_id", "workspaces.id"]
+        ),
+    )
+
+
+class UsageCharge(WorkspaceOwned, Base):
+    """Independent of table lifetime so deleting a table cannot reset the cap."""
+
+    __tablename__ = "usage_charges"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    column_name: Mapped[str]
+    provider: Mapped[str]
+    job_id: Mapped[int | None]
+    step: Mapped[str | None]
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    pending: Mapped[bool]
+    __table_args__ = (
+        Index("ix_usage_month", "workspace_id", "occurred_at"),
+        UniqueConstraint("workspace_id", "job_id", "step"),
+        CheckConstraint("amount >= 0"),
     )

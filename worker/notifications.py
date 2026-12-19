@@ -50,11 +50,12 @@ def deliver_one(db):
                 slack.post(decrypt(row)["webhook_url"], message(event))
             except (CredentialError, slack.SlackError, httpx.HTTPError, ValueError):
                 item.attempts += 1
-                item.next_attempt = (
-                    datetime.now(UTC) + timedelta(seconds=30 * 2 ** (item.attempts - 1))
-                    if item.attempts < 5
-                    else None
-                )
+                if item.attempts >= 5:
+                    db.delete(item)
+                else:
+                    item.next_attempt = datetime.now(UTC) + timedelta(
+                        seconds=30 * 2 ** (item.attempts - 1)
+                    )
             else:
                 db.delete(item)
         db.flush()
