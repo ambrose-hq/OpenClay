@@ -9,6 +9,7 @@ from api.integrations import router as integrations
 from api.keys import router as keys
 from api.limits import limit_requests
 from api.oauth import router as oauth
+from api.partners import router as partners
 from api.runs import router as runs
 from api.scenarios import router as scenarios
 from api.signin import router as signin
@@ -19,7 +20,17 @@ app.middleware("http")(limit_requests)
 app.include_router(auth)
 app.include_router(signin)
 app.include_router(oauth)
-for resource in (router, tables, grid, columns, keys, scenarios, runs, integrations):
+for resource in (
+    router,
+    tables,
+    grid,
+    columns,
+    keys,
+    scenarios,
+    runs,
+    integrations,
+    partners,
+):
     app.include_router(resource, dependencies=[Depends(authenticate)])
 
 

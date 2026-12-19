@@ -7,8 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.db import get_session
-from shared.models import Job, Receipt, Run, Table
+from shared.models import Job, Receipt, Run, Table, UsageCharge
 from shared.runs import PlanError, enqueue, reserved, start
+from shared.usage import settle
 
 router = APIRouter()
 Database = Annotated[Session, Depends(get_session)]
@@ -103,6 +104,10 @@ def resolve(run_id: int, body: Resolution, db: Database):
     receipt.result = {"_failed": True, "outcome": body.outcome}
     if body.outcome == "not charged":
         receipt.cost = 0
+    settle(
+        db.scalar(select(UsageCharge).filter_by(job_id=body.job_id, step=body.step)),
+        receipt.cost,
+    )
     db.commit()
     return status(run_id, db)
 

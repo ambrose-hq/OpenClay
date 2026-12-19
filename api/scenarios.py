@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
+from sqlalchemy.orm import Session
 
 from api.columns import Database, Reasoning, editable, reasoning_spec, version
 from api.runs import Money
@@ -23,8 +24,9 @@ from shared.models import (
     Run,
     Scenario,
 )
-from shared.provider_runtime import ProviderError
+from shared.provider_runtime import LostResponse, ProviderError
 from shared.runs import SegmentConflict, inputs, segment_rule
+from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_id
 from worker.reasoning import judge
 from worker.research import Unsupported, research
@@ -58,10 +60,34 @@ class PreviewMeter:
             raise HTTPException(
                 409, "Preview budget insufficient for next provider call"
             )
-        try:
-            result = action(self.db)
-        except (ProviderError, CredentialError) as exc:
-            raise HTTPException(422, str(exc)) from None
+        # Keep spend even if a later step causes the preview to roll back.
+        with Session(
+            self.db.get_bind(),
+            info={"workspace_id": workspace_id(self.db)},
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        ) as ledger:
+            try:
+                charge = reserve(
+                    ledger, self.column_name, provider_for(step, self.provider), ceiling
+                )
+                ledger.commit()
+            except MonthlyLimit:
+                raise HTTPException(409, "Client monthly cap reached") from None
+            try:
+                result = action(ledger)
+            except (ProviderError, CredentialError) as exc:
+                if isinstance(exc, CredentialError) and charge is not None:
+                    ledger.delete(charge)
+                elif isinstance(exc, ProviderError):
+                    # Previews have no job to resolve. Count ambiguous calls at ceiling.
+                    settle(
+                        charge, ceiling if isinstance(exc, LostResponse) else exc.cost
+                    )
+                ledger.commit()
+                raise HTTPException(422, str(exc)) from None
+            settle(charge, result.cost)
+            ledger.commit()
         self.remaining -= result.cost
         self.cost += result.cost
         return result
@@ -194,6 +220,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             if refresh is not None and row.id in refresh and item.kind == "research":
                 start = meter.cost
                 try:
+                    meter.column_name = item.name
+                    meter.provider = source.get("provider")
                     value, ids = research(
                         db,
                         run,
@@ -247,6 +275,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             else:
                 start = meter.cost
                 try:
+                    meter.column_name = target.name
+                    meter.provider = spec.get("provider")
                     after, mode = judge(spec, meta["params"], values, meter)
                 except (ValueError, TypeError, Unsupported):
                     raise HTTPException(

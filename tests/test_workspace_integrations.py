@@ -158,6 +158,13 @@ def test_opt_in_delivery_only_for_new_matching_events(client, db, team, monkeypa
     assert item.attempts == 1
     item.next_attempt = datetime.now(UTC) - timedelta(minutes=1)
     db.flush()
+    item.attempts = 4
+    db.flush()
+    assert deliver_one(db)
+    assert db.scalar(select(SlackDelivery)) is None
+    with workspace_scope(db, wid):
+        emit(db, wid, "alert.raised", {"alert_id": 14})
+        db.commit()
     assert client.delete(ROOT + "/slack").is_success
     assert not deliver_one(db)
 
@@ -185,7 +192,12 @@ def test_member_can_post_but_cannot_replace_destination(
     assert client.put(ROOT + "/slack", json=CREDS["slack"]).status_code == 403
     assert client.delete(ROOT + "/slack").status_code == 403
     real_post = slack.post
-    transport = httpx.MockTransport(lambda r: httpx.Response(200, text="ok"))
+
+    def respond(request):
+        assert request.extensions["timeout"]["read"] == 10
+        return httpx.Response(200, text="ok")
+
+    transport = httpx.MockTransport(respond)
     monkeypatch.setattr(
         slack, "post", lambda url, payload: real_post(url, payload, transport=transport)
     )
