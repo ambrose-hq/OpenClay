@@ -80,6 +80,7 @@ def plan(db: Session, table_id: int, requested: list[int]):
             graph[col.id].update(extra.values())
         stages[col.id] = {
             "id": col.id,
+            "name": col.name,
             "version": col.recipe_version_hash,
             "params": col.params,
             "deps": deps,
@@ -292,6 +293,7 @@ def enqueue(db, run):
             db.add_all(jobs)
             break
     else:
+        record_snapshot(db, run)
         end_run(db, run, state)
     run.checkpoint = state
     db.flush()
@@ -307,3 +309,34 @@ def reserved(db, run_id):
         .join(Job)
         .where(Job.run_id == run_id, Job.status == "pending")
     )
+
+
+def record_snapshot(db, run):
+    """Pin even cache hits and scenario results. Failed jobs must not inherit stale cells."""
+    ids = set(run.scope["row_ids"])
+    columns = {stage["id"] for stage in run.scope["stages"]}
+    rows = {
+        str(row): [content_hash(values), tags]
+        for row, values, tags in db.execute(
+            select(Row.id, Row.inputs, Row.segment_tags).where(
+                Row.table_id == run.table_id
+            )
+        )
+        if row in ids
+    }
+    missing = set(
+        db.execute(
+            select(Job.row_id, Job.column_id).where(
+                Job.run_id == run.id, Job.status.in_(["failed", "unsupported"])
+            )
+        )
+    )
+    cells = {str(cid): {} for cid in columns}
+    for row, col, result in db.execute(
+        select(Cell.row_id, Cell.column_id, Cell.latest_run_id)
+        .join(Row, Row.id == Cell.row_id)
+        .where(Row.table_id == run.table_id, Cell.column_id.in_(columns))
+    ):
+        if row in ids and (row, col) not in missing:
+            cells[str(col)][str(row)] = result
+    run.scope = {**run.scope, "snapshot": {"rows": rows, "cells": cells}}

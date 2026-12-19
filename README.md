@@ -185,7 +185,10 @@ Set `OPENCLAY_KEY_RPM` to change it. A 429 includes `Retry-After` in seconds.
 For writes, send a unique `Idempotency-Key` (1–160 printable ASCII characters).
 Retry with the same access key, method, path, query string, content type and
 body within 24 hours. The API encrypts the response, including any one-time
-credentials, and returns it on identical retries. A 409 indicates changed input,
+credentials, and returns it on identical retries. For example, a client key
+returned by `POST /v1/clients` remains in that encrypted record for the replay
+window. The replay store uses the same master key as provider credentials.
+A 409 indicates changed input,
 a pending write or an unknown outcome after interruption. Check the result
 before issuing a new write. Expired records are pruned on subsequent writes.
 
@@ -206,6 +209,30 @@ and `payload`. Return 2xx to acknowledge. The worker retries after 30, 60,
 120 and 240 seconds. GET `/v1/webhooks/{id}/deliveries` for the attempt log.
 POST to `/v1/webhooks/{id}/deliveries/{delivery_id}/replay` for a fresh delivery.
 DELETE `/v1/webhooks/{id}` removes the receiver and its history.
+
+### Recipe blame
+
+GET `/v1/tables/{table_id}/runs` to find completed runs with `has_snapshot`
+and a shared column ID. POST to `/v1/tables/{table_id}/blame` with
+`{"before_run_id":10,"after_run_id":12,"column_id":4,"metric":"passed"}`.
+Use `passed` to count true results or `filled` to count present values, including
+false and zero. The response gives both counts, their difference, the number
+of rows that changed, up to 20 example row IDs and the changes that reproduce
+the later result for every compared row. A flat total can hide a different set
+of qualifying rows.
+
+The comparison replays formulas and their parameters, including segment
+rules. It removes changes until removing any one remaining change breaks the
+match. More than one explanation can fit. A change marked `observed` represents
+stored provider or model results. Its `fields` list reports associated recipe
+edits without assigning causality to a particular edit. Replay never contacts
+providers or changes live cells.
+
+Choose two completed table runs in the same provider mode that include the
+column. Only shared rows with identical input values are compared. The response
+counts excluded rows. Runs completed before snapshot recording, incompatible
+replays and comparisons that exceed the work limit return 409. Use two newer
+runs or compare smaller selections in these cases.
 
 ### Client workspaces
 

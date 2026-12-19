@@ -149,6 +149,38 @@
         "title": "ColumnInfo",
         "type": "object"
       },
+      "Comparison": {
+        "properties": {
+          "after_run_id": {
+            "title": "After Run Id",
+            "type": "integer"
+          },
+          "before_run_id": {
+            "title": "Before Run Id",
+            "type": "integer"
+          },
+          "column_id": {
+            "title": "Column Id",
+            "type": "integer"
+          },
+          "metric": {
+            "default": "passed",
+            "enum": [
+              "passed",
+              "filled"
+            ],
+            "title": "Metric",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before_run_id",
+          "after_run_id",
+          "column_id"
+        ],
+        "title": "Comparison",
+        "type": "object"
+      },
       "Confirmation": {
         "properties": {
           "token": {
@@ -437,6 +469,76 @@
           "id"
         ],
         "title": "Endpoint",
+        "type": "object"
+      },
+      "Explanation": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "changed_rows": {
+            "title": "Changed Rows",
+            "type": "integer"
+          },
+          "changes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "delta": {
+            "title": "Delta",
+            "type": "integer"
+          },
+          "excluded_rows": {
+            "title": "Excluded Rows",
+            "type": "integer"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "replays": {
+            "title": "Replays",
+            "type": "integer"
+          },
+          "rows_compared": {
+            "title": "Rows Compared",
+            "type": "integer"
+          },
+          "sample_row_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Sample Row Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "metric",
+          "before",
+          "after",
+          "delta",
+          "rows_compared",
+          "excluded_rows",
+          "changed_rows",
+          "sample_row_ids",
+          "changes",
+          "confirmed",
+          "replays"
+        ],
+        "title": "Explanation",
         "type": "object"
       },
       "Grid": {
@@ -1593,6 +1695,42 @@
           "table_id"
         ],
         "title": "TableCreated",
+        "type": "object"
+      },
+      "TableRun": {
+        "properties": {
+          "column_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Column Ids",
+            "type": "array"
+          },
+          "has_snapshot": {
+            "title": "Has Snapshot",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "test_mode": {
+            "title": "Test Mode",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "column_ids",
+          "has_snapshot",
+          "test_mode"
+        ],
+        "title": "TableRun",
         "type": "object"
       },
       "UsageLine": {
@@ -6523,6 +6661,131 @@
         "summary": "Read grid"
       }
     },
+    "/v1/tables/{table_id}/blame": {
+      "post": {
+        "description": "Find a minimal set of rule changes or observed outputs explaining a change in pass or fill counts across two completed runs.",
+        "operationId": "explain_recipe_changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional for access keys. Retry an identical write within 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Comparison"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Explanation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Explain recipe changes"
+      }
+    },
     "/v1/tables/{table_id}/cells/{row_id}/{column_id}": {
       "get": {
         "description": "Read a cell's result versions, costs and supporting evidence, newest first.",
@@ -7935,6 +8198,151 @@
       }
     },
     "/v1/tables/{table_id}/runs": {
+      "get": {
+        "description": "List table runs newest first, including available columns and snapshot coverage.",
+        "operationId": "list_table_runs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TableRun"
+                  },
+                  "title": "Response List Table Runs V1 Tables  Table Id  Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Next-Offset": {
+                "description": "Omitted on the last page. Supply this as the next offset.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List table runs"
+      },
       "post": {
         "description": "Queue a budgeted run for selected rows and columns and their prerequisites.",
         "operationId": "start_run",
