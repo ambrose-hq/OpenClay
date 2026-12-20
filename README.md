@@ -469,3 +469,18 @@ table. The parser does not infer every qualification from free text.
 POST the same `goal`, returned `preview_id`, an optional `name` and a list of
 `domains` to `/v1/builder`. This creates a table, deduplicates the supplied
 domains and installs the columns. A separate budgeted run populates results.
+
+### Import from Clay
+
+[Download the desired Clay view as CSV](https://university.clay.com/lessons/download-as-a-csv-clay-101).
+POST a JSON object with `csv_text` and optional `name` to
+`/v1/import/clay/preview`. Review the fields and row count, then POST the
+same body to `/v1/import/clay` to create a table. Duplicate headers get
+numbered suffixes. Blank headers receive positional names. The generated
+`clay_row` key keeps multiple contacts from one company. To deduplicate,
+supply an exported column's preview name as `key_field`. The first value
+wins and the report lists skipped CSV lines.
+
+The importer preserves values as text inputs, including quoted multiline
+fields and leading zeros. It cannot reconstruct hidden data or Clay automations.
+No provider requests, schedules or runs start during import.
