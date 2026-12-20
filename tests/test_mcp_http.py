@@ -264,3 +264,14 @@ def test_builder_tools(api):
         assert not call["isError"]
     for path in ("/v1/builder/preview", "/v1/builder"):
         assert (path, "Bearer " + GOOD) in seen
+
+
+def test_clay_import_tools(api):
+    client, seen = api
+    init(client)
+    for name in ("preview_clay_import", "import_clay"):
+        args = {"csv_text": "Company Domain\nexample.org\n"}
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": args}))
+        assert not call["isError"]
+    for path in ("/v1/import/clay/preview", "/v1/import/clay"):
+        assert (path, "Bearer " + GOOD) in seen
