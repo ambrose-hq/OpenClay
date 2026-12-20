@@ -418,3 +418,13 @@ with the same filters in `search`, the returned `preview_id`, a `budget`
 and an optional table `name`. Each request fetches one page of up to 100
 companies. Supply a domain-keyed `table_id` to append later pages. Duplicate
 and invalid domains are skipped. Test mode uses synthetic companies.
+
+### Source checks
+
+Set `checker` to true on a research column to send the question, typed answer
+and quote to a separate model call. This uses the selected model and the
+same run, cell and workspace limits. Test mode uses a synthetic verdict.
+Read `evidence[].check` in cell history for the flag, reason, provider, model
+and checker cost. A negative or malformed verdict flags the answer for review.
+The original result and quote stay visible. A check evaluates support in
+the supplied quote and does not establish that the source is correct.

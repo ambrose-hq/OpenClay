@@ -32,6 +32,7 @@ class Research(BaseModel):
     name: Name
     prompt: str = Field(min_length=1, max_length=1500)
     source: Literal["web", "pdl", "input", "apollo", "hunter"] = "web"
+    checker: bool = False
     waterfall: list[Literal["pdl", "apollo", "hunter", "web"]] | None = Field(
         None, min_length=1, max_length=4
     )
@@ -118,6 +119,8 @@ def research_spec(body, table):
         spec["field"] = field
         if not body.value_type and field in ("employee_count", "total_funding_raised"):
             spec["value_type"] = "number"
+    if body.checker:
+        spec.update(checker=True, model=body.model, provider=body.provider)
     return spec
 
 

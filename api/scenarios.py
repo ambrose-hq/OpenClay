@@ -263,8 +263,20 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 for kind in source.get("waterfall", [source.get("source")]):
                     if kind == "web":
                         providers.extend(["serper", source.get("provider")])
+                    elif kind == "contacts":
+                        try:
+                            for company_provider in source["providers"]:
+                                estimate += (
+                                    meter.price("hunter.contacts")
+                                    if company_provider == "hunter"
+                                    else meter.price("apollo.contact") * source["limit"]
+                                )
+                        except ProviderError:
+                            unknown += 1
                     elif kind != "input":
                         providers.append(kind)
+                if source.get("checker"):
+                    providers.append(source["provider"])
                 for provider in [] if meter.test_mode else providers:
                     if provider not in rates:
                         unknown += 1

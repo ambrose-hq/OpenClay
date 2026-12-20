@@ -127,6 +127,7 @@ def history(table_id: int, row_id: int, column_id: int, db: Database, page: Pagi
             "quote": e.quote,
             "provider": e.provider,
             "date": e.fetched_at,
+            **({"check": e.verification} if e.verification else {}),
         }
         for e in db.scalars(
             select(Evidence).where(Evidence.id.in_(ids), Evidence.table_id == table_id)
