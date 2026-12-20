@@ -25,7 +25,11 @@ def request(method, path, body=None):
         response = client.request(method, path, json=body)
         if not response.is_success:
             raise ValueError(f"HTTP {response.status_code}: {response.text[:500]}")
-        return response.text if path.endswith("/export") else response.json()
+        if response.status_code == 204:
+            return {}
+        if path.endswith(("/export", "/recipe")) and method == "GET":
+            return response.text
+        return response.json()
 
 
 def create_table(
@@ -282,6 +286,51 @@ def build_company_list(
     return request("POST", "/company-search", body)
 
 
+def schedule_refresh(
+    table_id: int,
+    frequency: str,
+    budget: str,
+    cell_budget: str = "0",
+    column_ids: list[int] | None = None,
+    alert_if: str | None = None,
+):
+    """Re-research a table's out-of-date rows daily or weekly within a per-run budget. alert_if uses old and new, such as "new > old"; omit it to alert on any change."""
+    body = {
+        "frequency": frequency,
+        "budget": budget,
+        "cell_budget": cell_budget,
+        "column_ids": column_ids or [],
+    }
+    if alert_if is not None:
+        body["alert_if"] = alert_if
+    return request("PUT", f"/tables/{table_id}/schedule", body)
+
+
+def cancel_schedule(table_id: int):
+    """Stop a table's scheduled refreshes. Past runs are kept."""
+    return request("DELETE", f"/tables/{table_id}/schedule")
+
+
+def list_alerts(table_id: int):
+    """Change alerts for a table, newest first, with the row, column and run each refers to."""
+    return request("GET", f"/tables/{table_id}/alerts")
+
+
+def list_recipes():
+    """The starter recipes, each as YAML text, for tables with a domain field."""
+    return request("GET", "/recipes")
+
+
+def import_recipe(table_id: int, yaml_text: str):
+    """Add a recipe's columns to a table. Checks the whole file first and starts no run."""
+    return request("POST", f"/tables/{table_id}/recipe", {"yaml_text": yaml_text})
+
+
+def export_recipe(table_id: int):
+    """A table's column definitions as recipe YAML, without rows or credentials."""
+    return request("GET", f"/tables/{table_id}/recipe")
+
+
 operations = [
     create_table,
     import_csv,
@@ -307,4 +356,10 @@ operations = [
     find_contacts,
     preview_company_search,
     build_company_list,
+    schedule_refresh,
+    cancel_schedule,
+    list_alerts,
+    list_recipes,
+    import_recipe,
+    export_recipe,
 ]
