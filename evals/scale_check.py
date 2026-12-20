@@ -222,6 +222,8 @@ def main():
     timed("apply", t, lambda: api.post(f"/scenarios/{threshold['id']}/apply", json={}))
     timed("undo", t, lambda: api.post(f"/scenarios/{threshold['id']}/undo"))
     stop.set()
+    for t in threads:
+        t.join()
 
     print(
         json.dumps(
