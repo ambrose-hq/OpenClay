@@ -58,7 +58,7 @@ class PreviewMeter(ProviderMode):
         self.remaining = budget
         self.cost = Decimal(0)
 
-    def call(self, step, ceiling, action):
+    def call(self, step, ceiling, action, *, receipt=None):
         if ceiling > self.remaining:
             raise HTTPException(
                 409, "Preview budget insufficient for next provider call"
@@ -74,6 +74,10 @@ class PreviewMeter(ProviderMode):
                 charge = reserve(
                     ledger, self.column_name, provider_for(step, self.provider), ceiling
                 )
+                if receipt is not None:
+                    receipt.cost = ceiling
+                    receipt.status = "pending"
+                    ledger.add(receipt)
                 ledger.commit()
             except MonthlyLimit:
                 raise HTTPException(409, "Client monthly cap reached") from None
@@ -87,9 +91,20 @@ class PreviewMeter(ProviderMode):
                     settle(
                         charge, ceiling if isinstance(exc, LostResponse) else exc.cost
                     )
+                if receipt is not None:
+                    receipt.status = (
+                        "unknown" if isinstance(exc, LostResponse) else "failed"
+                    )
+                    receipt.cost = (
+                        ceiling
+                        if isinstance(exc, LostResponse)
+                        else getattr(exc, "cost", 0)
+                    )
                 ledger.commit()
                 raise HTTPException(422, str(exc)) from None
             settle(charge, result.cost)
+            if receipt is not None:
+                receipt.cost = result.cost
             ledger.commit()
         self.remaining -= result.cost
         self.cost += result.cost

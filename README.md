@@ -470,6 +470,16 @@ POST the same `goal`, returned `preview_id`, an optional `name` and a list of
 `domains` to `/v1/builder`. This creates a table, deduplicates the supplied
 domains and installs the columns. A separate budgeted run populates results.
 
+For an optional model proposal include `"use_model":true`, a USD `budget`
+and optionally a `provider` and `model` on the preview request. This sends
+the goal to the selected provider and records a workspace receipt before
+dispatch. The default budget is zero. Test mode uses a synthetic recipe.
+The response includes `receipt_id`, `cost` and `source`. Invalid model output
+falls back to the local proposal and retains any actual provider cost.
+Provider failures return an error. A lost response is counted at the
+reserved ceiling. Creation uses the exact saved proposal in the same
+workspace and mode without asking the model again.
+
 ### Import from Clay
 
 [Download the desired Clay view as CSV](https://university.clay.com/lessons/download-as-a-csv-clay-101).

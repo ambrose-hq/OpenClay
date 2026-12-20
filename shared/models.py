@@ -594,3 +594,20 @@ class Schedule(WorkspaceOwned, Base):
             ondelete="CASCADE",
         ),
     )
+
+
+class ProposalReceipt(WorkspaceOwned, Base):
+    """A paid proposal has no job yet. Its receipt also pins the exact preview."""
+
+    __tablename__ = "proposal_receipts"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    goal_hash: Mapped[str] = mapped_column(String(64))
+    test_mode: Mapped[bool]
+    provider: Mapped[str]
+    model: Mapped[str]
+    cost: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    status: Mapped[str]
+    recipe: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

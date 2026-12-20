@@ -98,6 +98,26 @@ class Synthetic:
 
     def chat(self, provider, model, prompt):
         context = json.loads(prompt[prompt.index("{") :])
+        if context.get("task") == "propose_recipe":
+            return Result(
+                {
+                    "json": {
+                        "version": 1,
+                        "columns": [
+                            {
+                                "definition": {
+                                    "name": "goal_match",
+                                    "input_field": "domain",
+                                    "prompt": context["goal"],
+                                    "value_type": "bool",
+                                    "source": "web",
+                                    "checker": True,
+                                }
+                            }
+                        ],
+                    }
+                }
+            )
         if "quote" in context and "answer" in context:
             return Result(
                 {"json": {"supported": True, "reason": "Synthetic source check"}}

@@ -26,6 +26,10 @@ class ProviderError(Exception):
         self.cost = cost
 
 
+class InvalidModelContent(ProviderError):
+    """The model responded and was billed but did not return a JSON object."""
+
+
 class LostResponse(ProviderError):
     """Dispatch may have succeeded without a reply."""
 
