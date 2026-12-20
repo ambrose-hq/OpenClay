@@ -67,7 +67,7 @@ class Providers:
         self.db = db
         self.transport = transport
 
-    def _call(self, provider, url, payload, prepare, *, ttl=86400):
+    def _call(self, provider, url, payload, prepare, *, ttl=86400, method="POST"):
         local = provider == "openai" and urlsplit(url).scheme == "http"
         row = None if local else credential(self.db, provider)
         if row is None and not local:
@@ -88,7 +88,7 @@ class Providers:
                 with httpx.Client(
                     transport=self.transport, timeout=30, trust_env=False
                 ) as client:
-                    if provider == "pdl":
+                    if provider == "pdl" or method == "GET":
                         response = client.get(url, params=payload, headers=headers)
                         if response.status_code == 404:
                             return Result({"match": False})
@@ -242,3 +242,50 @@ class Providers:
             {"website": domain.lower().strip().removeprefix("www.").rstrip("/")},
             prepare,
         )
+
+    def enrich(self, provider, domain):
+        if provider not in ("apollo", "hunter"):
+            raise ProviderError("Unknown company provider")
+
+        def prepare():
+            cost = price(provider)
+
+            def decode(body):
+                record = body["data" if provider == "hunter" else "organization"]
+                if not record:
+                    return Result({"match": False})
+                if provider == "hunter":
+                    metrics = record.get("metrics") or {}
+                    values = {
+                        "employee_count": metrics.get("employeesCount"),
+                        "total_funding_raised": metrics.get("raised"),
+                        "industry": (record.get("category") or {}).get("industry"),
+                        "location": record.get("location"),
+                    }
+                else:
+                    values = {
+                        "employee_count": record.get("estimated_num_employees"),
+                        "total_funding_raised": record.get("total_funding"),
+                        "industry": record.get("industry"),
+                        "location": record.get("raw_address")
+                        or record.get("city")
+                        or record.get("country"),
+                    }
+                return Result({"match": True, **values}, cost)
+
+            return decode
+
+        return self._call(
+            provider,
+            COMPANY_URLS[provider],
+            {"domain": domain.strip().lower().removeprefix("www.").rstrip("/")},
+            prepare,
+            method="GET",
+        )
+
+
+COMPANY_URLS = {
+    "pdl": "https://api.peopledatalabs.com/v5/company/enrich",
+    "apollo": "https://api.apollo.io/api/v1/organizations/enrich",
+    "hunter": "https://api.hunter.io/v2/companies/find",
+}

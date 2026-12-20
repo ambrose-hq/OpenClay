@@ -21,7 +21,12 @@ def month_bounds(date):
 
 
 def provider_for(step, model_provider):
-    return {"company": "pdl", "search": "serper"}.get(step, model_provider or step)
+    return {
+        "company": "pdl",
+        "search": "serper",
+        "apollo": "apollo",
+        "hunter": "hunter",
+    }.get(step, model_provider or step)
 
 
 def reserve(db, column, provider, ceiling, job_id=None, step=None):

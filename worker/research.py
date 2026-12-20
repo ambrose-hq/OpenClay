@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from shared.models import Evidence
 from shared.provider_runtime import ProviderError
+from shared.providers import COMPANY_URLS
 
 
 class Unsupported(Exception):
@@ -63,9 +64,15 @@ def collect(spec, params, fields, meter):
         except ValueError:
             raise Unsupported from None
         return value, "input:" + key, target, "import"
-    if source == "pdl":
+    if source in COMPANY_URLS:
         data = meter.call(
-            "company", meter.price("pdl"), lambda s: meter.providers(s).company(target)
+            "company" if source == "pdl" else source,
+            meter.price(source),
+            lambda s: (
+                meter.providers(s).company(target)
+                if source == "pdl"
+                else meter.providers(s).enrich(source, target)
+            ),
         ).data
         if not data.get("match") or data.get(spec["field"]) is None:
             raise Unsupported
@@ -74,9 +81,9 @@ def collect(spec, params, fields, meter):
             value = value.get("name")
         return (
             value,
-            "https://api.peopledatalabs.com/v5/company/enrich",
+            COMPANY_URLS[source],
             f"{spec['field']}: {value}",
-            "pdl",
+            source,
         )
 
     query = target + " " + spec["prompt"]
@@ -127,8 +134,17 @@ def collect(spec, params, fields, meter):
 
 def research(db, run, row, spec, fields, meter, params):
     start_cost = meter.cost
-    raw, url, quote, provider = collect(spec, params, fields, meter)
-    value = typed(spec["value_type"], raw)
+    for source in spec.get("waterfall", [spec["source"]]):
+        try:
+            raw, url, quote, provider = collect(
+                {**spec, "source": source}, params, fields, meter
+            )
+            value = typed(spec["value_type"], raw)
+            break
+        except Unsupported:
+            continue
+    else:
+        raise Unsupported
     fact = Evidence(
         table_id=row.table_id,
         row_id=row.id,
@@ -137,7 +153,13 @@ def research(db, run, row, spec, fields, meter, params):
         value=value,
         source_url=url,
         quote=quote,
-        provider="test" if meter.test_mode else provider,
+        provider=(
+            "test:" + provider
+            if "waterfall" in spec or provider in ("apollo", "hunter")
+            else "test"
+        )
+        if meter.test_mode
+        else provider,
         fetched_at=datetime.now(UTC),
         cost=meter.cost - start_cost,
         research_run_id=run.id,

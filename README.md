@@ -172,6 +172,17 @@ tokens rotate with each exchange and the grant expires after 30 days. Reusing a
 consumed code or refresh token revokes the grant. Clients should replace both
 tokens atomically and send the current token to `/revoke` when disconnecting.
 
+### Company research
+
+POST to `/v1/tables/{table_id}/research` with
+`{"name":"employees","input_field":"domain","prompt":"Employee count","waterfall":["apollo","hunter","pdl","web"]}`.
+The first provider with a usable answer wins. A missing fact or wrong type
+advances to the next provider. Credential, billing and transport errors stop
+the attempt. The evidence identifies the winner and cell cost includes all
+attempts. Company fields include employee count, industry, location and
+funding. Set `apollo` and `hunter` in `OPENCLAY_PRICES` to USD per match
+based on your plan. Test mode uses deterministic company fixtures.
+
 ### Partner API
 
 The [OpenAPI document](openapi.json) describes the versioned routes. The API serves
@@ -343,7 +354,7 @@ from PostgreSQL. Restart the services after configuration changes. Losing the
 encryption key makes saved credentials unreadable.
 
 Open **Keys**, choose a provider, paste your key and select **Save key**. The list shows masked values. For the equivalent API call, send `POST /keys` with fields `provider` and `key`.
-Supported names are `openai`, `anthropic`, `serper` and `pdl`. Use
+Supported names are `openai`, `anthropic`, `serper`, `pdl`, `apollo` and `hunter`. Use
 `GET /keys` to see IDs and the last four characters, then `DELETE /keys/{key_id}`
 before replacing a key. Deleting a key does not revoke it at its provider.
 

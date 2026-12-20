@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from shared.models import ProviderKey
 
-Provider = Literal["openai", "anthropic", "serper", "pdl"]
+Provider = Literal["openai", "anthropic", "serper", "pdl", "apollo", "hunter"]
 
 
 class CredentialError(Exception):
