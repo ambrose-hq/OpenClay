@@ -1425,6 +1425,11 @@
       "Research": {
         "additionalProperties": false,
         "properties": {
+          "checker": {
+            "default": false,
+            "title": "Checker",
+            "type": "boolean"
+          },
           "input_field": {
             "title": "Input Field",
             "type": "string"

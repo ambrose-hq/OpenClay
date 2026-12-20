@@ -98,6 +98,10 @@ class Synthetic:
 
     def chat(self, provider, model, prompt):
         context = json.loads(prompt[prompt.index("{") :])
+        if "quote" in context and "answer" in context:
+            return Result(
+                {"json": {"supported": True, "reason": "Synthetic source check"}}
+            )
         n = self.number(prompt)
         answer = {"value": bool(n % 2)}
         if "pages" in context:

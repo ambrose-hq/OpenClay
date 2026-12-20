@@ -234,6 +234,7 @@ class Evidence(WorkspaceOwned, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
     row_id: Mapped[int]
+    verification: Mapped[dict | None] = mapped_column(JSONB)
     fact_key: Mapped[str]
     value_type: Mapped[str]
     value: Mapped[object] = mapped_column(JSONB)
