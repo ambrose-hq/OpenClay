@@ -350,6 +350,22 @@ def create_table_from_goal(
     )
 
 
+def preview_clay_import(csv_text: str, name: str = "Clay export", key_field: str | None = None):
+    """Check a Clay CSV export and show its field names, row count and duplicate lines. Writes nothing."""
+    body = {"csv_text": csv_text, "name": name}
+    if key_field is not None:
+        body["key_field"] = key_field
+    return request("POST", "/import/clay/preview", body)
+
+
+def import_clay(csv_text: str, name: str = "Clay export", key_field: str | None = None):
+    """Create a table from a Clay CSV export, keeping its values as text. key_field (a field name from the preview) removes duplicates; without it every row is kept. Starts no run."""
+    body = {"csv_text": csv_text, "name": name}
+    if key_field is not None:
+        body["key_field"] = key_field
+    return request("POST", "/import/clay", body)
+
+
 operations = [
     create_table,
     import_csv,
@@ -383,4 +399,6 @@ operations = [
     export_recipe,
     preview_table_from_goal,
     create_table_from_goal,
+    preview_clay_import,
+    import_clay,
 ]
