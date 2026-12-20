@@ -1,0 +1,259 @@
+"""Use only the caller's own workspace connections, never process-wide tokens."""
+
+import re
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from sqlalchemy import select, text
+
+from api.auth import Auth, Database
+from api.contracts import DestinationInfo
+from api.grid import grid
+from api.keys import KeyRoute
+from api.paging import Paging
+from integrations import hubspot, salesforce, slack
+from shared.integrations import decrypt, encrypt
+from shared.models import Integration
+from shared.sandbox import enabled
+from shared.workspaces import workspace_id
+
+router = APIRouter(prefix="/v1", route_class=KeyRoute)
+Provider = Literal["hubspot", "salesforce", "slack"]
+
+
+def manage(auth: Auth):
+    if auth and (auth[1] != "session" or auth[0]["role"] != "owner"):
+        raise HTTPException(403, "Owner session required")
+
+
+class Connection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: SecretStr | None = None
+    instance_url: SecretStr | None = None
+    webhook_url: SecretStr | None = None
+    events: list[Literal["run.finished", "alert.raised"]] = Field(
+        default_factory=list, max_length=2
+    )
+
+
+def validate(provider, body):
+    fields = {
+        key: getattr(body, key).get_secret_value()
+        for key in ("token", "instance_url", "webhook_url")
+        if getattr(body, key) is not None
+    }
+    expected = {
+        "hubspot": {"token"},
+        "salesforce": {"instance_url", "token"},
+        "slack": {"webhook_url"},
+    }
+    invalid = HTTPException(422, f"Invalid {provider} credential")
+    if fields.keys() != expected[provider] or (body.events and provider != "slack"):
+        raise invalid
+    if any(not re.fullmatch(r"[!-~]{6,4096}", v) for v in fields.values()):
+        raise invalid
+    try:
+        if provider == "salesforce":
+            url = urlsplit(fields["instance_url"])
+            if (
+                url.path not in ("", "/")
+                or url.port not in (None, 443)
+                or url.username is not None
+                or url.query
+                or url.fragment
+            ):
+                raise invalid
+            salesforce.Salesforce(
+                fields["instance_url"], fields["token"]
+            ).client.close()
+        elif provider == "slack":
+            url = urlsplit(slack.check_url(fields["webhook_url"]))
+            if (
+                url.query
+                or url.fragment
+                or url.username is not None
+                or not re.fullmatch(
+                    r"/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", url.path
+                )
+            ):
+                raise invalid
+    except (salesforce.SalesforceError, slack.SlackError, ValueError, httpx.InvalidURL):
+        raise invalid from None
+    return fields
+
+
+def masked(row):
+    return {
+        "provider": row.provider,
+        "masked": "****" + row.suffix,
+        "events": row.events,
+    }
+
+
+def connection(db, provider):
+    return db.scalar(
+        select(Integration).filter_by(provider=provider, workspace_id=workspace_id(db))
+    )
+
+
+@router.get(
+    "/integrations",
+    dependencies=[Depends(manage)],
+    response_model=list[DestinationInfo],
+)
+def connections(db: Database, page: Paging):
+    return page.trim(
+        [
+            masked(row)
+            for row in db.scalars(
+                page.query(select(Integration).order_by(Integration.provider))
+            )
+        ]
+    )
+
+
+@router.put(
+    "/integrations/{provider}",
+    dependencies=[Depends(manage)],
+    response_model=DestinationInfo,
+)
+def save(provider: Provider, body: Connection, db: Database):
+    fields = validate(provider, body)
+    wid = workspace_id(db)
+    ciphertext = encrypt(wid, provider, fields)
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 1))"),
+        {"key": f"{wid}:{provider}"},
+    )
+    # Give rotations a new identity. Pending posts to the old destination expire.
+    old = connection(db, provider)
+    if old:
+        db.delete(old)
+        db.flush()
+    row = Integration(
+        workspace_id=wid,
+        provider=provider,
+        ciphertext=ciphertext,
+        suffix=(fields.get("token") or fields["webhook_url"])[-4:],
+        events=sorted(set(body.events)),
+    )
+    db.add(row)
+    result = masked(row)
+    db.commit()
+    return result
+
+
+@router.delete(
+    "/integrations/{provider}", status_code=204, dependencies=[Depends(manage)]
+)
+def remove(provider: Provider, db: Database):
+    row = connection(db, provider)
+    if not row:
+        raise HTTPException(404, "Integration not found")
+    db.delete(row)
+    db.commit()
+
+
+class Push(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mapping: dict[
+        str, Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,99}$")]
+    ] = Field(min_length=1, max_length=256)
+    domain_field: str = "domain"
+    only: str | None = None
+
+
+class HubSpotPush(Push):
+    create_properties: bool = False
+
+
+class Notify(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    only: str | None = None
+    show: list[str] = Field(default_factory=list, max_length=100)
+
+
+def inputs(db, table_id, provider, body):
+    # The libraries consume the HTTP grid shape, including stringified column IDs.
+    data = grid(table_id, db)
+    for item in data["rows"]:
+        item["values"] = {str(k): v for k, v in item["values"].items()}
+    row = connection(db, provider)
+    sandbox = enabled(db)
+    if not row and not sandbox:
+        raise HTTPException(
+            422, f"Save a {provider} credential in this workspace first"
+        )
+    names = {c["name"] for c in data["columns"]}
+    requested = set(body.show if isinstance(body, Notify) else body.mapping)
+    if body.only is not None:
+        requested.add(body.only)
+    if not requested <= names:
+        raise HTTPException(422, "Choose existing columns")
+    if isinstance(body, Push) and body.domain_field not in data["fields"]:
+        raise HTTPException(422, "Choose an existing domain field")
+    return data, None if sandbox else decrypt(row)
+
+
+def sanitized(value, fields):
+    # Salesforce can report a partial failure inside an otherwise successful response.
+    if isinstance(value, dict):
+        return {sanitized(k, fields): sanitized(v, fields) for k, v in value.items()}
+    if isinstance(value, list):
+        return [sanitized(v, fields) for v in value]
+    if isinstance(value, str):
+        for secret in fields.values():
+            value = value.replace(secret, "[redacted]")
+    return value
+
+
+def push(db, table_id, provider, body):
+    data, fields = inputs(db, table_id, provider, body)
+    if fields is None:
+        return {"test_mode": True, "rows": len(data["rows"])}
+    library = hubspot if provider == "hubspot" else salesforce
+    try:
+        crm = (
+            hubspot.HubSpot(fields["token"])
+            if provider == "hubspot"
+            else salesforce.Salesforce(fields["instance_url"], fields["token"])
+        )
+        try:
+            result = library.push(crm, data, **body.model_dump())
+        finally:
+            crm.client.close()
+    except (
+        hubspot.HubSpotError,
+        salesforce.SalesforceError,
+        httpx.HTTPError,
+        ValueError,
+        LookupError,
+        TypeError,
+    ):
+        raise HTTPException(502, f"{provider} push failed") from None
+    return sanitized(result, fields)
+
+
+@router.post("/tables/{table_id}/push/hubspot")
+def push_hubspot(table_id: int, body: HubSpotPush, db: Database):
+    return push(db, table_id, "hubspot", body)
+
+
+@router.post("/tables/{table_id}/push/salesforce")
+def push_salesforce(table_id: int, body: Push, db: Database):
+    return push(db, table_id, "salesforce", body)
+
+
+@router.post("/tables/{table_id}/notify/slack")
+def notify(table_id: int, body: Notify, db: Database):
+    data, fields = inputs(db, table_id, "slack", body)
+    if fields is None:
+        return {"posted": True, "test_mode": True}
+    try:
+        slack.post(fields["webhook_url"], slack.message(data, body.only, body.show))
+    except (slack.SlackError, httpx.HTTPError, ValueError):
+        raise HTTPException(502, "Slack notification failed") from None
+    return {"posted": True}

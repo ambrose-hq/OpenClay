@@ -16,6 +16,39 @@ it can only use stored facts and formulas.
 | `compare` | `ids` (two or more scenario IDs) | the scenarios side by side |
 | `apply` | `scenario_id`, optional `segment` | `rows` changed. With `segment`, the rule is saved for that segment's future runs |
 | `export` | `table_id` | CSV text |
+| `list_runs` | `table_id` | the table's runs, newest first, and whether each can be compared |
+| `explain_change` | `table_id`, `before_run_id`, `after_run_id`, `column_id`, optional `metric` (`passed` or `filled`) | before and after counts, the rows that changed, and the smallest set of rule changes that explains them |
+| `find_contacts` | `table_id`, `name`, `input_field` (the domain field), `role` (a job title), optional `providers` (`hunter`, `apollo`, in order), `limit` (1 to 5) | a column of named work contacts: name, title, work email, source and confidence. Start a `run` to fill it |
+| `preview_company_search` | at least one of `industry`, `location`, `employees_min`, `employees_max`, `funding_min`, `funding_max`; optional `page`, `limit` (up to 100) | `max_cost`, `max_rows` and a `preview_id`. Nothing is spent |
+| `build_company_list` | `search` (the same filters), `preview_id`, `budget`, optional `name` or a domain-keyed `table_id` to append | `table_id`, `inserted`, `skipped`, `cost` |
+| `schedule_refresh` | `table_id`, `frequency` (`daily` or `weekly`), `budget`, optional `cell_budget`, `column_ids`, `alert_if` (such as `new > old`) | the schedule and its next run time (UTC) |
+| `cancel_schedule` | `table_id` | nothing; past runs are kept |
+| `list_alerts` | `table_id` | change alerts, newest first, with row, column and run references |
+| `list_recipes` | none | the starter recipes as YAML text |
+| `import_recipe` | `table_id`, `yaml_text` | the columns it added. No run starts |
+| `export_recipe` | `table_id` | the table's recipe as YAML text |
+| `preview_table_from_goal` | `goal` (plain English) | the proposed fields and columns and a `preview_id`. Nothing is created |
+| `create_table_from_goal` | `goal`, `preview_id`, optional `name`, `domains` | `table_id`, `inserted` and the columns. No run starts |
+| `preview_clay_import` | `csv_text` (a Clay CSV export), optional `name`, `key_field` | field names, row count, the key field and duplicate CSV lines. Nothing is written |
+| `import_clay` | the same | the new `table_id` and the number of rows `inserted`. No run starts |
+| `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
+| `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
+| `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
+| `create_client` | `name`, `monthly_cap` | the client workspace and its first access key, shown once |
+| `list_clients` | none | your client workspaces with their caps |
+| `set_client_cap` | `client_id`, `monthly_cap` | the client with its new cap |
+| `client_usage` | `client_id`, optional `month` (`YYYY-MM`) | spend and open reservations by column and provider |
+| `set_test_mode` | `enabled` | the workspace's test mode setting |
+| `add_webhook` | `url` (public HTTPS), `events` | the webhook and its signing secret, shown once |
+| `list_webhooks` | none | the workspace's webhooks, without secrets |
+
+The client tools are for partners: an owner key in the parent workspace manages
+clients, and each client's own key does that client's work. Paid calls stop when
+a client reaches its monthly cap. Runs pause with the reason `monthly cap`.
+
+The CRM and Slack tools use the connection a workspace owner saved under
+`PUT /v1/integrations/{hubspot|salesforce|slack}`. Any member can push, but
+only owners can see or change a connection, and they only ever see it masked.
 
 ## Column definitions
 
@@ -24,7 +57,12 @@ it can only use stored facts and formulas.
 {"name": "employees", "prompt": "Employee count", "source": "pdl", "input_field": "domain"}
 ```
 `source` is `web` (search, read pages, extract with a model, quote the source),
-`pdl` (People Data Labs), or `input` (a value already in the row). Set
+`pdl` (People Data Labs), `apollo`, `hunter`, or `input` (a value already in the
+row). For company facts, set `waterfall` to try providers in order, such as
+`["apollo", "hunter", "pdl", "web"]`: the first usable answer wins, and the cell
+cost includes every attempt. Set `"checker": true` to have a second model
+call check each answer against its quote; unsupported answers are flagged,
+never hidden. Set
 `value_type` (`number`, `bool`, `string`, `date` or `list`) when the question is
 ambiguous. For example, "What funding stage…" should be `string`.
 

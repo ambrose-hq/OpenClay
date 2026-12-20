@@ -8,8 +8,10 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
+from sqlalchemy.orm import Session
 
 from api.columns import Database, Reasoning, editable, reasoning_spec, version
+from api.contracts import ScenarioReport
 from api.runs import Money
 from shared.credentials import CredentialError
 from shared.formulas import formula_value
@@ -23,8 +25,10 @@ from shared.models import (
     Run,
     Scenario,
 )
-from shared.provider_runtime import ProviderError
+from shared.provider_runtime import LostResponse, ProviderError
 from shared.runs import SegmentConflict, inputs, segment_rule
+from shared.sandbox import ProviderMode, enabled
+from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_id
 from worker.reasoning import judge
 from worker.research import Unsupported, research
@@ -47,21 +51,61 @@ class Apply(BaseModel):
     segment: str | None = None
 
 
-class PreviewMeter:
+class PreviewMeter(ProviderMode):
     def __init__(self, db, budget):
+        self.test_mode = enabled(db)
         self.db = db
         self.remaining = budget
         self.cost = Decimal(0)
 
-    def call(self, step, ceiling, action):
+    def call(self, step, ceiling, action, *, receipt=None):
         if ceiling > self.remaining:
             raise HTTPException(
                 409, "Preview budget insufficient for next provider call"
             )
-        try:
-            result = action(self.db)
-        except (ProviderError, CredentialError) as exc:
-            raise HTTPException(422, str(exc)) from None
+        # Keep spend even if a later step causes the preview to roll back.
+        with Session(
+            self.db.get_bind(),
+            info={"workspace_id": workspace_id(self.db)},
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        ) as ledger:
+            try:
+                charge = reserve(
+                    ledger, self.column_name, provider_for(step, self.provider), ceiling
+                )
+                if receipt is not None:
+                    receipt.cost = ceiling
+                    receipt.status = "pending"
+                    ledger.add(receipt)
+                ledger.commit()
+            except MonthlyLimit:
+                raise HTTPException(409, "Client monthly cap reached") from None
+            try:
+                result = action(ledger)
+            except (ProviderError, CredentialError) as exc:
+                if isinstance(exc, CredentialError) and charge is not None:
+                    ledger.delete(charge)
+                elif isinstance(exc, ProviderError):
+                    # Previews have no job to resolve. Count ambiguous calls at ceiling.
+                    settle(
+                        charge, ceiling if isinstance(exc, LostResponse) else exc.cost
+                    )
+                if receipt is not None:
+                    receipt.status = (
+                        "unknown" if isinstance(exc, LostResponse) else "failed"
+                    )
+                    receipt.cost = (
+                        ceiling
+                        if isinstance(exc, LostResponse)
+                        else getattr(exc, "cost", 0)
+                    )
+                ledger.commit()
+                raise HTTPException(422, str(exc)) from None
+            settle(charge, result.cost)
+            if receipt is not None:
+                receipt.cost = result.cost
+            ledger.commit()
         self.remaining -= result.cost
         self.cost += result.cost
         return result
@@ -97,7 +141,7 @@ def snapshot(db, table_id):
             for r in rows
         ]
     )
-    return rows, cols, live, stamp
+    return rows, cols, live, content_hash(["test", stamp]) if enabled(db) else stamp
 
 
 def evaluate(db, scenario, budget, snapshot_data, refresh=None):
@@ -110,6 +154,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     deps = {name: cols[name].id for name in spec["depends_on"]}
     stage = {"version": meta["version"], "params": meta["params"], "deps": deps}
     meter = PreviewMeter(db, budget)
+    stage["test_mode"] = meter.test_mode
     existing = {
         (r.row_id, r.column_id): r
         for r in db.scalars(
@@ -179,6 +224,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 row,
                 {
                     "version": item.recipe_version_hash,
+                    "test_mode": meter.test_mode,
                     "params": item.params,
                     "deps": {},
                 },
@@ -194,6 +240,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             if refresh is not None and row.id in refresh and item.kind == "research":
                 start = meter.cost
                 try:
+                    meter.column_name = item.name
+                    meter.provider = source.get("provider")
                     value, ids = research(
                         db,
                         run,
@@ -225,12 +273,25 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 refresh_cost += meter.cost - start
             else:
                 missing.append(name)
-            if cid not in parents:
-                providers = {
-                    "web": ["serper", source.get("provider")],
-                    "pdl": ["pdl"],
-                    "input": [],
-                }.get(source.get("source"), ["unknown"])
+            if cid not in parents and not meter.test_mode:
+                providers = []
+                for kind in source.get("waterfall", [source.get("source")]):
+                    if kind == "web":
+                        providers.extend(["serper", source.get("provider")])
+                    elif kind == "contacts":
+                        try:
+                            for company_provider in source["providers"]:
+                                estimate += (
+                                    meter.price("hunter.contacts")
+                                    if company_provider == "hunter"
+                                    else meter.price("apollo.contact") * source["limit"]
+                                )
+                        except ProviderError:
+                            unknown += 1
+                    elif kind != "input":
+                        providers.append(kind)
+                if source.get("checker"):
+                    providers.append(source["provider"])
                 for provider in providers:
                     if provider not in rates:
                         unknown += 1
@@ -247,6 +308,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             else:
                 start = meter.cost
                 try:
+                    meter.column_name = target.name
+                    meter.provider = spec.get("provider")
                     after, mode = judge(spec, meta["params"], values, meter)
                 except (ValueError, TypeError, Unsupported):
                     raise HTTPException(
@@ -356,7 +419,7 @@ def get(db, sid, lock=False):
     return s
 
 
-@router.post("/tables/{table_id}/simulate")
+@router.post("/tables/{table_id}/simulate", response_model=ScenarioReport)
 def simulate(table_id: int, body: Draft, db: Database):
     editable(db, table_id)
     snapshot_data = snapshot(db, table_id)
@@ -387,7 +450,7 @@ def simulate(table_id: int, body: Draft, db: Database):
     return evaluate(db, draft, body.budget, snapshot_data)
 
 
-@router.get("/scenarios/compare")
+@router.get("/scenarios/compare", response_model=list[ScenarioReport])
 def compare(db: Database, ids: Annotated[list[int], Query(min_length=2)]):
     if len(set(ids)) != len(ids):
         raise HTTPException(422, "Choose distinct scenarios")
@@ -399,12 +462,12 @@ def compare(db: Database, ids: Annotated[list[int], Query(min_length=2)]):
     return [report(s) for s in scenarios]
 
 
-@router.get("/scenarios/{sid}")
+@router.get("/scenarios/{sid}", response_model=ScenarioReport)
 def read(sid: int, db: Database):
     return report(get(db, sid))
 
 
-@router.post("/scenarios/{sid}/refresh")
+@router.post("/scenarios/{sid}/refresh", response_model=ScenarioReport)
 def refresh(sid: int, body: Refresh, db: Database):
     s = get(db, sid, True)
     if s.status != "draft":

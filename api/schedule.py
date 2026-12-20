@@ -1,0 +1,93 @@
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import ConfigDict, Field
+from sqlalchemy import select
+
+from api.auth import Database
+from api.paging import Paging
+from api.runs import Limits
+from shared.formulas import parse
+from shared.models import Event, Schedule, Table
+from shared.runs import PlanError, plan
+from shared.sandbox import enabled
+
+router = APIRouter(prefix="/v1/tables/{table_id}")
+
+
+class Recurring(Limits):
+    model_config = ConfigDict(extra="forbid")
+    frequency: Literal["daily", "weekly"]
+    column_ids: list[int] = Field(default_factory=list)
+    alert_if: str | None = Field(None, max_length=1000)
+
+
+class RecurringInfo(Recurring):
+    next_run: datetime
+    test_mode: bool
+
+
+def table(db, table_id, lock=False):
+    if not db.get(Table, table_id, populate_existing=True, with_for_update=lock):
+        raise HTTPException(404, "Unknown table")
+
+
+def get(db, table_id):
+    row = db.get(Schedule, table_id, populate_existing=True)
+    if row is None:
+        raise HTTPException(404, "Unknown schedule")
+    return row
+
+
+@router.put("/schedule", response_model=RecurringInfo)
+def schedule_refresh(table_id: int, body: Recurring, db: Database):
+    """Schedule daily or weekly refreshes of stale rows with a per-run budget and optional old/new alert rule."""
+    table(db, table_id, True)
+    try:
+        plan(db, table_id, body.column_ids)
+        if body.alert_if is not None and not parse(body.alert_if)[1] <= {"old", "new"}:
+            raise ValueError("Use old and new in the alert formula")
+    except (ValueError, PlanError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    row = db.get(Schedule, table_id, populate_existing=True)
+    if not row:
+        row = Schedule(table_id=table_id)
+    row.settings = {**body.model_dump(mode="json"), "test_mode": enabled(db)}
+    row.next_run = datetime.now(UTC) + timedelta(
+        days=1 if body.frequency == "daily" else 7
+    )
+    db.add(row)
+    db.commit()
+    return {**row.settings, "next_run": row.next_run}
+
+
+@router.get("/schedule", response_model=RecurringInfo)
+def read_schedule(table_id: int, db: Database):
+    """Read the table's current refresh settings and next due time in UTC."""
+    row = get(db, table_id)
+    return {**row.settings, "next_run": row.next_run}
+
+
+@router.delete("/schedule", status_code=204)
+def cancel_schedule(table_id: int, db: Database):
+    """Cancel future scheduled refreshes while leaving existing runs intact."""
+    db.delete(get(db, table_id))
+    db.commit()
+
+
+@router.get("/alerts")
+def change_alerts(table_id: int, db: Database, page: Paging) -> list[dict]:
+    """Read change alerts newest first with links to the row, column and run."""
+    table(db, table_id)
+    query = (
+        select(Event)
+        .where(
+            Event.type == "alert.raised", Event.payload.contains({"table_id": table_id})
+        )
+        .order_by(Event.id.desc())
+    )
+    return [
+        {"id": e.id, "created_at": e.created_at, **e.payload}
+        for e in page.trim(db.scalars(page.query(query)).all())
+    ]

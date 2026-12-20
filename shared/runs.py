@@ -1,13 +1,16 @@
 """Plan a batch at a time. A dependent column waits for its entire upstream stage."""
 
+from datetime import datetime
 from graphlib import CycleError, TopologicalSorter
 
 from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from shared.events import end_run
 from shared.hashing import content_hash, input_hash
 from shared.models import Cell, CellRun, Column, Job, Row, Run, Table
+from shared.sandbox import enabled
 from shared.workspaces import recipe_spec, workspace_id
 
 BATCH = 250
@@ -45,6 +48,7 @@ def row_stage(stage, row):
         "params": rule["params"],
         "deps": stage["segment_deps"][version],
         "segment": rule["segment"],
+        "test_mode": stage.get("test_mode", False),
     }
 
 
@@ -77,6 +81,7 @@ def plan(db: Session, table_id: int, requested: list[int]):
             graph[col.id].update(extra.values())
         stages[col.id] = {
             "id": col.id,
+            "name": col.name,
             "version": col.recipe_version_hash,
             "params": col.params,
             "deps": deps,
@@ -111,7 +116,13 @@ def inputs(row, stage, spec, upstream):
     }
     return (
         input_hash(
-            stage["version"], values, hashes, spec.get("model"), stage["params"]
+            content_hash(["test", stage["version"]])
+            if stage.get("test_mode")
+            else stage["version"],
+            values,
+            hashes,
+            spec.get("model"),
+            stage["params"],
         ),
         values,
         parents,
@@ -137,6 +148,9 @@ def start(db, table_id, options):
     if db.scalar(select(Run.id).filter_by(table_id=table_id, status="running")):
         raise PlanError("Table already running")
     stages = plan(db, table_id, options["column_ids"])
+    mode = enabled(db, lock=True)
+    for stage in stages:
+        stage["test_mode"] = mode
     ids = db.scalars(select(Row.id).filter_by(table_id=table_id).order_by(Row.id)).all()
     if options["row_ids"]:
         chosen = set(options["row_ids"])
@@ -157,7 +171,7 @@ def start(db, table_id, options):
     }
     run = Run(
         table_id=table_id,
-        scope={**options, "stages": stages, "row_ids": ids},
+        scope={**options, "test_mode": mode, "stages": stages, "row_ids": ids},
         status="running",
         budget=options["budget"],
         checkpoint=state,
@@ -166,6 +180,13 @@ def start(db, table_id, options):
     db.flush()
     enqueue(db, run)
     return run
+
+
+def stale(run, current):
+    cutoff = run.scope.get("refresh_before")
+    return bool(cutoff) and (
+        current is None or current.created_at <= datetime.fromisoformat(cutoff)
+    )
 
 
 def enqueue(db, run):
@@ -230,7 +251,7 @@ def enqueue(db, run):
                         status="unsupported",
                     )
                 )
-            elif current and current.input_hash == digest:
+            elif current and current.input_hash == digest and not stale(run, current):
                 state["skipped"] += 1
             else:
                 jobs.append(
@@ -242,7 +263,7 @@ def enqueue(db, run):
                     )
                 )
         # Reverting a recipe or row edit may make an older result current again.
-        if jobs:
+        if jobs and not run.scope.get("refresh_before"):
             prior = db.execute(
                 select(CellRun.row_id, CellRun.id)
                 .where(
@@ -280,7 +301,8 @@ def enqueue(db, run):
             db.add_all(jobs)
             break
     else:
-        run.status = "completed"
+        record_snapshot(db, run)
+        end_run(db, run, state)
     run.checkpoint = state
     db.flush()
 
@@ -295,3 +317,34 @@ def reserved(db, run_id):
         .join(Job)
         .where(Job.run_id == run_id, Job.status == "pending")
     )
+
+
+def record_snapshot(db, run):
+    """Pin even cache hits and scenario results. Failed jobs must not inherit stale cells."""
+    ids = set(run.scope["row_ids"])
+    columns = {stage["id"] for stage in run.scope["stages"]}
+    rows = {
+        str(row): [content_hash(values), tags]
+        for row, values, tags in db.execute(
+            select(Row.id, Row.inputs, Row.segment_tags).where(
+                Row.table_id == run.table_id
+            )
+        )
+        if row in ids
+    }
+    missing = set(
+        db.execute(
+            select(Job.row_id, Job.column_id).where(
+                Job.run_id == run.id, Job.status.in_(["failed", "unsupported"])
+            )
+        )
+    )
+    cells = {str(cid): {} for cid in columns}
+    for row, col, result in db.execute(
+        select(Cell.row_id, Cell.column_id, Cell.latest_run_id)
+        .join(Row, Row.id == Cell.row_id)
+        .where(Row.table_id == run.table_id, Cell.column_id.in_(columns))
+    ):
+        if row in ids and (row, col) not in missing:
+            cells[str(col)][str(row)] = result
+    run.scope = {**run.scope, "snapshot": {"rows": rows, "cells": cells}}

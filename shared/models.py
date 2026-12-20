@@ -28,6 +28,19 @@ class Workspace(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
 
+    test_mode: Mapped[bool] = mapped_column(server_default="false")
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("workspaces.id"), index=True
+    )
+    monthly_cap: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    __table_args__ = (
+        CheckConstraint(
+            "(parent_id IS NULL) = (monthly_cap IS NULL) AND monthly_cap >= 0",
+            name="client_cap",
+        ),
+        UniqueConstraint("parent_id", "id", name="client_parent"),
+    )
+
 
 class User(Base):
     __tablename__ = "users"
@@ -221,6 +234,7 @@ class Evidence(WorkspaceOwned, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
     row_id: Mapped[int]
+    verification: Mapped[dict | None] = mapped_column(JSONB)
     fact_key: Mapped[str]
     value_type: Mapped[str]
     value: Mapped[object] = mapped_column(JSONB)
@@ -431,4 +445,169 @@ class OAuthRefresh(Base):
             ["oauth_grants.workspace_id", "oauth_grants.id"],
             ondelete="CASCADE",
         ),
+    )
+
+
+class Event(WorkspaceOwned, Base):
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[str]
+    payload: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    __table_args__ = (
+        CheckConstraint("type IN ('run.finished','run.paused','alert.raised')"),
+        CheckConstraint("jsonb_typeof(payload) = 'object'"),
+        UniqueConstraint("workspace_id", "id", name="event_workspace"),
+        Index("ix_events_workspace_id", "workspace_id", "id"),
+    )
+
+
+class Integration(WorkspaceOwned, Base):
+    __tablename__ = "integrations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str]
+    ciphertext: Mapped[bytes] = mapped_column(deferred=True)
+    suffix: Mapped[str] = mapped_column(String(4))
+    events: Mapped[list] = mapped_column(JSONB)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "provider"),
+        UniqueConstraint("workspace_id", "id"),
+        CheckConstraint("provider IN ('hubspot','salesforce','slack')"),
+    )
+
+
+class SlackDelivery(WorkspaceOwned, Base):
+    __tablename__ = "slack_deliveries"
+    event_id: Mapped[int] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), primary_key=True
+    )
+    integration_id: Mapped[int]
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    next_attempt: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "integration_id"],
+            ["integrations.workspace_id", "integrations.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class SharedRecipe(WorkspaceOwned, Base):
+    __tablename__ = "shared_recipes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    template: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (UniqueConstraint("workspace_id", "id"),)
+
+
+class ClientRecipe(WorkspaceOwned, Base):
+    __tablename__ = "client_recipes"
+    recipe_id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(primary_key=True)
+    params: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (
+        workspace_ref("recipe_id", "shared_recipes"),
+        ForeignKeyConstraint(
+            ["workspace_id", "client_id"], ["workspaces.parent_id", "workspaces.id"]
+        ),
+    )
+
+
+class UsageCharge(WorkspaceOwned, Base):
+    """Independent of table lifetime so deleting a table cannot reset the cap."""
+
+    __tablename__ = "usage_charges"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    column_name: Mapped[str]
+    provider: Mapped[str]
+    job_id: Mapped[int | None]
+    step: Mapped[str | None]
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    pending: Mapped[bool]
+    __table_args__ = (
+        Index("ix_usage_month", "workspace_id", "occurred_at"),
+        UniqueConstraint("workspace_id", "job_id", "step"),
+        CheckConstraint("amount >= 0"),
+    )
+
+
+class WriteRequest(WorkspaceOwned, Base):
+    __tablename__ = "write_requests"
+    key_id: Mapped[int] = mapped_column(
+        ForeignKey("access_keys.id", ondelete="CASCADE"), primary_key=True
+    )
+    nonce: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    response: Mapped[bytes | None]
+
+
+class Webhook(WorkspaceOwned, Base):
+    __tablename__ = "webhooks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str]
+    events: Mapped[list] = mapped_column(JSONB)
+    ciphertext: Mapped[bytes] = mapped_column(deferred=True)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id"),
+        UniqueConstraint("workspace_id", "url"),
+    )
+
+
+class WebhookDelivery(WorkspaceOwned, Base):
+    __tablename__ = "webhook_deliveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    endpoint_id: Mapped[int]
+    event_id: Mapped[int]
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    next_attempt: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    status_code: Mapped[int | None]
+    history: Mapped[list] = mapped_column(JSONB, server_default="[]")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "endpoint_id"],
+            ["webhooks.workspace_id", "webhooks.id"],
+            ondelete="CASCADE",
+        ),
+        workspace_ref("event_id", "events"),
+    )
+
+
+class Schedule(WorkspaceOwned, Base):
+    __tablename__ = "schedules"
+    table_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    settings: Mapped[dict] = mapped_column(JSONB)
+    next_run: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "table_id"],
+            ["tables.workspace_id", "tables.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class ProposalReceipt(WorkspaceOwned, Base):
+    """A paid proposal has no job yet. Its receipt also pins the exact preview."""
+
+    __tablename__ = "proposal_receipts"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    goal_hash: Mapped[str] = mapped_column(String(64))
+    test_mode: Mapped[bool]
+    provider: Mapped[str]
+    model: Mapped[str]
+    cost: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    status: Mapped[str]
+    recipe: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )

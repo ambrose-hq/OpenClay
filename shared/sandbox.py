@@ -1,0 +1,137 @@
+"""The same inputs yield the same synthetic evidence without keys or network I/O."""
+
+import json
+from decimal import Decimal
+
+from sqlalchemy import select
+
+from shared.hashing import content_hash
+from shared.models import Workspace
+from shared.provider_runtime import Result, price
+from shared.providers import Providers
+from shared.workspaces import workspace_id
+
+
+def enabled(db, *, lock=False):
+    query = select(Workspace.test_mode).where(Workspace.id == workspace_id(db))
+    if lock:
+        query = query.with_for_update(read=True)
+    return db.scalar(query)
+
+
+class ProviderMode:
+    def price(self, key):
+        return Decimal(0) if self.test_mode else price(key)
+
+    def providers(self, session):
+        return Synthetic() if self.test_mode else Providers(session)
+
+
+class Synthetic:
+    @staticmethod
+    def number(text):
+        return int(content_hash(text)[:8], 16) % 10000 + 1
+
+    def company(self, domain):
+        n = self.number(domain)
+        return Result(
+            {
+                "match": True,
+                "employee_count": n,
+                "industry": "Test industry",
+                "location": "Test city",
+                "total_funding_raised": n * 1000,
+            }
+        )
+
+    def enrich(self, provider, domain):
+        return self.company(provider + ":" + domain)
+
+    def hunter_contacts(self, domain, role, limit):
+        return Result({"contacts": [self.person(domain, role, "hunter")]})
+
+    def people(self, domain, role, limit):
+        return Result({"ids": [role]})
+
+    def work_email(self, person_id, domain):
+        return Result({"contact": self.person(domain, person_id, "apollo")})
+
+    def person(self, domain, role, source):
+        return {
+            "name": "Test Contact",
+            "email": f"test-{self.number(domain + role)}@example.invalid",
+            "title": role,
+            "source": source,
+            "confidence": 100,
+        }
+
+    def companies(self, filters):
+        start = (filters["page"] - 1) * filters["per_page"]
+        size = filters.get("organization_num_employees_ranges", ["1,1000"])[0]
+        return Result(
+            {
+                "companies": [
+                    {
+                        "domain": f"sample-{i}.invalid",
+                        "name": f"Sample {i}",
+                        "industry": filters.get(
+                            "organization_industries", ["Software"]
+                        )[0],
+                        "location": filters.get(
+                            "organization_locations", ["Test city"]
+                        )[0],
+                        "employees": size.split(",")[0],
+                        "funding": filters.get("total_funding_range", {}).get("min", 0),
+                    }
+                    for i in range(start, start + filters["per_page"])
+                ]
+            }
+        )
+
+    def search(self, query):
+        return Result(
+            {"results": [{"url": "https://example.invalid/" + content_hash(query)}]}
+        )
+
+    def fetch(self, url):
+        return Result({"text": f"Synthetic test record {self.number(url)}"})
+
+    def chat(self, provider, model, prompt):
+        context = json.loads(prompt[prompt.index("{") :])
+        if context.get("task") == "propose_recipe":
+            return Result(
+                {
+                    "json": {
+                        "version": 1,
+                        "columns": [
+                            {
+                                "definition": {
+                                    "name": "goal_match",
+                                    "input_field": "domain",
+                                    "prompt": context["goal"],
+                                    "value_type": "bool",
+                                    "source": "web",
+                                    "checker": True,
+                                }
+                            }
+                        ],
+                    }
+                }
+            )
+        if "quote" in context and "answer" in context:
+            return Result(
+                {"json": {"supported": True, "reason": "Synthetic source check"}}
+            )
+        n = self.number(prompt)
+        answer = {"value": bool(n % 2)}
+        if "pages" in context:
+            page = context["pages"][0]
+            value = {
+                "number": n,
+                "bool": bool(n % 2),
+                "date": "2026-01-01",
+                "string": f"Test {n}",
+                "list": [n],
+            }[context["type"]]
+            answer = {"value": value, "source_url": page["url"], "quote": page["text"]}
+        return Result({"json": answer})

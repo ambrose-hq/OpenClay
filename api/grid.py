@@ -5,6 +5,8 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from api.columns import Database
+from api.contracts import Grid, Named, Observation
+from api.paging import Paging
 from api.runs import summary
 from shared.models import Cell, CellRun, Column, Evidence, Row, Run, Scenario, Table
 
@@ -19,16 +21,22 @@ def headers(body: dict[str, str]):
         raise HTTPException(422, "Invalid CSV header") from None
 
 
-@router.get("/tables")
-def tables(db: Database):
-    return [
-        {"id": t.id, "name": t.name}
-        for t in db.scalars(select(Table).order_by(Table.id.desc()))
-    ]
+@router.get("/tables", response_model=list[Named])
+def tables(db: Database, page: Paging):
+    return page.trim(
+        [
+            {"id": t.id, "name": t.name}
+            for t in db.scalars(page.query(select(Table).order_by(Table.id.desc())))
+        ]
+    )
 
 
-@router.get("/tables/{table_id}")
-def grid(table_id: int, db: Database):
+@router.get("/tables/{table_id}", response_model=Grid)
+def read_grid(table_id: int, db: Database, page: Paging):
+    return grid(table_id, db, page)
+
+
+def grid(table_id: int, db: Database, page=None):
     table = db.get(Table, table_id, populate_existing=True)
     if not table:
         raise HTTPException(404, "Unknown table")
@@ -38,14 +46,19 @@ def grid(table_id: int, db: Database):
             select(Column).filter_by(table_id=table_id).order_by(Column.id)
         )
     ]
+    query = select(Row).filter_by(table_id=table_id).order_by(Row.id)
+    items = db.scalars(page.query(query) if page else query).all()
     rows = {
         r.id: {"id": r.id, "inputs": r.inputs, "tags": r.segment_tags, "values": {}}
-        for r in db.scalars(select(Row).filter_by(table_id=table_id).order_by(Row.id))
+        for r in (page.trim(items) if page else items)
     }
     for row, col, value in db.execute(
         select(Cell.row_id, Cell.column_id, CellRun.value)
         .join(CellRun, Cell.latest_run_id == CellRun.id)
-        .where(CellRun.table_id == table_id)
+        .where(
+            CellRun.table_id == table_id,
+            Cell.row_id.in_(rows) if page and page.limit else True,
+        )
     ):
         rows[row]["values"][col] = value
     run = db.scalar(
@@ -72,16 +85,22 @@ def grid(table_id: int, db: Database):
     }
 
 
-@router.get("/tables/{table_id}/cells/{row_id}/{column_id}")
-def history(table_id: int, row_id: int, column_id: int, db: Database):
+@router.get(
+    "/tables/{table_id}/cells/{row_id}/{column_id}", response_model=list[Observation]
+)
+def history(table_id: int, row_id: int, column_id: int, db: Database, page: Paging):
     live = db.scalar(
         select(Cell.latest_run_id).filter_by(row_id=row_id, column_id=column_id)
     )
-    records = db.scalars(
-        select(CellRun)
-        .filter_by(table_id=table_id, row_id=row_id, column_id=column_id)
-        .order_by(CellRun.id.desc())
-    ).all()
+    records = page.trim(
+        db.scalars(
+            page.query(
+                select(CellRun)
+                .filter_by(table_id=table_id, row_id=row_id, column_id=column_id)
+                .order_by(CellRun.id.desc())
+            )
+        ).all()
+    )
     ids = {i for r in records for i in r.evidence_ids}
     # Scenario results are immutable. Apply records the selected rows separately.
     scenario_ids = {r.scenario_id for r in records if r.scenario_id is not None}
@@ -108,6 +127,7 @@ def history(table_id: int, row_id: int, column_id: int, db: Database):
             "quote": e.quote,
             "provider": e.provider,
             "date": e.fetched_at,
+            **({"check": e.verification} if e.verification else {}),
         }
         for e in db.scalars(
             select(Evidence).where(Evidence.id.in_(ids), Evidence.table_id == table_id)

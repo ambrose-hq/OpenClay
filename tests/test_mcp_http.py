@@ -91,7 +91,7 @@ def test_lists_tools_and_forwards_the_callers_token(api):
     assert {"run", "simulate", "apply", "export"} <= names
     call = result(rpc(client, "tools/call", {"name": "status", "arguments": {"run_id": 3}}))
     assert not call["isError"]
-    assert ("/runs/3", "Bearer " + GOOD) in seen
+    assert ("/v1/runs/3", "Bearer " + GOOD) in seen
 
 
 def test_auth_off_refuses_a_public_address(monkeypatch):
@@ -114,3 +114,164 @@ def test_cli_sends_token_from_environment(monkeypatch):
     monkeypatch.delenv("OPENCLAY_TOKEN")
     actions.status(1)
     assert seen == ["Bearer " + GOOD, None]
+
+
+def test_crm_tools_call_the_workspace_routes(api):
+    client, seen = api
+    init(client)
+    names = {t["name"] for t in result(rpc(client, "tools/list", {}))["tools"]}
+    assert {"push_hubspot", "push_salesforce", "notify_slack"} <= names
+    calls = [
+        ("push_hubspot", {"table_id": 4, "mapping": {"fit": "icp_fit"}}),
+        ("push_salesforce", {"table_id": 4, "mapping": {"fit": "ICP_Fit__c"}}),
+        ("notify_slack", {"table_id": 4, "only": "fit"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("push/hubspot", "push/salesforce", "notify/slack"):
+        assert ("/v1/tables/4/" + path, "Bearer " + GOOD) in seen
+
+
+def test_partner_tools_call_the_client_routes(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("create_client", {"name": "Acme", "monthly_cap": "50"}),
+        ("list_clients", {}),
+        ("set_client_cap", {"client_id": 9, "monthly_cap": "75"}),
+        ("client_usage", {"client_id": 9, "month": "2027-01"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/clients", "/v1/clients/9", "/v1/clients/9/usage"):
+        assert (path, "Bearer " + GOOD) in seen
+    bad = {"client_id": 9, "month": "2027-01&format=csv"}
+    assert result(rpc(client, "tools/call", {"name": "client_usage", "arguments": bad}))["isError"]
+
+
+def test_test_mode_and_webhook_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("set_test_mode", {"enabled": True}),
+        ("add_webhook", {"url": "https://example.org/hook", "events": ["run.finished"]}),
+        ("list_webhooks", {}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    assert ("/v1/settings", "Bearer " + GOOD) in seen
+    assert ("/v1/webhooks", "Bearer " + GOOD) in seen
+
+
+def test_cli_parses_booleans_and_lists(monkeypatch):
+    from clients import __main__ as cli
+    from clients import actions
+
+    sent = []
+    monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
+    cli.main(["set-test-mode", "--enabled", "false"])
+    cli.main(["add-webhook", "--url", "https://example.org/h", "--events", '["run.finished"]'])
+    assert sent[0] == ("PUT", "/settings", {"test_mode": False})
+    assert sent[1][2]["events"] == ["run.finished"]
+
+
+def test_blame_tools(api):
+    client, seen = api
+    init(client)
+    args = {"table_id": 2, "before_run_id": 5, "after_run_id": 6, "column_id": 3}
+    for name, arguments in [("list_runs", {"table_id": 2}), ("explain_change", args)]:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    assert ("/v1/tables/2/runs", "Bearer " + GOOD) in seen
+    assert ("/v1/tables/2/blame", "Bearer " + GOOD) in seen
+
+
+def test_contact_and_company_list_tools(api):
+    client, seen = api
+    init(client)
+    search = {"industry": "software", "employees_min": 20}
+    calls = [
+        ("find_contacts", {"table_id": 4, "name": "sales", "input_field": "domain", "role": "Head of Sales"}),
+        ("preview_company_search", search),
+        ("build_company_list", {"search": search, "preview_id": "p", "budget": "1"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/tables/4/contacts", "/v1/company-search/preview", "/v1/company-search"):
+        assert (path, "Bearer " + GOOD) in seen
+
+
+def test_company_preview_sends_only_given_filters(monkeypatch):
+    from clients import actions
+
+    sent = []
+    monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
+    actions.preview_company_search(location="London")
+    assert sent[0] == ("POST", "/company-search/preview", {"location": "London", "page": 1, "limit": 25})
+
+
+def test_schedule_alert_and_recipe_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("schedule_refresh", {"table_id": 4, "frequency": "daily", "budget": "1"}),
+        ("cancel_schedule", {"table_id": 4}),
+        ("list_alerts", {"table_id": 4}),
+        ("list_recipes", {}),
+        ("import_recipe", {"table_id": 4, "yaml_text": "version: 1"}),
+        ("export_recipe", {"table_id": 4}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/tables/4/schedule", "/v1/tables/4/alerts", "/v1/recipes", "/v1/tables/4/recipe"):
+        assert (path, "Bearer " + GOOD) in seen
+
+
+def test_recipe_export_returns_yaml_text(monkeypatch):
+    import httpx
+
+    from clients import actions
+
+    def handler(request):
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, text="version: 1\n")
+
+    real = httpx.Client
+    monkeypatch.setattr(
+        actions.httpx,
+        "Client",
+        lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handler)}),
+    )
+    assert actions.export_recipe(3) == "version: 1\n"
+    assert actions.cancel_schedule(3) == {}
+
+
+def test_builder_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("preview_table_from_goal", {"goal": "software companies hiring engineers"}),
+        ("create_table_from_goal", {"goal": "software companies hiring engineers", "preview_id": "p"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/builder/preview", "/v1/builder"):
+        assert (path, "Bearer " + GOOD) in seen
+
+
+def test_clay_import_tools(api):
+    client, seen = api
+    init(client)
+    for name in ("preview_clay_import", "import_clay"):
+        args = {"csv_text": "Company Domain\nexample.org\n"}
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": args}))
+        assert not call["isError"]
+    for path in ("/v1/import/clay/preview", "/v1/import/clay"):
+        assert (path, "Bearer " + GOOD) in seen

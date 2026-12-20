@@ -1,0 +1,7 @@
+version: 1
+columns:
+  - definition:
+      name: headquarters
+      input_field: domain
+      prompt: Headquarters location
+      waterfall: [pdl, hunter, apollo]

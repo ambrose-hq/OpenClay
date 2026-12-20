@@ -4,8 +4,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
 COPY clients/requirements.txt clients-requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt -r clients-requirements.txt
-COPY alembic.ini .
+COPY alembic.ini openapi.json ./
 COPY migrations migrations
+COPY recipes recipes
 COPY api api
 COPY worker worker
 COPY shared shared

@@ -1,6 +1,7 @@
 """Shared operations. The caller controls the local server URL, never the model."""
 
 import os
+import re
 
 import httpx
 
@@ -15,13 +16,20 @@ def token_source():
 
 
 def request(method, path, body=None):
+    # Every route is served under the versioned /v1 prefix.
+    if not path.startswith("/v1/"):
+        path = "/v1" + path
     token = token_source()
     headers = {"Authorization": "Bearer " + token} if token else {}
     with httpx.Client(base_url=api_url(), timeout=300, headers=headers) as client:
         response = client.request(method, path, json=body)
         if not response.is_success:
             raise ValueError(f"HTTP {response.status_code}: {response.text[:500]}")
-        return response.text if path.endswith("/export") else response.json()
+        if response.status_code == 204:
+            return {}
+        if path.endswith(("/export", "/recipe")) and method == "GET":
+            return response.text
+        return response.json()
 
 
 def create_table(
@@ -67,7 +75,7 @@ def import_csv(
 
 
 def add_column(table_id: int, kind: str, definition: dict):
-    """Add research (name, prompt, input_field, source) or reasoning (name, formula or prompt and depends_on)."""
+    """Add research (name, prompt, input_field, source, or an ordered waterfall such as ["apollo","hunter","pdl","web"]) or reasoning (name, formula or prompt and depends_on)."""
     if kind not in ("research", "reasoning"):
         raise ValueError("Choose research or reasoning")
     return request("POST", f"/tables/{table_id}/{kind}", definition)
@@ -113,6 +121,251 @@ def export(table_id: int):
     return request("GET", f"/tables/{table_id}/export")
 
 
+def push_hubspot(
+    table_id: int,
+    mapping: dict[str, str],
+    domain_field: str = "domain",
+    only: str | None = None,
+    create_properties: bool = False,
+):
+    """Upsert the table's companies into the workspace's HubSpot by domain. mapping: column name to HubSpot property."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/push/hubspot",
+        {
+            "mapping": mapping,
+            "domain_field": domain_field,
+            "only": only,
+            "create_properties": create_properties,
+        },
+    )
+
+
+def push_salesforce(
+    table_id: int,
+    mapping: dict[str, str],
+    domain_field: str = "domain",
+    only: str | None = None,
+):
+    """Upsert the table's companies into the workspace's Salesforce Accounts by website. mapping: column name to Account field."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/push/salesforce",
+        {"mapping": mapping, "domain_field": domain_field, "only": only},
+    )
+
+
+def notify_slack(table_id: int, only: str | None = None, show: list[str] | None = None):
+    """Post a summary of the table to the workspace's Slack channel. only: a yes/no column to filter rows."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/notify/slack",
+        {"only": only, "show": show or []},
+    )
+
+
+def create_client(name: str, monthly_cap: str):
+    """Create a client workspace with a monthly dollar cap. Returns its first access key, shown once."""
+    return request("POST", "/clients", {"name": name, "monthly_cap": monthly_cap})
+
+
+def list_clients():
+    """List your client workspaces with their monthly caps."""
+    return request("GET", "/clients")
+
+
+def set_client_cap(client_id: int, monthly_cap: str):
+    """Change a client's monthly dollar cap. It applies to the next paid call."""
+    return request("PATCH", f"/clients/{client_id}", {"monthly_cap": monthly_cap})
+
+
+def client_usage(client_id: int, month: str | None = None):
+    """Spend and open reservations by column and provider for a UTC month (YYYY-MM, default this month)."""
+    if month is not None and not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
+        raise ValueError("Use a month like 2027-01")
+    query = f"?month={month}" if month else ""
+    return request("GET", f"/clients/{client_id}/usage{query}")
+
+
+def set_test_mode(enabled: bool):
+    """Turn test mode on or off for this workspace. In test mode every provider is synthetic and free, and CRM and Slack pushes are simulated."""
+    return request("PUT", "/settings", {"test_mode": enabled})
+
+
+def add_webhook(url: str, events: list[str]):
+    """Send signed events (run.finished, run.paused, alert.raised) to a public HTTPS URL. Returns the signing secret once."""
+    return request("POST", "/webhooks", {"url": url, "events": events})
+
+
+def list_webhooks():
+    """List this workspace's webhooks, without their secrets."""
+    return request("GET", "/webhooks")
+
+
+def list_runs(table_id: int):
+    """List a table's runs, newest first, with their columns and whether they can be compared."""
+    return request("GET", f"/tables/{table_id}/runs")
+
+
+def explain_change(
+    table_id: int,
+    before_run_id: int,
+    after_run_id: int,
+    column_id: int,
+    metric: str = "passed",
+):
+    """Explain why a column's pass count (or, with metric "filled", fill count) changed between two completed runs. Returns the smallest set of rule changes that accounts for it. Makes no provider calls."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/blame",
+        {
+            "before_run_id": before_run_id,
+            "after_run_id": after_run_id,
+            "column_id": column_id,
+            "metric": metric,
+        },
+    )
+
+
+def find_contacts(
+    table_id: int,
+    name: str,
+    input_field: str,
+    role: str,
+    providers: list[str] | None = None,
+    limit: int = 1,
+):
+    """Add a column of named work contacts (name, title, work email, confidence) for a job title at each row's domain. Providers: "hunter" and/or "apollo", in order. Start a run to fill it."""
+    body = {"name": name, "input_field": input_field, "role": role, "limit": limit}
+    if providers is not None:
+        body["providers"] = providers
+    return request("POST", f"/tables/{table_id}/contacts", body)
+
+
+def preview_company_search(
+    industry: str | None = None,
+    location: str | None = None,
+    employees_min: int | None = None,
+    employees_max: int | None = None,
+    funding_min: int | None = None,
+    funding_max: int | None = None,
+    page: int = 1,
+    limit: int = 25,
+):
+    """Estimate the most one page of a company search can cost, without searching. Returns preview_id for build_company_list."""
+    search = {
+        "industry": industry,
+        "location": location,
+        "employees_min": employees_min,
+        "employees_max": employees_max,
+        "funding_min": funding_min,
+        "funding_max": funding_max,
+        "page": page,
+        "limit": limit,
+    }
+    return request(
+        "POST",
+        "/company-search/preview",
+        {k: v for k, v in search.items() if v is not None},
+    )
+
+
+def build_company_list(
+    search: dict,
+    preview_id: str,
+    budget: str,
+    name: str | None = None,
+    table_id: int | None = None,
+):
+    """Run one previewed company search page and add its companies to a new table, or to a domain-keyed table_id. search must match the preview's filters."""
+    body = {"search": search, "preview_id": preview_id, "budget": budget}
+    if name is not None:
+        body["name"] = name
+    if table_id is not None:
+        body["table_id"] = table_id
+    return request("POST", "/company-search", body)
+
+
+def schedule_refresh(
+    table_id: int,
+    frequency: str,
+    budget: str,
+    cell_budget: str = "0",
+    column_ids: list[int] | None = None,
+    alert_if: str | None = None,
+):
+    """Re-research a table's out-of-date rows daily or weekly within a per-run budget. alert_if uses old and new, such as "new > old"; omit it to alert on any change."""
+    body = {
+        "frequency": frequency,
+        "budget": budget,
+        "cell_budget": cell_budget,
+        "column_ids": column_ids or [],
+    }
+    if alert_if is not None:
+        body["alert_if"] = alert_if
+    return request("PUT", f"/tables/{table_id}/schedule", body)
+
+
+def cancel_schedule(table_id: int):
+    """Stop a table's scheduled refreshes. Past runs are kept."""
+    return request("DELETE", f"/tables/{table_id}/schedule")
+
+
+def list_alerts(table_id: int):
+    """Change alerts for a table, newest first, with the row, column and run each refers to."""
+    return request("GET", f"/tables/{table_id}/alerts")
+
+
+def list_recipes():
+    """The starter recipes, each as YAML text, for tables with a domain field."""
+    return request("GET", "/recipes")
+
+
+def import_recipe(table_id: int, yaml_text: str):
+    """Add a recipe's columns to a table. Checks the whole file first and starts no run."""
+    return request("POST", f"/tables/{table_id}/recipe", {"yaml_text": yaml_text})
+
+
+def export_recipe(table_id: int):
+    """A table's column definitions as recipe YAML, without rows or credentials."""
+    return request("GET", f"/tables/{table_id}/recipe")
+
+
+def preview_table_from_goal(goal: str):
+    """Propose columns for a plain-English goal, such as "software companies with 50 to 200 employees hiring engineers and the head of sales". Creates nothing. Returns preview_id for create_table_from_goal."""
+    return request("POST", "/builder/preview", {"goal": goal})
+
+
+def create_table_from_goal(
+    goal: str,
+    preview_id: str,
+    name: str = "Prospects",
+    domains: list[str] | None = None,
+):
+    """Create the previewed table with its columns and optional company domains. Starts no run; use run to fill it."""
+    return request(
+        "POST",
+        "/builder",
+        {"goal": goal, "preview_id": preview_id, "name": name, "domains": domains or []},
+    )
+
+
+def preview_clay_import(csv_text: str, name: str = "Clay export", key_field: str | None = None):
+    """Check a Clay CSV export and show its field names, row count and duplicate lines. Writes nothing."""
+    body = {"csv_text": csv_text, "name": name}
+    if key_field is not None:
+        body["key_field"] = key_field
+    return request("POST", "/import/clay/preview", body)
+
+
+def import_clay(csv_text: str, name: str = "Clay export", key_field: str | None = None):
+    """Create a table from a Clay CSV export, keeping its values as text. key_field (a field name from the preview) removes duplicates; without it every row is kept. Starts no run."""
+    body = {"csv_text": csv_text, "name": name}
+    if key_field is not None:
+        body["key_field"] = key_field
+    return request("POST", "/import/clay", body)
+
+
 operations = [
     create_table,
     import_csv,
@@ -123,4 +376,29 @@ operations = [
     compare,
     apply,
     export,
+    push_hubspot,
+    push_salesforce,
+    notify_slack,
+    create_client,
+    list_clients,
+    set_client_cap,
+    client_usage,
+    set_test_mode,
+    add_webhook,
+    list_webhooks,
+    list_runs,
+    explain_change,
+    find_contacts,
+    preview_company_search,
+    build_company_list,
+    schedule_refresh,
+    cancel_schedule,
+    list_alerts,
+    list_recipes,
+    import_recipe,
+    export_recipe,
+    preview_table_from_goal,
+    create_table_from_goal,
+    preview_clay_import,
+    import_clay,
 ]

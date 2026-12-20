@@ -1,0 +1,7 @@
+version: 1
+columns:
+  - definition:
+      name: industry
+      input_field: domain
+      prompt: Industry
+      waterfall: [hunter, apollo]

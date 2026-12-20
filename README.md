@@ -172,6 +172,134 @@ tokens rotate with each exchange and the grant expires after 30 days. Reusing a
 consumed code or refresh token revokes the grant. Clients should replace both
 tokens atomically and send the current token to `/revoke` when disconnecting.
 
+### Company research
+
+POST to `/v1/tables/{table_id}/research` with
+`{"name":"employees","input_field":"domain","prompt":"Employee count","waterfall":["apollo","hunter","pdl","web"]}`.
+The first provider with a usable answer wins. A missing fact or wrong type
+advances to the next provider. Credential, billing and transport errors stop
+the attempt. The evidence identifies the winner and cell cost includes all
+attempts. Company fields include employee count, industry, location and
+funding. Set `apollo` and `hunter` in `OPENCLAY_PRICES` to USD per match
+based on your plan. Test mode uses deterministic company fixtures.
+
+### Partner API
+
+The [OpenAPI document](openapi.json) describes the versioned routes. The API serves
+the same spec at `/openapi.json`. Use `Authorization: Bearer <workspace key>`.
+Legacy routes still work. Use `limit` (1–500, default 100) and `offset` on
+versioned collections and grid rows. Continue with the `X-Next-Offset` header
+until it disappears. Versioned errors include `code`, `message` and `detail`.
+Each API process allows 120 requests per minute per access key by default.
+Set `OPENCLAY_KEY_RPM` to change it. A 429 includes `Retry-After` in seconds.
+
+For writes, send a unique `Idempotency-Key` (1–160 printable ASCII characters).
+Retry with the same access key, method, path, query string, content type and
+body within 24 hours. The API encrypts the response, including any one-time
+credentials, and returns it on identical retries. For example, a client key
+returned by `POST /v1/clients` remains in that encrypted record for the replay
+window. The replay store uses the same master key as provider credentials.
+A 409 indicates changed input,
+a pending write or an unknown outcome after interruption. Check the result
+before issuing a new write. Expired records are pruned on subsequent writes.
+
+Use an owner key to PUT `{"test_mode":true}` to `/v1/settings` in a dedicated
+test workspace. Research and judgement use repeatable synthetic data at no cost,
+CRM and Slack sends are simulated, and webhook delivery remains active. Finish
+active runs before switching modes. Switching preserves existing rows and history.
+Rerun the table to calculate results with the new providers.
+
+Register a receiver with `POST /v1/webhooks` and a body such as
+`{"url":"https://example.org/events","events":["run.finished","run.paused","alert.raised"]}`.
+Save the returned secret. Verify `X-OpenClay-Signature` against `sha256=`
+followed by the hex HMAC-SHA256 of the timestamp header
+(`X-OpenClay-Timestamp` in Unix seconds), a literal dot and the raw request body
+using the UTF-8 secret. Compare in constant time, reject stale timestamps and
+deduplicate by event ID. The worker sends JSON with `id`, `type`, `created_at`
+and `payload`. Return 2xx to acknowledge. The worker retries after 30, 60,
+120 and 240 seconds. GET `/v1/webhooks/{id}/deliveries` for the attempt log.
+POST to `/v1/webhooks/{id}/deliveries/{delivery_id}/replay` for a fresh delivery.
+DELETE `/v1/webhooks/{id}` removes the receiver and its history.
+
+### Recipe blame
+
+GET `/v1/tables/{table_id}/runs` to find completed runs with `has_snapshot`
+and a shared column ID. POST to `/v1/tables/{table_id}/blame` with
+`{"before_run_id":10,"after_run_id":12,"column_id":4,"metric":"passed"}`.
+Use `passed` to count true results or `filled` to count present values, including
+false and zero. The response gives both counts, their difference, the number
+of rows that changed, up to 20 example row IDs and the changes that reproduce
+the later result for every compared row. A flat total can hide a different set
+of qualifying rows.
+
+The comparison replays formulas and their parameters, including segment
+rules. It removes changes until removing any one remaining change breaks the
+match. More than one explanation can fit. A change marked `observed` represents
+stored provider or model results. Its `fields` list reports associated recipe
+edits without assigning causality to a particular edit. Replay never contacts
+providers or changes live cells.
+
+Choose two completed table runs in the same provider mode that include the
+column. Only shared rows with identical input values are compared. The response
+counts excluded rows. Runs completed before snapshot recording, incompatible
+replays and comparisons that exceed the work limit return 409. Use two newer
+runs or compare smaller selections in these cases.
+
+### Client workspaces
+
+With authentication on, use an owner session or owner access key in the parent
+workspace. `POST /v1/clients` accepts `{"name":"Acme","monthly_cap":"50.00"}`.
+Save the returned client token immediately. Use it for the client's tables,
+runs and provider keys (`/keys`). The creator can also switch to the client
+workspace in a session and rotate its access keys. The parent can list clients
+with `GET /v1/clients` and read or PATCH a name or cap at `/v1/clients/{id}`.
+
+`GET /v1/clients/{id}/usage?month=2026-12&format=csv` reports calls, settled
+spend and open reservations by column name and provider. Omit either parameter
+to use the current UTC month or JSON. A run pauses with `monthly cap` before
+the next paid call could exceed the cap, including reservations from other
+tables and previews. Resume after raising the cap or starting a new month.
+An ambiguous run charge stays reserved until receipt resolution. Ambiguous
+preview calls count at their ceiling. Deleting tables preserves usage.
+
+To distribute a reasoning column, POST a normal reasoning body to
+`/v1/shared-recipes`, then PUT `{"params":{"threshold":500}}` to
+`/v1/shared-recipes/{recipe_id}/clients/{client_id}` to override a declared
+default. Use the client key to POST to
+`/v1/tables/{table_id}/shared-recipes/{recipe_id}`. Each installation creates
+a versioned snapshot which supports the usual per-segment rules. Changing
+the assignment affects future installations only.
+
+### Workspace integrations
+
+In hosted mode an owner session manages destinations. Local mode uses the
+default workspace. Save a destination with `PUT /v1/integrations/{provider}`.
+
+| Provider | JSON fields |
+|---|---|
+| `hubspot` | `token` for a HubSpot private app |
+| `salesforce` | `instance_url` and `token` for the Salesforce org |
+| `slack` | `webhook_url` and an optional `events` array |
+
+List masked destinations with `GET /v1/integrations`. Remove one with
+`DELETE /v1/integrations/{provider}`. Credentials use the backend encryption
+key and are scoped to the workspace.
+
+Workspace members can send results with the following POST requests.
+The optional `only` field names a column whose value must be true.
+
+| Endpoint | JSON fields |
+|---|---|
+| `/v1/tables/{id}/push/hubspot` | `mapping` from column names to properties, optional `domain_field`, `only`, `create_properties` |
+| `/v1/tables/{id}/push/salesforce` | `mapping` from column names to Account fields, optional `domain_field`, `only` |
+| `/v1/tables/{id}/notify/slack` | Optional `only` and `show` (list of column names) |
+
+Slack event notifications default to off. Include
+`"events": ["run.finished", "alert.raised"]` when saving a webhook to
+subscribe to future events. A worker sends summaries after commit with
+up to five attempts. Delivery may repeat if the worker stops after sending.
+Replacing or deleting a webhook discards its pending notifications.
+
 ## Local development
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume
@@ -226,7 +354,7 @@ from PostgreSQL. Restart the services after configuration changes. Losing the
 encryption key makes saved credentials unreadable.
 
 Open **Keys**, choose a provider, paste your key and select **Save key**. The list shows masked values. For the equivalent API call, send `POST /keys` with fields `provider` and `key`.
-Supported names are `openai`, `anthropic`, `serper` and `pdl`. Use
+Supported names are `openai`, `anthropic`, `serper`, `pdl`, `apollo` and `hunter`. Use
 `GET /keys` to see IDs and the last four characters, then `DELETE /keys/{key_id}`
 before replacing a key. Deleting a key does not revoke it at its provider.
 
@@ -269,3 +397,105 @@ Check the provider's records, then use `POST /runs/{run_id}/resolve` with
 the reported `job_id`, `step` and an `outcome` of `charged` or `not charged`.
 Resume to mark that cell failed and continue without repeating the request.
 A charged resolution accounts for the reserved amount.
+
+### Work contacts
+
+POST `{"name":"sales","input_field":"domain","role":"Head of Sales","providers":["hunter","apollo"],"limit":2}`
+to `/v1/tables/{table_id}/contacts`, then start a table run. The first provider
+with named contacts at the requested domain wins. Choose one to five results.
+Set `hunter.contacts` per domain request and `apollo.contact` per person match
+in `OPENCLAY_PRICES`. Apollo search precedes each batch of matches. The
+result includes the provider's confidence score or verification status.
+Hunter's batch charge is attributed to the first result. Only selected work
+contact fields are kept in workspace results, receipts and the provider cache.
+
+### Company lists
+
+POST filters such as `{"industry":"software","location":"London","employees_min":20,"funding_min":10000,"page":1,"limit":25}`
+to `/v1/company-search/preview`. Set `apollo.search` in `OPENCLAY_PRICES` to
+the USD price per page. A preview spends nothing. POST to `/v1/company-search`
+with the same filters in `search`, the returned `preview_id`, a `budget`
+and an optional table `name`. Each request fetches one page of up to 100
+companies. Supply a domain-keyed `table_id` to append later pages. Duplicate
+and invalid domains are skipped. Test mode uses synthetic companies.
+
+### Source checks
+
+Set `checker` to true on a research column to send the question, typed answer
+and quote to a separate model call. This uses the selected model and the
+same run, cell and workspace limits. Test mode uses a synthetic verdict.
+Read `evidence[].check` in cell history for the flag, reason, provider, model
+and checker cost. A negative or malformed verdict flags the answer for review.
+The original result and quote stay visible. A check evaluates support in
+the supplied quote and does not establish that the source is correct.
+
+### Scheduled refreshes
+
+PUT `{"frequency":"daily","column_ids":[1],"budget":"5","cell_budget":"0.25","alert_if":"new > old"}`
+to `/v1/tables/{table_id}/schedule`. Choose daily or weekly. Omit column IDs for
+all columns or the formula for any change. GET or DELETE the same path to
+inspect or cancel. The first run is due one interval after saving. Busy tables
+and schedules saved in a different provider mode are deferred. Resave the
+schedule after changing modes to confirm the new spending policy.
+
+Only rows missing a selected result or dependency, or with a result at least
+one interval old, are scheduled. Refreshes bypass stale cached answers and
+reuse the normal budget and monthly cap checks. GET `/v1/tables/{table_id}/alerts`
+to read change references. Subscribed webhooks and Slack receive
+`alert.raised` through the event queue. Initial values do not raise alerts.
+
+### Portable recipes
+
+GET `/v1/recipes` for six [starter recipes](recipes/) for tables with a
+`domain` field. POST a starter's `yaml_text` in a JSON object to
+`/v1/tables/{table_id}/recipe`. Import validates the entire file, including
+dependencies, before adding columns. Start a run separately. GET the same
+table path to download YAML with definitions and segment overrides.
+
+Files use version 1 and accept up to 100 columns and 250,000 characters.
+Use plain YAML without aliases or explicit tags. The file contains prompts
+and parameters. Inspect those before sharing. Row data, observations, saved
+credentials, schedules and workspace IDs are excluded.
+
+### Table builder
+
+POST `{"goal":"Find software companies with 50 to 200 employees hiring engineers and the head of sales"}`
+to `/v1/builder/preview` to inspect a proposal without creating anything.
+The local parser recognizes headcount ranges, funding, industry, headquarters,
+hiring and common leadership roles. It turns unfamiliar goals into a web
+research question. Check the proposed fields and formula before creating the
+table. The parser does not infer every qualification from free text.
+
+POST the same `goal`, returned `preview_id`, an optional `name` and a list of
+`domains` to `/v1/builder`. This creates a table, deduplicates the supplied
+domains and installs the columns. A separate budgeted run populates results.
+
+For an optional model proposal include `"use_model":true`, a USD `budget`
+and optionally a `provider` and `model` on the preview request. This sends
+the goal to the selected provider and records a workspace receipt before
+dispatch. The default budget is zero. Test mode uses a synthetic recipe.
+The response includes `receipt_id`, `cost` and `source`. Invalid model output
+falls back to the local proposal and retains any actual provider cost.
+Provider failures return an error. A lost response is counted at the
+reserved ceiling. Creation uses the exact saved proposal in the same
+workspace and mode without asking the model again.
+
+### Import from Clay
+
+[Download the desired Clay view as CSV](https://university.clay.com/lessons/download-as-a-csv-clay-101).
+POST a JSON object with `csv_text` and optional `name` to
+`/v1/import/clay/preview`. Review the fields and row count, then POST the
+same body to `/v1/import/clay` to create a table. Duplicate headers get
+numbered suffixes. Blank headers receive positional names. The generated
+`clay_row` key keeps multiple contacts from one company. To deduplicate,
+supply an exported column's preview name as `key_field`. The first value
+wins and the report lists skipped CSV lines.
+
+The importer preserves values as text inputs, including quoted multiline
+fields and leading zeros. It cannot reconstruct hidden data or Clay automations.
+No provider requests, schedules or runs start during import.
+
+For company enrichment or contact lookup, select the exported domain field
+as `input_field`. A URL such as `https://www.example.org/about` is looked up
+as `example.org`. The original text stays in the table. Invalid domains
+mark the cell unsupported without calling providers.

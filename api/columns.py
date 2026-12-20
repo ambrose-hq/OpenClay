@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from api.contracts import ColumnInfo
 from shared.db import get_session
 from shared.formulas import parse
 from shared.models import (
@@ -30,7 +31,11 @@ class Research(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Name
     prompt: str = Field(min_length=1, max_length=1500)
-    source: Literal["web", "pdl", "input"] = "web"
+    source: Literal["web", "pdl", "input", "apollo", "hunter"] = "web"
+    checker: bool = False
+    waterfall: list[Literal["pdl", "apollo", "hunter", "web"]] | None = Field(
+        None, min_length=1, max_length=4
+    )
     input_field: str
     value_type: Literal["number", "bool", "string", "date", "list"] | None = None
     model: str = Field(
@@ -77,11 +82,22 @@ def research_spec(body, table):
         "source": body.source,
         "tools": [body.source],
     }
-    if body.source == "web":
+    order = body.waterfall or [body.source]
+    if body.waterfall:
+        if len(set(order)) != len(order) or (
+            "source" in body.model_fields_set and order[0] != body.source
+        ):
+            raise HTTPException(
+                422, "Use unique providers and put the selected source first"
+            )
+        spec.update(source=order[0], waterfall=order, tools=order)
+    if "web" in order:
         spec.update(
             model=body.model, provider=body.provider, tools=["search", "fetch", "chat"]
         )
-    if body.source == "pdl":
+    if body.waterfall:
+        spec["tools"] = order
+    if set(order) & {"pdl", "apollo", "hunter"}:
         field = next(
             (
                 field
@@ -97,11 +113,14 @@ def research_spec(body, table):
         )
         if not field:
             raise HTTPException(
-                422, "Choose employee count, industry, funding or location for PDL"
+                422,
+                "Choose employee count, industry, funding or location for company enrichment",
             )
         spec["field"] = field
         if not body.value_type and field in ("employee_count", "total_funding_raised"):
             spec["value_type"] = "number"
+    if body.checker:
+        spec.update(checker=True, model=body.model, provider=body.provider)
     return spec
 
 
@@ -153,7 +172,7 @@ def save(db, table, body, spec, cls, existing=None):
     return result
 
 
-@router.post("/tables/{table_id}/research", status_code=201)
+@router.post("/tables/{table_id}/research", status_code=201, response_model=ColumnInfo)
 def research(table_id: int, body: Research, db: Database):
     table = editable(db, table_id)
     return save(db, table, body, research_spec(body, table), ResearchColumn)
@@ -198,14 +217,14 @@ def reasoning_spec(body, available):
     return spec
 
 
-@router.post("/tables/{table_id}/reasoning", status_code=201)
+@router.post("/tables/{table_id}/reasoning", status_code=201, response_model=ColumnInfo)
 def reasoning(table_id: int, body: Reasoning, db: Database):
     table = editable(db, table_id)
     names = db.scalars(select(Column.name).filter_by(table_id=table.id)).all()
     return save(db, table, body, reasoning_spec(body, names), ReasoningColumn)
 
 
-@router.put("/tables/{table_id}/columns/{column_id}")
+@router.put("/tables/{table_id}/columns/{column_id}", response_model=ColumnInfo)
 def edit(table_id: int, column_id: int, body: Research | Reasoning, db: Database):
     table = editable(db, table_id)
     col = db.get(Column, column_id, populate_existing=True)
@@ -243,3 +262,44 @@ def edit_input(table_id: int, row_id: int, body: EditRow, db: Database):
         row.segment_tags = body.tags
     db.commit()
     return {"id": row.id, "inputs": row.inputs, "tags": row.segment_tags}
+
+
+class Contacts(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: Name
+    input_field: str
+    role: str = Field(min_length=1, max_length=120)
+    limit: int = Field(default=1, ge=1, le=5)
+    providers: list[Literal["hunter", "apollo"]] = Field(
+        default_factory=lambda: ["hunter", "apollo"], min_length=1, max_length=2
+    )
+
+    @property
+    def params(self):
+        return {}
+
+
+def contact_spec(body, table):
+    if body.input_field not in table.input_fields or len(set(body.providers)) != len(
+        body.providers
+    ):
+        raise HTTPException(422, "Choose a domain field and distinct providers")
+    return {
+        "type": "research",
+        "source": "contacts",
+        "value_type": "list",
+        "role": body.role,
+        "prompt": body.role,
+        "fact_key": body.name,
+        "inputs": [body.input_field],
+        "providers": body.providers,
+        "limit": body.limit,
+        "tools": body.providers,
+    }
+
+
+@router.post("/tables/{table_id}/contacts", status_code=201, response_model=ColumnInfo)
+def find_work_contacts(table_id: int, body: Contacts, db: Database):
+    """Add a research column for named work contacts by domain and job title. Start a budgeted run to populate it."""
+    table = editable(db, table_id)
+    return save(db, table, body, contact_spec(body, table), ResearchColumn)

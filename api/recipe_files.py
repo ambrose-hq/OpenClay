@@ -1,0 +1,238 @@
+"""Portable definitions for research, contacts, formulas and segment rules."""
+
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
+
+from api.auth import Database
+from api.columns import (
+    Contacts,
+    Reasoning,
+    Research,
+    contact_spec,
+    editable,
+    reasoning_spec,
+    research_spec,
+    version,
+)
+from api.paging import Paging
+from shared.models import Column, ReasoningColumn, ResearchColumn, Table
+from shared.runs import PlanError, plan
+from shared.workspaces import recipe_spec
+
+router = APIRouter(prefix="/v1")
+LIBRARY = Path(__file__).resolve().parents[1] / "recipes"
+
+
+class Entry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    definition: Contacts | Research | Reasoning
+    segments: dict[str, Reasoning] = Field(default_factory=dict, max_length=100)
+
+
+class Recipe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Literal[1]
+    columns: list[Entry] = Field(min_length=1, max_length=100)
+
+
+class Upload(BaseModel):
+    yaml_text: str = Field(min_length=1, max_length=250000)
+
+
+class RecipeLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        values = super().construct_mapping(node, deep)
+        if len(values) != len(node.value) or not all(
+            isinstance(k, str) for k in values
+        ):
+            raise ValueError
+        return values
+
+
+def parse_recipe(text):
+    try:
+        depth = 0
+        for event in yaml.parse(text, Loader=RecipeLoader):
+            if getattr(event, "anchor", None) or getattr(event, "tag", None):
+                raise ValueError
+            if isinstance(event, yaml.events.CollectionStartEvent):
+                depth += 1
+                if depth > 16:
+                    raise ValueError
+            if isinstance(event, yaml.events.CollectionEndEvent):
+                depth -= 1
+        raw = yaml.load(text, Loader=RecipeLoader)
+        recipe = Recipe.model_validate(raw)
+        import json
+
+        if "\\u0000" in json.dumps(recipe.model_dump(), allow_nan=False):
+            raise ValueError
+        return recipe
+    except (
+        ValueError,
+        TypeError,
+        RecursionError,
+        yaml.YAMLError,
+        ValidationError,
+        OverflowError,
+    ):
+        raise HTTPException(
+            422, "Invalid recipe. Check version, column definitions and YAML syntax"
+        ) from None
+
+
+def portable(db, name, digest, params):
+    spec = recipe_spec(db, digest)
+    if spec.get("source") == "contacts":
+        return {
+            "name": name,
+            "input_field": spec["inputs"][0],
+            "role": spec["role"],
+            "limit": spec["limit"],
+            "providers": spec["providers"],
+        }
+    if spec.get("type") not in ("research", "reasoning"):
+        raise HTTPException(409, "Cannot export this legacy column type")
+    body = {"name": name, "params": params}
+    for key in (
+        "formula",
+        "prompt",
+        "depends_on",
+        "provider",
+        "model",
+        "source",
+        "checker",
+        "waterfall",
+        "value_type",
+    ):
+        if key in spec:
+            body[key] = spec[key]
+    if spec["type"] == "research":
+        body["input_field"] = spec["inputs"][0]
+    return body
+
+
+def install(db, table, recipe):
+    existing = set(db.scalars(select(Column.name).filter_by(table_id=table.id)))
+    names = [entry.definition.name for entry in recipe.columns]
+    if len(set(names)) != len(names) or set(names) & (
+        existing | set(table.input_fields)
+    ):
+        raise HTTPException(
+            409, "Choose distinct column names not already in the table"
+        )
+    available = existing | set(names)
+    created = []
+    with db.begin_nested():
+        for entry in recipe.columns:
+            body = entry.definition
+            if isinstance(body, Reasoning):
+                spec = reasoning_spec(body, available)
+                cls = ReasoningColumn
+            else:
+                spec = (
+                    contact_spec(body, table)
+                    if isinstance(body, Contacts)
+                    else research_spec(body, table)
+                )
+                cls = ResearchColumn
+            segments = []
+            for tag, rule in entry.segments.items():
+                if (
+                    not tag.strip()
+                    or not isinstance(body, Reasoning)
+                    or rule.name != body.name
+                ):
+                    raise HTTPException(
+                        422, "Segment rules must target their reasoning column"
+                    )
+                segments.append(
+                    {
+                        "segment": tag,
+                        "recipe_version_hash": version(
+                            db, reasoning_spec(rule, available)
+                        ),
+                        "params": rule.params,
+                    }
+                )
+            column = cls(
+                name=body.name,
+                table_id=table.id,
+                recipe_version_hash=version(db, spec),
+                params=body.params,
+                segment_rules=segments,
+            )
+            db.add(column)
+            created.append(column)
+        db.flush()
+        try:
+            plan(db, table.id, [])
+        except PlanError as exc:
+            raise HTTPException(422, str(exc)) from None
+    return [{"id": c.id, "name": c.name, "kind": c.kind} for c in created]
+
+
+@router.get("/recipes")
+def list_recipes(page: Paging) -> list[dict[str, str]]:
+    """List bundled YAML starters. Each starter expects a domain input field."""
+    paths = sorted(LIBRARY.glob("*.yaml"))
+    return [
+        {"name": p.stem, "yaml_text": p.read_text()}
+        for p in page.trim(paths[page.offset :])
+    ]
+
+
+@router.get(
+    "/tables/{table_id}/recipe",
+    response_class=Response,
+    responses={200: {"content": {"application/yaml": {"schema": {"type": "string"}}}}},
+)
+def export_recipe(table_id: int, db: Database):
+    """Download column definitions and segment overrides without stored credentials, rows or observations."""
+    if not db.get(Table, table_id, populate_existing=True):
+        raise HTTPException(404, "Unknown table")
+    entries = []
+    for c in db.scalars(
+        select(Column).filter_by(table_id=table_id).order_by(Column.id)
+    ):
+        entries.append(
+            {
+                "definition": portable(db, c.name, c.recipe_version_hash, c.params),
+                "segments": {
+                    r["segment"]: portable(
+                        db, c.name, r["recipe_version_hash"], r["params"]
+                    )
+                    for r in c.segment_rules
+                },
+            }
+        )
+    if not entries:
+        raise HTTPException(409, "Add a column before exporting a recipe")
+    text = yaml.safe_dump(
+        {"version": 1, "columns": entries}, allow_unicode=True, sort_keys=False
+    )
+    if len(text) > 250000 or len(entries) > 100:
+        raise HTTPException(
+            409, "Recipe exceeds the portable file size or column limit"
+        )
+    return Response(
+        text,
+        media_type="application/yaml",
+        headers={
+            "Content-Disposition": f'attachment; filename="table-{table_id}.yaml"'
+        },
+    )
+
+
+@router.post("/tables/{table_id}/recipe", status_code=201)
+def import_recipe(table_id: int, body: Upload, db: Database) -> dict[str, list[dict]]:
+    """Validate and install a YAML recipe atomically without starting a run."""
+    table = editable(db, table_id)
+    created = install(db, table, parse_recipe(body.yaml_text))
+    db.commit()
+    return {"columns": created}

@@ -27,7 +27,7 @@ def main(argv=None):
             kind = param.annotation
             converter = (
                 json.loads
-                if kind in (dict, dict[str, str], list[int], list[str] | None)
+                if kind in (dict, dict[str, str], list[int], list[str], list[str] | None, bool)
                 else int
                 if kind in (int, int | None)
                 else str

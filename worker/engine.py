@@ -6,23 +6,35 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.credentials import CredentialError
+from shared.events import changed, end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run
-from shared.provider_runtime import LostResponse, ProviderError, Result, price
-from shared.providers import Providers
-from shared.runs import SegmentConflict, enqueue, inputs, latest, reserved, row_stage
+from shared.provider_runtime import LostResponse, ProviderError, Result
+from shared.runs import (
+    SegmentConflict,
+    enqueue,
+    inputs,
+    latest,
+    reserved,
+    row_stage,
+    stale,
+)
+from shared.sandbox import ProviderMode
+from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
-from worker.research import Unsupported, research
+from worker.research import Unsupported, company_domain, research
 
 
 class Pause(Exception):
     pass
 
 
-class Meter:
+class Meter(ProviderMode):
     """Reserve before dispatch. Never silently repeat an ambiguous paid request."""
 
     def __init__(self, db, run, job):
+        self.refresh_before = run.scope.get("refresh_before")
+        self.test_mode = run.scope.get("test_mode", False)
         self.bind = db.get_bind()
         self.workspace_id = job.workspace_id
         self.job_id = job.id
@@ -50,12 +62,16 @@ class Meter:
         # dies before writing the cell. The job lock excludes other consumers.
         with Session(
             self.bind,
-            info={"workspace_id": self.workspace_id},
+            info={
+                "workspace_id": self.workspace_id,
+                "refresh_before": self.refresh_before,
+            },
             expire_on_commit=False,
             join_transaction_mode="create_savepoint",
         ) as ledger:
             ceiling = ceiling.quantize(Decimal("0.00000001"), rounding=ROUND_UP)
             receipt = Receipt(job_id=self.job_id, step=step, cost=ceiling)
+            charge = None
             if ceiling:
                 # Hold the run lock only while checking and committing a reservation.
                 run = ledger.get(Run, self.run_id, with_for_update={"key_share": True})
@@ -68,6 +84,17 @@ class Meter:
                     > run.budget
                 ):
                     raise Pause("budget")
+                try:
+                    charge = reserve(
+                        ledger,
+                        self.column_name,
+                        provider_for(step, self.provider),
+                        ceiling,
+                        self.job_id,
+                        step,
+                    )
+                except MonthlyLimit:
+                    raise Pause("monthly cap") from None
                 ledger.add(receipt)
                 ledger.commit()
                 self.entries[step] = receipt
@@ -75,6 +102,8 @@ class Meter:
                 result = action(ledger)
             except CredentialError:
                 if ceiling:
+                    if charge is not None:
+                        ledger.delete(charge)
                     ledger.delete(receipt)
                     ledger.commit()
                     self.entries.pop(step)
@@ -84,6 +113,7 @@ class Meter:
                     raise Pause("unconfirmed provider charge") from None
                 raise
             except ProviderError as error:
+                settle(charge, error.cost)
                 receipt.cost = error.cost
                 receipt.result = {"_failed": True}
                 ledger.add(receipt)
@@ -92,6 +122,7 @@ class Meter:
                 raise
             if not 0 <= result.cost <= ceiling:
                 raise Pause("provider exceeded reservation")
+            settle(charge, result.cost)
             receipt.result = result.data
             receipt.cost = result.cost
             ledger.add(receipt)
@@ -107,9 +138,9 @@ def evaluate(spec, params, fields, parents, meter):
     if "copy_column" in spec:
         return parents[spec["copy_column"]].value, "formula"
     if "company_field" in spec:
-        domain = fields[spec["domain_input"]]
+        domain = company_domain(fields.get(spec["domain_input"]))
         result = meter.call(
-            "company", price("pdl"), lambda s: Providers(s).company(domain)
+            "company", meter.price("pdl"), lambda s: meter.providers(s).company(domain)
         )
         value = result.data.get(spec["company_field"])
         if not result.data.get("match") or value is None:
@@ -151,13 +182,19 @@ def process_job(db, job, execute):
             raise Pause("inputs changed; start a new run")
         stage = row_stage(planned, row)
         spec = recipe_spec(db, stage["version"])
+        meter.column_name = column.name
+        meter.provider = spec.get("provider")
         history = latest(db, [row.id], [column.id, *stage["deps"].values()]).get(
             row.id, {}
         )
         digest, fields, parents = inputs(row, stage, spec, history)
         if digest != job.input_hash:
             raise Pause("inputs changed; start a new run")
-        if column.id in history and history[column.id].input_hash == digest:
+        if (
+            column.id in history
+            and history[column.id].input_hash == digest
+            and not stale(run, history[column.id])
+        ):
             job.status = "skipped"
         else:
             citations = []
@@ -178,21 +215,23 @@ def process_job(db, job, execute):
                 )
             else:
                 value, mode = execute(spec, stage["params"], fields, parents, meter)
-            db.add(
-                CellRun(
-                    table_id=row.table_id,
-                    row_id=row.id,
-                    column_id=column.id,
-                    input_hash=digest,
-                    recipe_version_hash=stage["version"],
-                    segment=stage.get("segment"),
-                    value=value,
-                    mode=mode,
-                    model=spec.get("model"),
-                    evidence_ids=citations,
-                    cost=meter.cost,
-                )
+            result = CellRun(
+                table_id=row.table_id,
+                row_id=row.id,
+                column_id=column.id,
+                input_hash=digest,
+                recipe_version_hash=stage["version"],
+                segment=stage.get("segment"),
+                value=value,
+                mode=mode,
+                model=spec.get("model"),
+                evidence_ids=citations,
+                cost=meter.cost,
             )
+            db.add(result)
+            if meter.refresh_before:
+                db.flush()
+                changed(db, run, history.get(column.id), result)
             job.status = "done"
     except Pause as exc:
         pause = str(exc)
@@ -209,9 +248,7 @@ def process_job(db, job, execute):
     state = run.checkpoint.copy()
     state["reserved"] = str(reserved(db, run.id))
     if pause:
-        if run.status == "running":
-            run.status = "paused"
-            state["reason"] = pause
+        end_run(db, run, state, pause_reason=pause)
         run.checkpoint = state
         return True
     state[job.status] += 1
@@ -223,8 +260,7 @@ def process_job(db, job, execute):
             state["sampled"] == run.scope["sample_size"]
             and state["bad"] / state["sampled"] > run.scope["failure_threshold"]
         ):
-            run.status = "paused"
-            state["reason"] = "early stop"
+            end_run(db, run, state, pause_reason="early stop")
     run.checkpoint = state
     db.flush()
     if run.status == "running" and not db.scalar(

@@ -26,6 +26,10 @@ class ProviderError(Exception):
         self.cost = cost
 
 
+class InvalidModelContent(ProviderError):
+    """The model responded and was billed but did not return a JSON object."""
+
+
 class LostResponse(ProviderError):
     """Dispatch may have succeeded without a reply."""
 
@@ -108,7 +112,12 @@ def cached(
         .execution_options(populate_existing=True)
     )
     now = datetime.now(UTC)
-    if entry and entry.fetched_at + timedelta(seconds=entry.ttl_seconds) > now:
+    cutoff = db.info.get("refresh_before")
+    if (
+        entry
+        and (not cutoff or entry.fetched_at > datetime.fromisoformat(cutoff))
+        and entry.fetched_at + timedelta(seconds=entry.ttl_seconds) > now
+    ):
         entry.hits += 1
         db.flush()
         return Result(json.loads(entry.response), hit=True)

@@ -10,3 +10,4 @@ trafilatura>=2,<3
 urllib3>=2.5,<3
 email-validator>=2.2,<3
 PyJWT[crypto]>=2.10,<3
+PyYAML>=6.0.5,<7
