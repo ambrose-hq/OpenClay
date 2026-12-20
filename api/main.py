@@ -5,6 +5,7 @@ from starlette.exceptions import HTTPException
 from api.auth import authenticate
 from api.auth import router as auth
 from api.blame import router as blame
+from api.builder import router as builder
 from api.columns import router as columns
 from api.company_search import router as company_search
 from api.csv_io import router
@@ -51,6 +52,7 @@ for resource in (
     company_search,
     schedule,
     recipe_files,
+    builder,
 ):
     app.include_router(resource, dependencies=[Depends(authenticate)])
 
