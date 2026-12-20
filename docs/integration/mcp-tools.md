@@ -18,6 +18,9 @@ it can only use stored facts and formulas.
 | `export` | `table_id` | CSV text |
 | `list_runs` | `table_id` | the table's runs, newest first, and whether each can be compared |
 | `explain_change` | `table_id`, `before_run_id`, `after_run_id`, `column_id`, optional `metric` (`passed` or `filled`) | before and after counts, the rows that changed, and the smallest set of rule changes that explains them |
+| `find_contacts` | `table_id`, `name`, `input_field` (the domain field), `role` (a job title), optional `providers` (`hunter`, `apollo`, in order), `limit` (1 to 5) | a column of named work contacts: name, title, work email, source and confidence. Start a `run` to fill it |
+| `preview_company_search` | at least one of `industry`, `location`, `employees_min`, `employees_max`, `funding_min`, `funding_max`; optional `page`, `limit` (up to 100) | `max_cost`, `max_rows` and a `preview_id`. Nothing is spent |
+| `build_company_list` | `search` (the same filters), `preview_id`, `budget`, optional `name` or a domain-keyed `table_id` to append | `table_id`, `inserted`, `skipped`, `cost` |
 | `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
 | `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
 | `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
@@ -44,7 +47,10 @@ only owners can see or change a connection, and they only ever see it masked.
 {"name": "employees", "prompt": "Employee count", "source": "pdl", "input_field": "domain"}
 ```
 `source` is `web` (search, read pages, extract with a model, quote the source),
-`pdl` (People Data Labs), or `input` (a value already in the row). Set
+`pdl` (People Data Labs), `apollo`, `hunter`, or `input` (a value already in the
+row). For company facts, set `waterfall` to try providers in order, such as
+`["apollo", "hunter", "pdl", "web"]`: the first usable answer wins, and the cell
+cost includes every attempt. Set
 `value_type` (`number`, `bool`, `string`, `date` or `list`) when the question is
 ambiguous. For example, "What funding stage…" should be `string`.
 
