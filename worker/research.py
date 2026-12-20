@@ -37,13 +37,17 @@ def typed(kind, value):
     raise Unsupported
 
 
-def chat(spec, prompt, meter, step="chat"):
-    provider, model = spec["provider"], spec["model"]
+def chat_ceiling(provider, model, prompt, meter):
     # Conservative input estimate in bytes, including an allowance for message framing.
-    ceiling = (
+    return (
         (len(prompt.encode()) + 512) * meter.price(f"{provider}/{model}/input")
         + 1024 * meter.price(f"{provider}/{model}/output")
     ) / Decimal(1_000_000)
+
+
+def chat(spec, prompt, meter, step="chat"):
+    provider, model = spec["provider"], spec["model"]
+    ceiling = chat_ceiling(provider, model, prompt, meter)
     return meter.call(
         step, ceiling, lambda s: meter.providers(s).chat(provider, model, prompt)
     ).data["json"]

@@ -737,23 +737,6 @@
         "title": "Export",
         "type": "object"
       },
-      "Goal": {
-        "additionalProperties": false,
-        "properties": {
-          "goal": {
-            "maxLength": 800,
-            "minLength": 3,
-            "pattern": "^[^\\x00]+$",
-            "title": "Goal",
-            "type": "string"
-          }
-        },
-        "required": [
-          "goal"
-        ],
-        "title": "Goal",
-        "type": "object"
-      },
       "Grid": {
         "properties": {
           "columns": {
@@ -1400,6 +1383,56 @@
         "title": "Observation",
         "type": "object"
       },
+      "Preview": {
+        "additionalProperties": false,
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": 0,
+            "title": "Budget"
+          },
+          "goal": {
+            "maxLength": 800,
+            "minLength": 3,
+            "pattern": "^[^\\x00]+$",
+            "title": "Goal",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 150,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "openai",
+              "anthropic"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "use_model": {
+            "default": false,
+            "title": "Use Model",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "title": "Preview",
+        "type": "object"
+      },
       "Proposal-Input": {
         "properties": {
           "column": {
@@ -1429,6 +1462,11 @@
             "title": "Columns",
             "type": "array"
           },
+          "cost": {
+            "default": "0",
+            "title": "Cost",
+            "type": "string"
+          },
           "input_fields": {
             "items": {
               "type": "string"
@@ -1438,6 +1476,28 @@
           },
           "preview_id": {
             "title": "Preview Id",
+            "type": "string"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Id"
+          },
+          "source": {
+            "default": "local",
+            "enum": [
+              "local",
+              "model",
+              "synthetic",
+              "fallback"
+            ],
+            "title": "Source",
             "type": "string"
           },
           "test_mode": {
@@ -3679,7 +3739,7 @@
     },
     "/v1/builder/preview": {
       "post": {
-        "description": "Propose columns locally for a plain-English goal without writing data or calling providers.",
+        "description": "Propose columns locally by default. Opt into a metered model suggestion with use_model and a budget.",
         "operationId": "preview_goal",
         "parameters": [
           {
@@ -3697,7 +3757,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Goal"
+                "$ref": "#/components/schemas/Preview"
               }
             }
           },

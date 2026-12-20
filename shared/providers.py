@@ -13,6 +13,7 @@ from shared.contacts import ContactProviders
 from shared.credentials import credential, reveal
 from shared.pages import fetch_page
 from shared.provider_runtime import (
+    InvalidModelContent,
     LostResponse,
     ProviderError,
     Result,
@@ -176,7 +177,7 @@ class Providers(ContactProviders):
                     if not isinstance(value, dict):
                         raise TypeError
                 except (ValueError, KeyError, TypeError, IndexError):
-                    raise ProviderError("Invalid model content", cost) from None
+                    raise InvalidModelContent("Invalid model content", cost) from None
                 return Result(
                     {
                         "json": value,
