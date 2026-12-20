@@ -47,6 +47,24 @@ class Synthetic:
     def enrich(self, provider, domain):
         return self.company(provider + ":" + domain)
 
+    def hunter_contacts(self, domain, role, limit):
+        return Result({"contacts": [self.person(domain, role, "hunter")]})
+
+    def people(self, domain, role, limit):
+        return Result({"ids": [role]})
+
+    def work_email(self, person_id, domain):
+        return Result({"contact": self.person(domain, person_id, "apollo")})
+
+    def person(self, domain, role, source):
+        return {
+            "name": "Test Contact",
+            "email": f"test-{self.number(domain + role)}@example.invalid",
+            "title": role,
+            "source": source,
+            "confidence": 100,
+        }
+
     def search(self, query):
         return Result(
             {"results": [{"url": "https://example.invalid/" + content_hash(query)}]}
