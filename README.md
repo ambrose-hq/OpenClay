@@ -484,3 +484,8 @@ wins and the report lists skipped CSV lines.
 The importer preserves values as text inputs, including quoted multiline
 fields and leading zeros. It cannot reconstruct hidden data or Clay automations.
 No provider requests, schedules or runs start during import.
+
+For company enrichment or contact lookup, select the exported domain field
+as `input_field`. A URL such as `https://www.example.org/about` is looked up
+as `example.org`. The original text stays in the table. Invalid domains
+mark the cell unsupported without calling providers.

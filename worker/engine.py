@@ -22,7 +22,7 @@ from shared.sandbox import ProviderMode
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
-from worker.research import Unsupported, research
+from worker.research import Unsupported, company_domain, research
 
 
 class Pause(Exception):
@@ -138,7 +138,7 @@ def evaluate(spec, params, fields, parents, meter):
     if "copy_column" in spec:
         return parents[spec["copy_column"]].value, "formula"
     if "company_field" in spec:
-        domain = fields[spec["domain_input"]]
+        domain = company_domain(fields.get(spec["domain_input"]))
         result = meter.call(
             "company", meter.price("pdl"), lambda s: meter.providers(s).company(domain)
         )
