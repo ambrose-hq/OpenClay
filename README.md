@@ -456,3 +456,16 @@ Files use version 1 and accept up to 100 columns and 250,000 characters.
 Use plain YAML without aliases or explicit tags. The file contains prompts
 and parameters. Inspect those before sharing. Row data, observations, saved
 credentials, schedules and workspace IDs are excluded.
+
+### Table builder
+
+POST `{"goal":"Find software companies with 50 to 200 employees hiring engineers and the head of sales"}`
+to `/v1/builder/preview` to inspect a proposal without creating anything.
+The local parser recognizes headcount ranges, funding, industry, headquarters,
+hiring and common leadership roles. It turns unfamiliar goals into a web
+research question. Check the proposed fields and formula before creating the
+table. The parser does not infer every qualification from free text.
+
+POST the same `goal`, returned `preview_id`, an optional `name` and a list of
+`domains` to `/v1/builder`. This creates a table, deduplicates the supplied
+domains and installs the columns. A separate budgeted run populates results.
