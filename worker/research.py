@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from urllib.parse import urlsplit
 
+from shared.domains import normalize_domain
 from shared.models import Evidence
 from shared.provider_runtime import ProviderError
 from shared.providers import COMPANY_URLS
@@ -14,6 +15,15 @@ from worker.contacts import find_contacts
 
 class Unsupported(Exception):
     pass
+
+
+def company_domain(value):
+    if not isinstance(value, str):
+        raise Unsupported
+    try:
+        return normalize_domain(value)
+    except ValueError:
+        raise Unsupported from None
 
 
 def typed(kind, value):
@@ -163,7 +173,12 @@ def check_quote(spec, value, quote, meter):
 
 def research(db, run, row, spec, fields, meter, params):
     start_cost = meter.cost
-    for source in spec.get("waterfall", [spec["source"]]):
+    sources = spec.get("waterfall", [spec["source"]])
+    if any(source in COMPANY_URLS for source in sources):
+        # Validate once before dispatch, including any web fallback. Keep imported text intact.
+        key = spec["inputs"][0]
+        fields = {**fields, key: company_domain(fields.get(key))}
+    for source in sources:
         try:
             raw, url, quote, provider = collect(
                 {**spec, "source": source}, params, fields, meter

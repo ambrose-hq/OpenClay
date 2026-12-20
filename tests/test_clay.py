@@ -58,3 +58,55 @@ def test_chosen_key_duplicate_reporting_and_isolation(client, db, monkeypatch):
 def test_invalid_export_rejected_before_write(client, db, text):
     assert client.post(PATH, json={"csv_text": text}).status_code == 422
     assert not db.scalar(select(Table.id))
+
+
+def test_clay_company_domain_waterfall_and_contacts(client, db, monkeypatch):
+    from test_contacts import add
+    from test_research import run
+    from test_waterfalls import column
+
+    from shared.models import Job
+    from shared.provider_runtime import Result
+    from shared.sandbox import Synthetic
+
+    db.get(Workspace, 1).test_mode = True
+    db.commit()
+    field = "Company Domain"
+    raw = "https://WWW.A.Example.org:443/about"
+    csv_text = f"{field},Name\n{raw},A\nwww.x.com,B\nnot a domain,C\n"
+    t = client.post(PATH, json={"csv_text": csv_text}).json()["table_id"]
+    order = ["apollo", "hunter", "pdl", "web"]
+    assert column(client, t, input_field=field, waterfall=order).is_success
+    assert add(client, t, input_field=field, providers=["hunter"]).is_success
+    seen = []
+    company = Synthetic.company
+    contacts = Synthetic.hunter_contacts
+
+    def miss(self, provider, domain):
+        seen.append((provider, domain))
+        return Result({"match": False})
+
+    def match(self, domain):
+        seen.append(("pdl", domain))
+        return company(self, domain)
+
+    def people(self, domain, role, limit):
+        seen.append(("contacts", domain))
+        return contacts(self, domain, role, limit)
+
+    monkeypatch.setattr(Synthetic, "enrich", miss)
+    monkeypatch.setattr(Synthetic, "company", match)
+    monkeypatch.setattr(Synthetic, "hunter_contacts", people)
+    monkeypatch.setattr(
+        Synthetic, "search", lambda *_: pytest.fail("invalid domain reached web")
+    )
+    report = run(client, db, t)
+    assert sorted(seen) == sorted(
+        (provider, domain)
+        for domain in ("a.example.org", "x.com")
+        for provider in ("apollo", "hunter", "pdl", "contacts")
+    )
+    assert sorted(db.scalars(select(Job.status))) == ["done"] * 4 + ["unsupported"] * 2
+    assert float(report["spent"]) == 0
+    rows = client.get(f"/v1/tables/{t}").json()["rows"]
+    assert rows[0]["inputs"][field] == raw
