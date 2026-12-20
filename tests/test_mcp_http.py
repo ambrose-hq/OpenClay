@@ -250,3 +250,17 @@ def test_recipe_export_returns_yaml_text(monkeypatch):
     )
     assert actions.export_recipe(3) == "version: 1\n"
     assert actions.cancel_schedule(3) == {}
+
+
+def test_builder_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("preview_table_from_goal", {"goal": "software companies hiring engineers"}),
+        ("create_table_from_goal", {"goal": "software companies hiring engineers", "preview_id": "p"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/builder/preview", "/v1/builder"):
+        assert (path, "Bearer " + GOOD) in seen

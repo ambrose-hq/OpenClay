@@ -331,6 +331,25 @@ def export_recipe(table_id: int):
     return request("GET", f"/tables/{table_id}/recipe")
 
 
+def preview_table_from_goal(goal: str):
+    """Propose columns for a plain-English goal, such as "software companies with 50 to 200 employees hiring engineers and the head of sales". Creates nothing. Returns preview_id for create_table_from_goal."""
+    return request("POST", "/builder/preview", {"goal": goal})
+
+
+def create_table_from_goal(
+    goal: str,
+    preview_id: str,
+    name: str = "Prospects",
+    domains: list[str] | None = None,
+):
+    """Create the previewed table with its columns and optional company domains. Starts no run; use run to fill it."""
+    return request(
+        "POST",
+        "/builder",
+        {"goal": goal, "preview_id": preview_id, "name": name, "domains": domains or []},
+    )
+
+
 operations = [
     create_table,
     import_csv,
@@ -362,4 +381,6 @@ operations = [
     list_recipes,
     import_recipe,
     export_recipe,
+    preview_table_from_goal,
+    create_table_from_goal,
 ]
