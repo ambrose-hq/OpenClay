@@ -18,6 +18,7 @@ from api.partners import router as partners
 from api.requests import Replay, replay_response, replay_writes
 from api.runs import router as runs
 from api.scenarios import router as scenarios
+from api.schedule import router as schedule
 from api.signin import router as signin
 from api.spec import publish
 from api.tables import router as tables
@@ -41,7 +42,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
         resource, dependencies=[Depends(authenticate)], include_in_schema=False
     )
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
-for resource in (integrations, partners, webhooks, blame, company_search):
+for resource in (integrations, partners, webhooks, blame, company_search, schedule):
     app.include_router(resource, dependencies=[Depends(authenticate)])
 
 

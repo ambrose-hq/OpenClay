@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from shared.db import engine, workers
 from worker.engine import work_one
 from worker.notifications import deliver_one
+from worker.schedule import tick
 from worker.webhooks import deliver_one as deliver_webhook
 
 stop = Event()
@@ -29,9 +30,10 @@ def consume(process):
             stop.wait(5)
 
 
-with ThreadPoolExecutor(max_workers=workers + 2) as pool:
+with ThreadPoolExecutor(max_workers=workers + 3) as pool:
     tasks = [pool.submit(consume, work_one) for _ in range(workers)]
     tasks.append(pool.submit(consume, deliver_one))
     tasks.append(pool.submit(consume, deliver_webhook))
+    tasks.append(pool.submit(consume, tick))
     for task in tasks:
         task.result()

@@ -580,3 +580,17 @@ class WebhookDelivery(WorkspaceOwned, Base):
         ),
         workspace_ref("event_id", "events"),
     )
+
+
+class Schedule(WorkspaceOwned, Base):
+    __tablename__ = "schedules"
+    table_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    settings: Mapped[dict] = mapped_column(JSONB)
+    next_run: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "table_id"],
+            ["tables.workspace_id", "tables.id"],
+            ondelete="CASCADE",
+        ),
+    )

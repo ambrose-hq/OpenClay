@@ -428,3 +428,18 @@ Read `evidence[].check` in cell history for the flag, reason, provider, model
 and checker cost. A negative or malformed verdict flags the answer for review.
 The original result and quote stay visible. A check evaluates support in
 the supplied quote and does not establish that the source is correct.
+
+### Scheduled refreshes
+
+PUT `{"frequency":"daily","column_ids":[1],"budget":"5","cell_budget":"0.25","alert_if":"new > old"}`
+to `/v1/tables/{table_id}/schedule`. Choose daily or weekly. Omit column IDs for
+all columns or the formula for any change. GET or DELETE the same path to
+inspect or cancel. The first run is due one interval after saving. Busy tables
+and schedules saved in a different provider mode are deferred. Resave the
+schedule after changing modes to confirm the new spending policy.
+
+Only rows missing a selected result or dependency, or with a result at least
+one interval old, are scheduled. Refreshes bypass stale cached answers and
+reuse the normal budget and monthly cap checks. GET `/v1/tables/{table_id}/alerts`
+to read change references. Subscribed webhooks and Slack receive
+`alert.raised` through the event queue. Initial values do not raise alerts.

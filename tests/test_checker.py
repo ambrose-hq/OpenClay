@@ -84,3 +84,14 @@ def test_contacts_estimate_before_refresh(client, db, monkeypatch):
     )
     assert Decimal(result.json()["summary"]["refresh_estimate"]) == Decimal("0.15")
     assert db.scalar(select(Evidence)) is None
+    from api.scenarios import PreviewMeter
+
+    db.get(Workspace, 1).test_mode = True
+    db.commit()
+    monkeypatch.setattr(
+        PreviewMeter, "price", lambda *_: pytest.fail("test preview requested a price")
+    )
+    sandbox = client.post(
+        f"/v1/tables/{t}/simulate", json={"name": "sandbox", "criterion": criterion}
+    )
+    assert Decimal(sandbox.json()["summary"]["refresh_estimate"]) == 0

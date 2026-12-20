@@ -258,7 +258,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 refresh_cost += meter.cost - start
             else:
                 missing.append(name)
-            if cid not in parents:
+            if cid not in parents and not meter.test_mode:
                 providers = []
                 for kind in source.get("waterfall", [source.get("source")]):
                     if kind == "web":
@@ -277,7 +277,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                         providers.append(kind)
                 if source.get("checker"):
                     providers.append(source["provider"])
-                for provider in [] if meter.test_mode else providers:
+                for provider in providers:
                     if provider not in rates:
                         unknown += 1
                     else:
