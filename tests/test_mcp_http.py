@@ -187,3 +187,28 @@ def test_blame_tools(api):
         assert not call["isError"]
     assert ("/v1/tables/2/runs", "Bearer " + GOOD) in seen
     assert ("/v1/tables/2/blame", "Bearer " + GOOD) in seen
+
+
+def test_contact_and_company_list_tools(api):
+    client, seen = api
+    init(client)
+    search = {"industry": "software", "employees_min": 20}
+    calls = [
+        ("find_contacts", {"table_id": 4, "name": "sales", "input_field": "domain", "role": "Head of Sales"}),
+        ("preview_company_search", search),
+        ("build_company_list", {"search": search, "preview_id": "p", "budget": "1"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/tables/4/contacts", "/v1/company-search/preview", "/v1/company-search"):
+        assert (path, "Bearer " + GOOD) in seen
+
+
+def test_company_preview_sends_only_given_filters(monkeypatch):
+    from clients import actions
+
+    sent = []
+    monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
+    actions.preview_company_search(location="London")
+    assert sent[0] == ("POST", "/company-search/preview", {"location": "London", "page": 1, "limit": 25})

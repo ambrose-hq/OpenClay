@@ -71,7 +71,7 @@ def import_csv(
 
 
 def add_column(table_id: int, kind: str, definition: dict):
-    """Add research (name, prompt, input_field, source) or reasoning (name, formula or prompt and depends_on)."""
+    """Add research (name, prompt, input_field, source, or an ordered waterfall such as ["apollo","hunter","pdl","web"]) or reasoning (name, formula or prompt and depends_on)."""
     if kind not in ("research", "reasoning"):
         raise ValueError("Choose research or reasoning")
     return request("POST", f"/tables/{table_id}/{kind}", definition)
@@ -223,6 +223,65 @@ def explain_change(
     )
 
 
+def find_contacts(
+    table_id: int,
+    name: str,
+    input_field: str,
+    role: str,
+    providers: list[str] | None = None,
+    limit: int = 1,
+):
+    """Add a column of named work contacts (name, title, work email, confidence) for a job title at each row's domain. Providers: "hunter" and/or "apollo", in order. Start a run to fill it."""
+    body = {"name": name, "input_field": input_field, "role": role, "limit": limit}
+    if providers is not None:
+        body["providers"] = providers
+    return request("POST", f"/tables/{table_id}/contacts", body)
+
+
+def preview_company_search(
+    industry: str | None = None,
+    location: str | None = None,
+    employees_min: int | None = None,
+    employees_max: int | None = None,
+    funding_min: int | None = None,
+    funding_max: int | None = None,
+    page: int = 1,
+    limit: int = 25,
+):
+    """Estimate the most one page of a company search can cost, without searching. Returns preview_id for build_company_list."""
+    search = {
+        "industry": industry,
+        "location": location,
+        "employees_min": employees_min,
+        "employees_max": employees_max,
+        "funding_min": funding_min,
+        "funding_max": funding_max,
+        "page": page,
+        "limit": limit,
+    }
+    return request(
+        "POST",
+        "/company-search/preview",
+        {k: v for k, v in search.items() if v is not None},
+    )
+
+
+def build_company_list(
+    search: dict,
+    preview_id: str,
+    budget: str,
+    name: str | None = None,
+    table_id: int | None = None,
+):
+    """Run one previewed company search page and add its companies to a new table, or to a domain-keyed table_id. search must match the preview's filters."""
+    body = {"search": search, "preview_id": preview_id, "budget": budget}
+    if name is not None:
+        body["name"] = name
+    if table_id is not None:
+        body["table_id"] = table_id
+    return request("POST", "/company-search", body)
+
+
 operations = [
     create_table,
     import_csv,
@@ -245,4 +304,7 @@ operations = [
     list_webhooks,
     list_runs,
     explain_change,
+    find_contacts,
+    preview_company_search,
+    build_company_list,
 ]
