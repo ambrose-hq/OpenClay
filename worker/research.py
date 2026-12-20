@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from shared.models import Evidence
 from shared.provider_runtime import ProviderError
 from shared.providers import COMPANY_URLS
+from worker.contacts import find_contacts
 
 
 class Unsupported(Exception):
@@ -53,6 +54,10 @@ def collect(spec, params, fields, meter):
     key = spec["inputs"][0]
     target = fields[key]
     if not target or not target.strip():
+        raise Unsupported
+    if source == "contacts":
+        if answer := find_contacts(spec, target, meter):
+            return answer
         raise Unsupported
     if source == "input":
         try:

@@ -5,7 +5,6 @@ import io
 import json
 import re
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -16,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from api.contracts import ImportReport
 from shared.db import get_session
+from shared.domains import normalize_domain
 from shared.models import Cell, CellRun, Column, Row, Table
 from shared.workspaces import workspace_id
 
@@ -29,36 +29,6 @@ class ImportCSV(BaseModel):
     row_key_field: str = Field(min_length=1)
     key_type: Literal["domain", "text"] | None = None
     name: str = Field(default="Imported table", min_length=1, max_length=200)
-
-
-def normalize_domain(value: str) -> str:
-    value = value.strip()
-    try:
-        parts = urlsplit(value if "://" in value else "//" + value)
-        if any(c in value for c in "\r\n\t"):
-            raise ValueError
-        if parts.scheme not in ("", "http", "https") or parts.username is not None:
-            raise ValueError
-        # Accessing port also validates malformed and out-of-range ports.
-        _ = parts.port
-        host = (
-            (parts.hostname or "").encode("idna").decode().lower().removeprefix("www.")
-        )
-        host = host.removesuffix(".")
-        labels = host.split(".")
-        if (
-            len(host) > 253
-            or len(labels) < 2
-            or labels[-1].isdigit()
-            or any(
-                not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-                for label in labels
-            )
-        ):
-            raise ValueError
-        return host
-    except ValueError:
-        raise ValueError("invalid domain") from None
 
 
 def parse_upload(upload: ImportCSV, key_type: str):

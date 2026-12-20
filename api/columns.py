@@ -259,3 +259,44 @@ def edit_input(table_id: int, row_id: int, body: EditRow, db: Database):
         row.segment_tags = body.tags
     db.commit()
     return {"id": row.id, "inputs": row.inputs, "tags": row.segment_tags}
+
+
+class Contacts(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: Name
+    input_field: str
+    role: str = Field(min_length=1, max_length=120)
+    limit: int = Field(default=1, ge=1, le=5)
+    providers: list[Literal["hunter", "apollo"]] = Field(
+        default_factory=lambda: ["hunter", "apollo"], min_length=1, max_length=2
+    )
+
+    @property
+    def params(self):
+        return {}
+
+
+def contact_spec(body, table):
+    if body.input_field not in table.input_fields or len(set(body.providers)) != len(
+        body.providers
+    ):
+        raise HTTPException(422, "Choose a domain field and distinct providers")
+    return {
+        "type": "research",
+        "source": "contacts",
+        "value_type": "list",
+        "role": body.role,
+        "prompt": body.role,
+        "fact_key": body.name,
+        "inputs": [body.input_field],
+        "providers": body.providers,
+        "limit": body.limit,
+        "tools": body.providers,
+    }
+
+
+@router.post("/tables/{table_id}/contacts", status_code=201, response_model=ColumnInfo)
+def find_work_contacts(table_id: int, body: Contacts, db: Database):
+    """Add a research column for named work contacts by domain and job title. Start a budgeted run to populate it."""
+    table = editable(db, table_id)
+    return save(db, table, body, contact_spec(body, table), ResearchColumn)

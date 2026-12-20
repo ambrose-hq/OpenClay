@@ -397,3 +397,14 @@ Check the provider's records, then use `POST /runs/{run_id}/resolve` with
 the reported `job_id`, `step` and an `outcome` of `charged` or `not charged`.
 Resume to mark that cell failed and continue without repeating the request.
 A charged resolution accounts for the reserved amount.
+
+### Work contacts
+
+POST `{"name":"sales","input_field":"domain","role":"Head of Sales","providers":["hunter","apollo"],"limit":2}`
+to `/v1/tables/{table_id}/contacts`, then start a table run. The first provider
+with named contacts at the requested domain wins. Choose one to five results.
+Set `hunter.contacts` per domain request and `apollo.contact` per person match
+in `OPENCLAY_PRICES`. Apollo search precedes each batch of matches. The
+result includes the provider's confidence score or verification status.
+Hunter's batch charge is attributed to the first result. Only selected work
+contact fields are kept in workspace results, receipts and the provider cache.

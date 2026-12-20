@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 from sqlalchemy.orm import Session
 
+from shared.contacts import ContactProviders
 from shared.credentials import credential, reveal
 from shared.pages import fetch_page
 from shared.provider_runtime import (
@@ -62,7 +63,7 @@ def openai_url():
     return base + "/chat/completions"
 
 
-class Providers:
+class Providers(ContactProviders):
     def __init__(self, db: Session, *, transport=None):
         self.db = db
         self.transport = transport
