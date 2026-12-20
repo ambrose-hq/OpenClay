@@ -27,6 +27,8 @@ it can only use stored facts and formulas.
 | `list_recipes` | none | the starter recipes as YAML text |
 | `import_recipe` | `table_id`, `yaml_text` | the columns it added. No run starts |
 | `export_recipe` | `table_id` | the table's recipe as YAML text |
+| `preview_table_from_goal` | `goal` (plain English) | the proposed fields and columns and a `preview_id`. Nothing is created |
+| `create_table_from_goal` | `goal`, `preview_id`, optional `name`, `domains` | `table_id`, `inserted` and the columns. No run starts |
 | `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
 | `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
 | `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
