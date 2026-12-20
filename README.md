@@ -408,3 +408,13 @@ in `OPENCLAY_PRICES`. Apollo search precedes each batch of matches. The
 result includes the provider's confidence score or verification status.
 Hunter's batch charge is attributed to the first result. Only selected work
 contact fields are kept in workspace results, receipts and the provider cache.
+
+### Company lists
+
+POST filters such as `{"industry":"software","location":"London","employees_min":20,"funding_min":10000,"page":1,"limit":25}`
+to `/v1/company-search/preview`. Set `apollo.search` in `OPENCLAY_PRICES` to
+the USD price per page. A preview spends nothing. POST to `/v1/company-search`
+with the same filters in `search`, the returned `preview_id`, a `budget`
+and an optional table `name`. Each request fetches one page of up to 100
+companies. Supply a domain-keyed `table_id` to append later pages. Duplicate
+and invalid domains are skipped. Test mode uses synthetic companies.
