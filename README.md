@@ -443,3 +443,16 @@ one interval old, are scheduled. Refreshes bypass stale cached answers and
 reuse the normal budget and monthly cap checks. GET `/v1/tables/{table_id}/alerts`
 to read change references. Subscribed webhooks and Slack receive
 `alert.raised` through the event queue. Initial values do not raise alerts.
+
+### Portable recipes
+
+GET `/v1/recipes` for six [starter recipes](recipes/) for tables with a
+`domain` field. POST a starter's `yaml_text` in a JSON object to
+`/v1/tables/{table_id}/recipe`. Import validates the entire file, including
+dependencies, before adding columns. Start a run separately. GET the same
+table path to download YAML with definitions and segment overrides.
+
+Files use version 1 and accept up to 100 columns and 250,000 characters.
+Use plain YAML without aliases or explicit tags. The file contains prompts
+and parameters. Inspect those before sharing. Row data, observations, saved
+credentials, schedules and workspace IDs are excluded.

@@ -1,0 +1,11 @@
+version: 1
+columns:
+  - definition:
+      name: funding
+      prompt: Total funding raised in USD
+      input_field: domain
+      source: apollo
+  - definition:
+      name: funded
+      formula: funding >= threshold
+      params: {threshold: 1000000}

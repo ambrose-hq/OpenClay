@@ -1,0 +1,11 @@
+version: 1
+columns:
+  - definition:
+      name: employees
+      input_field: domain
+      prompt: Employee count
+      waterfall: [apollo, hunter, pdl]
+  - definition:
+      name: mid_market
+      formula: minimum <= employees <= maximum
+      params: {minimum: 100, maximum: 1000}

@@ -1,0 +1,9 @@
+version: 1
+columns:
+  - definition:
+      name: hiring_engineers
+      input_field: domain
+      source: web
+      prompt: Is the company hiring software engineers on its careers page?
+      value_type: bool
+      checker: true

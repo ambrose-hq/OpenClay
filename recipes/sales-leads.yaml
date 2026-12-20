@@ -1,0 +1,8 @@
+version: 1
+columns:
+  - definition:
+      name: sales_leads
+      role: Head of Sales
+      input_field: domain
+      providers: [hunter, apollo]
+      limit: 2
