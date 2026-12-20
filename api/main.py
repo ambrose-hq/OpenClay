@@ -6,6 +6,7 @@ from api.auth import authenticate
 from api.auth import router as auth
 from api.blame import router as blame
 from api.columns import router as columns
+from api.company_search import router as company_search
 from api.csv_io import router
 from api.errors import http_error, invalid
 from api.grid import router as grid
@@ -40,7 +41,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
         resource, dependencies=[Depends(authenticate)], include_in_schema=False
     )
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
-for resource in (integrations, partners, webhooks, blame):
+for resource in (integrations, partners, webhooks, blame, company_search):
     app.include_router(resource, dependencies=[Depends(authenticate)])
 
 

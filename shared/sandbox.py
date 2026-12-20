@@ -65,6 +65,29 @@ class Synthetic:
             "confidence": 100,
         }
 
+    def companies(self, filters):
+        start = (filters["page"] - 1) * filters["per_page"]
+        size = filters.get("organization_num_employees_ranges", ["1,1000"])[0]
+        return Result(
+            {
+                "companies": [
+                    {
+                        "domain": f"sample-{i}.invalid",
+                        "name": f"Sample {i}",
+                        "industry": filters.get(
+                            "organization_industries", ["Software"]
+                        )[0],
+                        "location": filters.get(
+                            "organization_locations", ["Test city"]
+                        )[0],
+                        "employees": size.split(",")[0],
+                        "funding": filters.get("total_funding_range", {}).get("min", 0),
+                    }
+                    for i in range(start, start + filters["per_page"])
+                ]
+            }
+        )
+
     def search(self, query):
         return Result(
             {"results": [{"url": "https://example.invalid/" + content_hash(query)}]}

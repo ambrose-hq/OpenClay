@@ -244,6 +244,36 @@ class Providers(ContactProviders):
             prepare,
         )
 
+    def companies(self, filters):
+        def prepare():
+            cost = price("apollo.search")
+
+            def decode(body):
+                results = body.get("organizations") or body.get("accounts") or []
+                companies = [
+                    {
+                        "domain": c.get("primary_domain") or c.get("website_url"),
+                        "name": c.get("name"),
+                        "industry": c.get("industry"),
+                        "location": c.get("raw_address")
+                        or c.get("city")
+                        or c.get("country"),
+                        "employees": c.get("estimated_num_employees"),
+                        "funding": c.get("total_funding"),
+                    }
+                    for c in results
+                ]
+                return Result({"companies": companies}, cost)
+
+            return decode
+
+        return self._call(
+            "apollo",
+            "https://api.apollo.io/api/v1/mixed_companies/search",
+            filters,
+            prepare,
+        )
+
     def enrich(self, provider, domain):
         if provider not in ("apollo", "hunter"):
             raise ProviderError("Unknown company provider")
