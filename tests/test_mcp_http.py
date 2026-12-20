@@ -212,3 +212,41 @@ def test_company_preview_sends_only_given_filters(monkeypatch):
     monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
     actions.preview_company_search(location="London")
     assert sent[0] == ("POST", "/company-search/preview", {"location": "London", "page": 1, "limit": 25})
+
+
+def test_schedule_alert_and_recipe_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("schedule_refresh", {"table_id": 4, "frequency": "daily", "budget": "1"}),
+        ("cancel_schedule", {"table_id": 4}),
+        ("list_alerts", {"table_id": 4}),
+        ("list_recipes", {}),
+        ("import_recipe", {"table_id": 4, "yaml_text": "version: 1"}),
+        ("export_recipe", {"table_id": 4}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/tables/4/schedule", "/v1/tables/4/alerts", "/v1/recipes", "/v1/tables/4/recipe"):
+        assert (path, "Bearer " + GOOD) in seen
+
+
+def test_recipe_export_returns_yaml_text(monkeypatch):
+    import httpx
+
+    from clients import actions
+
+    def handler(request):
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, text="version: 1\n")
+
+    real = httpx.Client
+    monkeypatch.setattr(
+        actions.httpx,
+        "Client",
+        lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handler)}),
+    )
+    assert actions.export_recipe(3) == "version: 1\n"
+    assert actions.cancel_schedule(3) == {}
