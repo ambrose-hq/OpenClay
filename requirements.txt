@@ -131,3 +131,5 @@ email-validator==2.4.0
     # via -r requirements.in
 pyjwt==2.15.1
     # via -r requirements.in
+pyyaml==6.0.5
+    # via -r requirements.in

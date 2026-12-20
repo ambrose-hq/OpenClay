@@ -15,6 +15,7 @@ from api.keys import router as keys
 from api.limits import limit_requests
 from api.oauth import router as oauth
 from api.partners import router as partners
+from api.recipe_files import router as recipe_files
 from api.requests import Replay, replay_response, replay_writes
 from api.runs import router as runs
 from api.scenarios import router as scenarios
@@ -42,7 +43,15 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
         resource, dependencies=[Depends(authenticate)], include_in_schema=False
     )
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
-for resource in (integrations, partners, webhooks, blame, company_search, schedule):
+for resource in (
+    integrations,
+    partners,
+    webhooks,
+    blame,
+    company_search,
+    schedule,
+    recipe_files,
+):
     app.include_router(resource, dependencies=[Depends(authenticate)])
 
 
