@@ -1,5 +1,6 @@
 """Plan a batch at a time. A dependent column waits for its entire upstream stage."""
 
+from datetime import datetime
 from graphlib import CycleError, TopologicalSorter
 
 from sqlalchemy import select, tuple_
@@ -181,6 +182,13 @@ def start(db, table_id, options):
     return run
 
 
+def stale(run, current):
+    cutoff = run.scope.get("refresh_before")
+    return bool(cutoff) and (
+        current is None or current.created_at <= datetime.fromisoformat(cutoff)
+    )
+
+
 def enqueue(db, run):
     state = run.checkpoint.copy()
     stages = run.scope["stages"]
@@ -243,7 +251,7 @@ def enqueue(db, run):
                         status="unsupported",
                     )
                 )
-            elif current and current.input_hash == digest:
+            elif current and current.input_hash == digest and not stale(run, current):
                 state["skipped"] += 1
             else:
                 jobs.append(
@@ -255,7 +263,7 @@ def enqueue(db, run):
                     )
                 )
         # Reverting a recipe or row edit may make an older result current again.
-        if jobs:
+        if jobs and not run.scope.get("refresh_before"):
             prior = db.execute(
                 select(CellRun.row_id, CellRun.id)
                 .where(

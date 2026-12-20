@@ -6,10 +6,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.credentials import CredentialError
-from shared.events import end_run
+from shared.events import changed, end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run
 from shared.provider_runtime import LostResponse, ProviderError, Result
-from shared.runs import SegmentConflict, enqueue, inputs, latest, reserved, row_stage
+from shared.runs import (
+    SegmentConflict,
+    enqueue,
+    inputs,
+    latest,
+    reserved,
+    row_stage,
+    stale,
+)
 from shared.sandbox import ProviderMode
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
@@ -25,6 +33,7 @@ class Meter(ProviderMode):
     """Reserve before dispatch. Never silently repeat an ambiguous paid request."""
 
     def __init__(self, db, run, job):
+        self.refresh_before = run.scope.get("refresh_before")
         self.test_mode = run.scope.get("test_mode", False)
         self.bind = db.get_bind()
         self.workspace_id = job.workspace_id
@@ -53,7 +62,10 @@ class Meter(ProviderMode):
         # dies before writing the cell. The job lock excludes other consumers.
         with Session(
             self.bind,
-            info={"workspace_id": self.workspace_id},
+            info={
+                "workspace_id": self.workspace_id,
+                "refresh_before": self.refresh_before,
+            },
             expire_on_commit=False,
             join_transaction_mode="create_savepoint",
         ) as ledger:
@@ -178,7 +190,11 @@ def process_job(db, job, execute):
         digest, fields, parents = inputs(row, stage, spec, history)
         if digest != job.input_hash:
             raise Pause("inputs changed; start a new run")
-        if column.id in history and history[column.id].input_hash == digest:
+        if (
+            column.id in history
+            and history[column.id].input_hash == digest
+            and not stale(run, history[column.id])
+        ):
             job.status = "skipped"
         else:
             citations = []
@@ -199,21 +215,23 @@ def process_job(db, job, execute):
                 )
             else:
                 value, mode = execute(spec, stage["params"], fields, parents, meter)
-            db.add(
-                CellRun(
-                    table_id=row.table_id,
-                    row_id=row.id,
-                    column_id=column.id,
-                    input_hash=digest,
-                    recipe_version_hash=stage["version"],
-                    segment=stage.get("segment"),
-                    value=value,
-                    mode=mode,
-                    model=spec.get("model"),
-                    evidence_ids=citations,
-                    cost=meter.cost,
-                )
+            result = CellRun(
+                table_id=row.table_id,
+                row_id=row.id,
+                column_id=column.id,
+                input_hash=digest,
+                recipe_version_hash=stage["version"],
+                segment=stage.get("segment"),
+                value=value,
+                mode=mode,
+                model=spec.get("model"),
+                evidence_ids=citations,
+                cost=meter.cost,
             )
+            db.add(result)
+            if meter.refresh_before:
+                db.flush()
+                changed(db, run, history.get(column.id), result)
             job.status = "done"
     except Pause as exc:
         pause = str(exc)
