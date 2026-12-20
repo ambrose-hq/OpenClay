@@ -954,7 +954,9 @@
               "openai",
               "anthropic",
               "serper",
-              "pdl"
+              "pdl",
+              "apollo",
+              "hunter"
             ],
             "title": "Provider",
             "type": "string"
@@ -1353,7 +1355,9 @@
             "enum": [
               "web",
               "pdl",
-              "input"
+              "input",
+              "apollo",
+              "hunter"
             ],
             "title": "Source",
             "type": "string"
@@ -1375,6 +1379,28 @@
               }
             ],
             "title": "Value Type"
+          },
+          "waterfall": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "pdl",
+                    "apollo",
+                    "hunter",
+                    "web"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waterfall"
           }
         },
         "required": [

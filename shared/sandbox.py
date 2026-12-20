@@ -44,6 +44,9 @@ class Synthetic:
             }
         )
 
+    def enrich(self, provider, domain):
+        return self.company(provider + ":" + domain)
+
     def search(self, query):
         return Result(
             {"results": [{"url": "https://example.invalid/" + content_hash(query)}]}

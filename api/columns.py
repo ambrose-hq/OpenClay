@@ -31,7 +31,10 @@ class Research(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Name
     prompt: str = Field(min_length=1, max_length=1500)
-    source: Literal["web", "pdl", "input"] = "web"
+    source: Literal["web", "pdl", "input", "apollo", "hunter"] = "web"
+    waterfall: list[Literal["pdl", "apollo", "hunter", "web"]] | None = Field(
+        None, min_length=1, max_length=4
+    )
     input_field: str
     value_type: Literal["number", "bool", "string", "date", "list"] | None = None
     model: str = Field(
@@ -78,11 +81,22 @@ def research_spec(body, table):
         "source": body.source,
         "tools": [body.source],
     }
-    if body.source == "web":
+    order = body.waterfall or [body.source]
+    if body.waterfall:
+        if len(set(order)) != len(order) or (
+            "source" in body.model_fields_set and order[0] != body.source
+        ):
+            raise HTTPException(
+                422, "Use unique providers and put the selected source first"
+            )
+        spec.update(source=order[0], waterfall=order, tools=order)
+    if "web" in order:
         spec.update(
             model=body.model, provider=body.provider, tools=["search", "fetch", "chat"]
         )
-    if body.source == "pdl":
+    if body.waterfall:
+        spec["tools"] = order
+    if set(order) & {"pdl", "apollo", "hunter"}:
         field = next(
             (
                 field
@@ -98,7 +112,8 @@ def research_spec(body, table):
         )
         if not field:
             raise HTTPException(
-                422, "Choose employee count, industry, funding or location for PDL"
+                422,
+                "Choose employee count, industry, funding or location for company enrichment",
             )
         spec["field"] = field
         if not body.value_type and field in ("employee_count", "total_funding_raised"):

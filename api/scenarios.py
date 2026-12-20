@@ -259,11 +259,12 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             else:
                 missing.append(name)
             if cid not in parents:
-                providers = {
-                    "web": ["serper", source.get("provider")],
-                    "pdl": ["pdl"],
-                    "input": [],
-                }.get(source.get("source"), ["unknown"])
+                providers = []
+                for kind in source.get("waterfall", [source.get("source")]):
+                    if kind == "web":
+                        providers.extend(["serper", source.get("provider")])
+                    elif kind != "input":
+                        providers.append(kind)
                 for provider in [] if meter.test_mode else providers:
                     if provider not in rates:
                         unknown += 1
