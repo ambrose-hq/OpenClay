@@ -30,6 +30,7 @@ from shared.provider_runtime import LostResponse, ProviderError
 from shared.runs import SegmentConflict, inputs, segment_rule
 from shared.sandbox import ProviderMode, enabled
 from shared.similar import examples
+from shared.targets import alternatives
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_id
 from worker.reasoning import judge
@@ -39,6 +40,7 @@ router = APIRouter()
 
 
 class Draft(BaseModel):
+    target_count: int | None = Field(None, ge=1, le=1000000)
     name: str = Field(min_length=1, max_length=150)
     criterion: Reasoning
     budget: Money = Decimal(0)
@@ -403,6 +405,11 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         refresh_cost=str(refresh_cost),
         refresh_estimate=None if unknown else str(estimate),
     )
+    if target := meta.get("target_count"):
+        summary["target_count"] = target
+        summary["options"] = alternatives(
+            target, summary["after"], details, spec, meta["params"], specs, meter
+        )
     scenario.versions = {
         **meta,
         "details": details,
@@ -455,6 +462,7 @@ def simulate(table_id: int, body: Draft, db: Database):
         name=body.name,
         versions={
             "column": target.name,
+            "target_count": body.target_count,
             "stamp": stamp,
             "spec": spec,
             "version": version(db, spec),

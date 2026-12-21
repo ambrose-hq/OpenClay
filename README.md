@@ -520,3 +520,14 @@ It matches stored `industry` and `employees` facts. Headcount bands begin at
 column depending on both facts to include up to three corrected examples
 from the same recipe version in new judgments. Only industry, headcount and
 the corrected boolean enter the metered prompt. Existing answers stay cached.
+
+### When Simulate falls short
+
+Add a positive integer `target_count` to POST `/v1/tables/{table_id}/simulate`.
+The summary includes options when the result is below target. A threshold
+option identifies a single change and the exact rows gained from known facts.
+For literal thresholds, use the returned formula and set its trial variable
+to the proposed value. A research option lists outstanding rows, without
+assuming they will qualify. Its cost sums configured fixed prices across
+the waterfall. Unknown or variable costs return null. The accept option
+keeps the current result. Generating options never calls a provider.
