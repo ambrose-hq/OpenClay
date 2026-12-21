@@ -554,3 +554,14 @@ the snapshot. Only its digest is saved. GET the same endpoint to find IDs,
 then DELETE `/v1/tables/{table_id}/reports/{report_id}` to revoke access.
 Public responses contain domains, short explanations and source sites or
 source categories. Raw provider URLs, prompts and notes stay private.
+
+### API examples and company notes
+
+The [regional suppliers walkthrough](docs/examples/README.md) includes
+generated request and response pairs. The [TypeScript client](sdk/README.md)
+covers tables, columns, runs, previews and cell history.
+
+PUT `{"text":"Follow up in March"}` to `/v1/account-notes/example.org`
+to save a workspace note. GET reads it and DELETE removes it. Grid rows
+show `account_note` for domain keys and common domain or website headers
+in text imports. Imports, lookups and runs never write notes.

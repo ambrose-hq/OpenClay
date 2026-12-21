@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/scenarios/203/undo",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "status": "draft"
+    }
+  }
+}

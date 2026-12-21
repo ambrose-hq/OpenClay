@@ -16,6 +16,7 @@ from api.grid import router as grid
 from api.integrations import router as integrations
 from api.keys import router as keys
 from api.limits import limit_requests
+from api.notes import router as notes
 from api.oauth import router as oauth
 from api.partners import router as partners
 from api.recipe_files import router as recipe_files
@@ -54,6 +55,7 @@ for resource in (
     corrections,
     similar,
     reports,
+    notes,
     integrations,
     partners,
     webhooks,

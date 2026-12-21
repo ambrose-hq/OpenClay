@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/tables/645/schedule",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "budget": "0",
+      "cell_budget": "0",
+      "frequency": "weekly",
+      "column_ids": [],
+      "alert_if": null,
+      "next_run": "2026-12-28T15:56:19.720034Z",
+      "test_mode": true
+    }
+  }
+}

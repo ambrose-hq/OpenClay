@@ -1,0 +1,100 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/tables/645",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "name": "Regional suppliers",
+      "fields": [
+        "domain",
+        "count"
+      ],
+      "columns": [
+        {
+          "id": 943,
+          "name": "employees",
+          "kind": "research"
+        },
+        {
+          "id": 944,
+          "name": "fit",
+          "kind": "reasoning"
+        },
+        {
+          "id": 945,
+          "name": "contacts",
+          "kind": "research"
+        }
+      ],
+      "rows": [
+        {
+          "account_note": null,
+          "id": 71790,
+          "inputs": {
+            "count": "430",
+            "domain": "north.example"
+          },
+          "tags": [],
+          "values": {
+            "943": 430,
+            "945": [
+              {
+                "cost": "0",
+                "name": "Test Contact",
+                "email": "test-7252@example.invalid",
+                "title": "Head of Sales",
+                "source": "hunter",
+                "confidence": 100
+              }
+            ],
+            "944": true
+          }
+        },
+        {
+          "account_note": null,
+          "id": 71791,
+          "inputs": {
+            "count": "150",
+            "domain": "south.example"
+          },
+          "tags": [],
+          "values": {
+            "943": 150,
+            "945": [
+              {
+                "cost": "0",
+                "name": "Test Contact",
+                "email": "test-328@example.invalid",
+                "title": "Head of Sales",
+                "source": "hunter",
+                "confidence": 100
+              }
+            ],
+            "944": false
+          }
+        }
+      ],
+      "run": {
+        "id": 673,
+        "status": "completed",
+        "budget": "0E-8",
+        "cell_budget": "0",
+        "done": 6,
+        "failed": 0,
+        "total": 6,
+        "skipped": 0,
+        "unsupported": 0,
+        "spent": "0",
+        "bad": 0,
+        "stage": 3,
+        "offset": 0,
+        "sampled": 0,
+        "reserved": "0"
+      },
+      "scenarios": []
+    }
+  }
+}

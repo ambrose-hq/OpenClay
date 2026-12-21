@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/scenarios/203/apply",
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "status": "applied",
+      "rows": 2
+    }
+  }
+}

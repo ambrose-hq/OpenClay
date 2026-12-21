@@ -1,0 +1,15 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/v1/account-notes/north.example",
+    "body": {
+      "text": "Arrange follow-up in March."
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "text": "Arrange follow-up in March."
+    }
+  }
+}

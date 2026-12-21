@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/tables/645/contacts",
+    "body": {
+      "name": "contacts",
+      "input_field": "domain",
+      "role": "Head of Sales"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": 945,
+      "name": "contacts",
+      "spec": {
+        "type": "research",
+        "source": "contacts",
+        "value_type": "list",
+        "role": "Head of Sales",
+        "prompt": "Head of Sales",
+        "fact_key": "contacts",
+        "inputs": [
+          "domain"
+        ],
+        "providers": [
+          "hunter",
+          "apollo"
+        ],
+        "limit": 1,
+        "tools": [
+          "hunter",
+          "apollo"
+        ]
+      },
+      "params": {},
+      "version": "cd6614165eadaa04005aee8caa8a8774cb8504ca64b81d5cd5066bfff5fc0a44"
+    }
+  }
+}

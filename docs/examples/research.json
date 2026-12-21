@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/tables/645/research",
+    "body": {
+      "name": "employees",
+      "input_field": "count",
+      "source": "input",
+      "prompt": "Employee count"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": 943,
+      "name": "employees",
+      "spec": {
+        "type": "research",
+        "prompt": "Employee count",
+        "fact_key": "employees",
+        "value_type": "number",
+        "inputs": [
+          "count"
+        ],
+        "source": "input",
+        "tools": [
+          "input"
+        ]
+      },
+      "params": {},
+      "version": "11306344e2fca9072395baef843829b59ae961b61ce509b0497ef13b540800ad"
+    }
+  }
+}

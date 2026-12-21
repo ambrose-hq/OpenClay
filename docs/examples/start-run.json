@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/tables/645/runs",
+    "body": {
+      "budget": "0",
+      "cell_budget": "0"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": 673,
+      "status": "running",
+      "budget": "0",
+      "cell_budget": "0",
+      "done": 0,
+      "failed": 0,
+      "total": 6,
+      "skipped": 0,
+      "unsupported": 0,
+      "spent": "0",
+      "stage": 0,
+      "offset": 2,
+      "sampled": 0,
+      "bad": 0
+    }
+  }
+}

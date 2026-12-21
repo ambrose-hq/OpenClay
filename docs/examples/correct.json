@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/v1/tables/645/cells/71790/943/correction",
+    "body": {
+      "value": 420,
+      "reason": "Supplier confirmed the count"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 91487,
+      "value": 420,
+      "date": "2026-12-21T15:56:19.463609Z",
+      "change": {
+        "kind": "user_correction",
+        "user_id": 382,
+        "original_id": 91481,
+        "original": 430,
+        "previous_id": 91481,
+        "reason": "Supplier confirmed the count"
+      }
+    }
+  }
+}
