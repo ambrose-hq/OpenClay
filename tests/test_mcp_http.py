@@ -275,3 +275,29 @@ def test_clay_import_tools(api):
         assert not call["isError"]
     for path in ("/v1/import/clay/preview", "/v1/import/clay"):
         assert (path, "Bearer " + GOOD) in seen
+
+
+def test_correction_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("correct_answer", {"table_id": 4, "row_id": 7, "column_id": 2, "value": 150, "reason": "Confirmed by phone"}),
+        ("remove_correction", {"table_id": 4, "row_id": 7, "column_id": 2}),
+        ("column_accuracy", {"table_id": 4}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/tables/4/cells/7/2/correction", "/v1/tables/4/accuracy"):
+        assert (path, "Bearer " + GOOD) in seen
+
+
+def test_goal_preview_sends_model_options_only_when_asked(monkeypatch):
+    from clients import actions
+
+    sent = []
+    monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
+    actions.preview_table_from_goal("fintechs")
+    actions.preview_table_from_goal("fintechs", use_model=True, budget="0.05")
+    assert sent[0][2] == {"goal": "fintechs"}
+    assert sent[1][2] == {"goal": "fintechs", "use_model": True, "budget": "0.05"}

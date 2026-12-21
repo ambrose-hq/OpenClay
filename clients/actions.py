@@ -331,9 +331,12 @@ def export_recipe(table_id: int):
     return request("GET", f"/tables/{table_id}/recipe")
 
 
-def preview_table_from_goal(goal: str):
-    """Propose columns for a plain-English goal, such as "software companies with 50 to 200 employees hiring engineers and the head of sales". Creates nothing. Returns preview_id for create_table_from_goal."""
-    return request("POST", "/builder/preview", {"goal": goal})
+def preview_table_from_goal(goal: str, use_model: bool = False, budget: str = "0"):
+    """Propose columns for a plain-English goal, such as "software companies with 50 to 200 employees hiring engineers and the head of sales". Creates nothing. Returns preview_id for create_table_from_goal. By default it is free and uses keyword rules; use_model=True asks the workspace's AI model instead, charged within budget (USD), and falls back to the rules if the model's answer is invalid."""
+    body = {"goal": goal}
+    if use_model:
+        body |= {"use_model": True, "budget": budget}
+    return request("POST", "/builder/preview", body)
 
 
 def create_table_from_goal(
@@ -364,6 +367,24 @@ def import_clay(csv_text: str, name: str = "Clay export", key_field: str | None 
     if key_field is not None:
         body["key_field"] = key_field
     return request("POST", "/import/clay", body)
+
+
+def correct_answer(table_id: int, row_id: int, column_id: int, value: bool | int | float | str, reason: str | None = None):
+    """Replace one cell's answer with a value the user knows is right, with an optional reason. It must match the column's answer type. Runs, scheduled refreshes and simulate keep it until remove_correction."""
+    body = {"value": value}
+    if reason is not None:
+        body["reason"] = reason
+    return request("PUT", f"/tables/{table_id}/cells/{row_id}/{column_id}/correction", body)
+
+
+def remove_correction(table_id: int, row_id: int, column_id: int):
+    """Undo a correction: restore the original answer and let refreshes update the cell again."""
+    return request("DELETE", f"/tables/{table_id}/cells/{row_id}/{column_id}/correction")
+
+
+def column_accuracy(table_id: int):
+    """For each column: how many cells have an answer and how many of those users corrected."""
+    return request("GET", f"/tables/{table_id}/accuracy")
 
 
 operations = [
@@ -401,4 +422,7 @@ operations = [
     create_table_from_goal,
     preview_clay_import,
     import_clay,
+    correct_answer,
+    remove_correction,
+    column_accuracy,
 ]
