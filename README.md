@@ -565,3 +565,19 @@ PUT `{"text":"Follow up in March"}` to `/v1/account-notes/example.org`
 to save a workspace note. GET reads it and DELETE removes it. Grid rows
 show `account_note` for domain keys and common domain or website headers
 in text imports. Imports, lookups and runs never write notes.
+
+### Share researched accounts with another workspace
+
+1. A source owner session sends POST `/v1/account-shares` with `table_id`,
+   `target_workspace_id`, `row_ids` (up to 500) and `column_ids` (up to 30).
+   Select only answers intended for that recipient, including any contact data.
+2. Both owners can list invitations and the consent history with GET
+   `/v1/account-shares`. The receiving owner accepts via POST
+   `/v1/account-shares/{id}/accept`.
+3. Authenticated recipients can GET `/v1/account-shares/{id}` for the fixed,
+   read-only snapshot. It includes answer values, correction flags, source
+   references, dates and web quotes. It gives no access to the source table.
+4. Either owner can DELETE `/v1/account-shares/{id}` to decline or revoke.
+   This clears the payload and preserves the consent timeline. Source table
+   deletion also withdraws access. Revocation cannot erase copies a recipient
+   has already saved.

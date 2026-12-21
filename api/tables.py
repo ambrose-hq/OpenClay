@@ -38,6 +38,7 @@ def delete_table(table_id: int, confirm: str, db: Database):
     from sqlalchemy import delete, select, text
 
     from api.columns import editable
+    from api.shares import withdraw_table
     from shared.models import (
         Cell,
         CellRun,
@@ -79,5 +80,6 @@ def delete_table(table_id: int, confirm: str, db: Database):
     )
     for model in (CellRun, Evidence, Run, Scenario, Column, Row):
         db.execute(delete(model).filter_by(table_id=table_id))
+    withdraw_table(db, table_id)
     db.delete(table)
     db.commit()
