@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/tables/645/reasoning",
+    "body": {
+      "name": "fit",
+      "formula": "employees >= 200"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": 944,
+      "name": "fit",
+      "spec": {
+        "type": "reasoning",
+        "inputs": [],
+        "formula": "employees >= 200",
+        "depends_on": [
+          "employees"
+        ]
+      },
+      "params": {},
+      "version": "bf18b261a5195cccef241d2c17f062eacaf11a6620d66ae5880fa3c206576d98"
+    }
+  }
+}

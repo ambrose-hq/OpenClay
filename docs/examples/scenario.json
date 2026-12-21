@@ -1,0 +1,115 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/scenarios/203",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 203,
+      "name": "Broader list",
+      "table_id": 645,
+      "status": "draft",
+      "column": "fit",
+      "spec": {
+        "type": "reasoning",
+        "inputs": [],
+        "formula": "employees >= 175",
+        "depends_on": [
+          "employees"
+        ]
+      },
+      "params": {},
+      "summary": {
+        "new": 0,
+        "out": 1,
+        "kept": 1,
+        "after": 1,
+        "total": 2,
+        "before": 1,
+        "dropped": 0,
+        "options": [
+          {
+            "cost": "0",
+            "fact": "employees",
+            "kind": "threshold",
+            "value": 150,
+            "gained": 1,
+            "current": 175,
+            "formula": "employees >= trial_threshold",
+            "row_ids": [
+              71791
+            ],
+            "variable": "trial_threshold",
+            "parameter": null
+          },
+          {
+            "cost": "0",
+            "kind": "accept",
+            "count": 1
+          }
+        ],
+        "refresh": 0,
+        "reused_pct": 100.0,
+        "replay_cost": "0",
+        "formula_cost": "0",
+        "refresh_cost": "0",
+        "target_count": 2,
+        "tipping_points": [
+          {
+            "fact": "employees",
+            "current": 175,
+            "formula": "employees >= trial_threshold",
+            "maximum": 430,
+            "minimum": 151,
+            "decrease": {
+              "lost": 0,
+              "gained": 1,
+              "first_change": 150
+            },
+            "increase": {
+              "lost": 1,
+              "gained": 0,
+              "first_change": 431
+            },
+            "variable": "trial_threshold",
+            "parameter": null
+          }
+        ],
+        "refresh_estimate": "0",
+        "replaced_segments": []
+      },
+      "rows": [
+        {
+          "key": "north.example",
+          "mode": "formula",
+          "after": true,
+          "facts": {
+            "employees": 430
+          },
+          "before": true,
+          "change": "kept",
+          "row_id": 71790,
+          "missing": [],
+          "criterion": "employees >= 175",
+          "before_rule": "default"
+        },
+        {
+          "key": "south.example",
+          "mode": "formula",
+          "after": false,
+          "facts": {
+            "employees": 150
+          },
+          "before": false,
+          "change": "out",
+          "row_id": 71791,
+          "missing": [],
+          "criterion": "employees >= 175",
+          "before_rule": "default"
+        }
+      ]
+    }
+  }
+}

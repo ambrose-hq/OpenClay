@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from api.columns import Database
 from api.contracts import Grid, Named, Observation
+from api.notes import add_notes
 from api.paging import Paging
 from api.runs import summary
 from shared.models import Cell, CellRun, Column, Evidence, Row, Run, Scenario, Table
@@ -52,6 +53,7 @@ def grid(table_id: int, db: Database, page=None):
         r.id: {"id": r.id, "inputs": r.inputs, "tags": r.segment_tags, "values": {}}
         for r in (page.trim(items) if page else items)
     }
+    add_notes(db, table, rows)
     for row, col, value in db.execute(
         select(Cell.row_id, Cell.column_id, CellRun.value)
         .join(CellRun, Cell.latest_run_id == CellRun.id)

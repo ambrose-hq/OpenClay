@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/tables",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "id": 645,
+        "name": "Regional suppliers"
+      },
+      {
+        "id": 644,
+        "name": "Backlog"
+      }
+    ]
+  }
+}

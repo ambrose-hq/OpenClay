@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/tables/645/cells/71790/943/correction",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 91488,
+      "value": 430,
+      "date": "2026-12-21T15:56:19.463609Z",
+      "change": {
+        "kind": "correction_removed",
+        "user_id": 382,
+        "original_id": 91481,
+        "original": 430,
+        "previous_id": 91487,
+        "reason": null
+      }
+    }
+  }
+}

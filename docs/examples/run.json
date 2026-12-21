@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/runs/673",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 673,
+      "status": "completed",
+      "budget": "0E-8",
+      "cell_budget": "0",
+      "done": 6,
+      "failed": 0,
+      "total": 6,
+      "skipped": 0,
+      "unsupported": 0,
+      "spent": "0",
+      "bad": 0,
+      "stage": 3,
+      "offset": 0,
+      "sampled": 0,
+      "reserved": "0"
+    }
+  }
+}

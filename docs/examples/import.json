@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/tables/import",
+    "body": {
+      "name": "Regional suppliers",
+      "csv_text": "Domain,Count\nnorth.example,430\nsouth.example,150",
+      "mapping": {
+        "Domain": "domain",
+        "Count": "count"
+      },
+      "row_key_field": "domain"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "table_id": 645,
+      "inserted": 2,
+      "duplicate_lines": [],
+      "invalid_rows": []
+    }
+  }
+}

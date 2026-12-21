@@ -633,3 +633,12 @@ class ClientReport(WorkspaceOwned, Base):
             ondelete="CASCADE",
         ),
     )
+
+
+class AccountNote(WorkspaceOwned, Base):
+    __tablename__ = "account_notes"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id"), primary_key=True
+    )
+    domain: Mapped[str] = mapped_column(primary_key=True)
+    text: Mapped[str]

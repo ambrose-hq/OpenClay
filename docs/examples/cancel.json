@@ -1,0 +1,11 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/tables/645/schedule",
+    "body": null
+  },
+  "response": {
+    "status": 204,
+    "body": null
+  }
+}

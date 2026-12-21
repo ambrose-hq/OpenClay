@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/tables/645/accuracy",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "column_id": 943,
+        "column": "employees",
+        "answered": 2,
+        "corrected": 1,
+        "uncorrected_fraction": 0.5
+      },
+      {
+        "column_id": 944,
+        "column": "fit",
+        "answered": 2,
+        "corrected": 0,
+        "uncorrected_fraction": 1.0
+      },
+      {
+        "column_id": 945,
+        "column": "contacts",
+        "answered": 2,
+        "corrected": 0,
+        "uncorrected_fraction": 1.0
+      }
+    ]
+  }
+}

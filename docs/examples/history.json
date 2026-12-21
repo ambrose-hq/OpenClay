@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/tables/645/cells/71790/943",
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "change": {
+          "kind": "user_correction",
+          "reason": "Supplier confirmed the count",
+          "user_id": 382,
+          "original": 430,
+          "original_id": 91481,
+          "previous_id": 91481
+        },
+        "id": 91487,
+        "current": true,
+        "rule": "default",
+        "value": 420,
+        "date": "2026-12-21T15:56:19.463609Z",
+        "scenario": null,
+        "mode": "replay",
+        "model": null,
+        "cost": "0E-8",
+        "evidence": []
+      },
+      {
+        "change": {
+          "kind": "initial"
+        },
+        "id": 91481,
+        "current": false,
+        "rule": "default",
+        "value": 430,
+        "date": "2026-12-21T15:56:19.463609Z",
+        "scenario": null,
+        "mode": "refresh",
+        "model": null,
+        "cost": "0E-8",
+        "evidence": [
+          {
+            "url": "input:count",
+            "quote": "430",
+            "provider": "test",
+            "date": "2026-12-21T15:56:19.599745Z"
+          }
+        ]
+      }
+    ]
+  }
+}

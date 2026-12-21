@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/tables",
+    "body": {
+      "name": "Backlog",
+      "row_key_field": "domain",
+      "key_type": "domain"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "table_id": 644
+    }
+  }
+}
