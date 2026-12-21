@@ -542,3 +542,15 @@ Whole-number settings against integer facts move in steps of one. Decimal
 settings use adjacent representable values. Missing facts and pinned
 judgments do not move the boundaries. Repeated parameters and model
 judgments do not get a single-threshold recommendation.
+
+### Read-only client reports
+
+An owner session can POST a reasoning `column_id` to
+`/v1/tables/{table_id}/reports` to snapshot the accounts that passed.
+For text imports set `domain_field` to a domain column. Links default to
+seven days. Set `expires_in_hours` from 1 to 720. Share the returned
+`/report#...` path on the web app origin. Anyone with the link can read
+the snapshot. Only its digest is saved. GET the same endpoint to find IDs,
+then DELETE `/v1/tables/{table_id}/reports/{report_id}` to revoke access.
+Public responses contain domains, short explanations and source sites or
+source categories. Raw provider URLs, prompts and notes stay private.
