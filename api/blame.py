@@ -34,6 +34,7 @@ class Explanation(BaseModel):
     confirmed: bool
     replays: int
     reasons: list[dict]
+    reasons_total: int
 
 
 @router.post("/tables/{table_id}/blame", response_model=Explanation)

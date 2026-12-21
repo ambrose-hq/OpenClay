@@ -55,3 +55,17 @@ def test_corrected_formula_survives_apply_and_rerun(client, db):
     assert after["skipped"] == 2
     assert client.get(url).json()[0]["value"] is False
     assert compare(client, t, b["id"], before["id"], after["id"]).json()["delta"] == -1
+
+
+def test_user_supplied_first_answer(client, db):
+    t, a, _b, _ = setup(client)
+    row = db.scalar(select(Row.id).filter_by(table_id=t))
+    cell = f"/v1/tables/{t}/cells/{row}/{a['id']}"
+    path = cell + "/correction"
+    assert client.put(path, json={"value": 150}).json()["change"]["original"] is None
+    assert client.put(path, json={"value": 155}).json()["change"]["original"] is None
+    assert preview(client, t, 100)["summary"]["after"] == 1
+    assert client.delete(path).json()["value"] is None
+    assert not any(r["current"] for r in client.get(cell).json())
+    assert run(client, db, t)["done"] == 2
+    assert client.get(cell).json()[0]["value"] == 430

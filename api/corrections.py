@@ -2,11 +2,11 @@
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from api.auth import Auth, Database
 from api.columns import editable
-from shared.models import Cell, CellRun, Column, Table
+from shared.models import Cell, CellRun, Column, Row, Table
 from shared.workspaces import recipe_spec
 from worker.research import Unsupported, typed
 
@@ -30,43 +30,50 @@ def record(db, auth, table_id, row_id, column_id, body):
             Cell.column_id == column_id,
         )
     )
-    if not current:
-        raise HTTPException(404, "Unknown answer")
-    original = (
-        db.get(CellRun, current.change["original_id"]) if current.corrected else current
-    )
+    column = db.scalar(select(Column).filter_by(id=column_id, table_id=table_id))
+    if not column or not db.scalar(
+        select(Row.id).filter_by(id=row_id, table_id=table_id)
+    ):
+        raise HTTPException(404, "Unknown cell")
+    original = current
+    if current and current.corrected:
+        oid = current.change["original_id"]
+        original = db.get(CellRun, oid) if oid else None
+    version = original.recipe_version_hash if original else column.recipe_version_hash
     if body:
-        spec = recipe_spec(db, original.recipe_version_hash)
+        spec = recipe_spec(db, version)
         try:
             value = typed(spec.get("value_type", "bool"), body.value)
         except (Unsupported, OverflowError):
             raise HTTPException(422, "Use the column's answer type") from None
     else:
-        if not current.corrected:
+        if not current or not current.corrected:
             raise HTTPException(409, "No current correction")
-        value = original.value
+        value = original.value if original else None
     item = CellRun(
         table_id=table_id,
         row_id=row_id,
         column_id=column_id,
-        recipe_version_hash=original.recipe_version_hash,
-        segment=original.segment,
-        input_hash=original.input_hash,
+        recipe_version_hash=version,
+        segment=original.segment if original else None,
+        input_hash=original.input_hash if original else "manual",
         value=value,
         cost=0,
         mode="replay",
-        evidence_ids=[] if body else original.evidence_ids,
+        evidence_ids=[] if body or not original else original.evidence_ids,
         change={
             "kind": "user_correction" if body else "correction_removed",
             "user_id": auth[0]["user"]["id"] if auth else "local",
-            "original_id": original.id,
-            "original": original.value,
-            "previous_id": current.id,
+            "original_id": original.id if original else None,
+            "original": original.value if original else None,
+            "previous_id": current.id if current else None,
             "reason": body.reason if body else None,
         },
     )
     db.add(item)
     db.flush()
+    if not original and not body:
+        db.execute(delete(Cell).filter_by(row_id=row_id, column_id=column_id))
     result = {
         "id": item.id,
         "value": value,
