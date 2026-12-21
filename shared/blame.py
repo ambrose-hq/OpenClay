@@ -250,14 +250,22 @@ def compare(db, before, after, target, metric):
     changed = [
         int(r) for r, a, b in zip(rows, baseline, expected, strict=True) if a != b
     ]
+    reasons = []
+    total = 0
+    for row in rows:
+        for cid in columns:
+            reason = new.reasons.get((row, cid))
+            if (
+                reason
+                and reason.get("kind") != "initial"
+                and reason != old.reasons.get((row, cid))
+            ):
+                total += 1
+                if len(reasons) < 500:
+                    reasons.append({"row_id": int(row), "column_id": cid, **reason})
     return {
-        "reasons": [
-            {"row_id": int(row), "column_id": cid, **reason}
-            for (row, cid), reason in new.reasons.items()
-            if reason
-            and reason.get("kind") != "initial"
-            and reason != old.reasons.get((row, cid))
-        ],
+        "reasons": reasons,
+        "reasons_total": total,
         "metric": metric,
         "before": sum(baseline),
         "after": sum(expected),

@@ -166,7 +166,10 @@ def test_two_thousand_rows_filter_edited_and_unrelated_changes(monkeypatch):
             self.rows = {str(i): [str(i), []] for i in range(2001)}
             self.rows["2000"][0] = str(self.threshold)
             self.values = {}
-            self.reasons = {}
+            self.reasons = {
+                (str(i), 2): {"kind": "criteria_change", "previous_id": self.threshold}
+                for i in range(2001)
+            }
             for i in range(2001):
                 self.values[str(i), 1] = i
                 self.values[str(i), 2] = i >= self.threshold
@@ -189,6 +192,7 @@ def test_two_thousand_rows_filter_edited_and_unrelated_changes(monkeypatch):
         2,
         "passed",
     )
+    assert len(report["reasons"]) == 500 and report["reasons_total"] == 2000
     assert report["rows_compared"] == 2000 and report["excluded_rows"] == 1
     assert report["delta"] == -350 and len(report["sample_row_ids"]) == 20
     assert [change["field"] for change in report["changes"]] == ["params.n"]

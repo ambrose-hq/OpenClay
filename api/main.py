@@ -24,6 +24,7 @@ from api.runs import router as runs
 from api.scenarios import router as scenarios
 from api.schedule import router as schedule
 from api.signin import router as signin
+from api.similar import router as similar
 from api.spec import publish
 from api.tables import router as tables
 from api.webhooks import router as webhooks
@@ -48,6 +49,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
 for resource in (
     corrections,
+    similar,
     integrations,
     partners,
     webhooks,
