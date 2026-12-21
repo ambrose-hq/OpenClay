@@ -18,7 +18,8 @@ def stale_rows(db, table_id, columns, cutoff):
         .where(
             CellRun.table_id == table_id,
             Cell.column_id.in_(columns),
-            CellRun.created_at > cutoff,
+            (CellRun.created_at > cutoff)
+            | (CellRun.change["kind"].astext == "user_correction"),
         )
     ):
         fresh.setdefault(row, set()).add(col)

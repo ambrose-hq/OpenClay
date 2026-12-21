@@ -166,6 +166,7 @@ def test_two_thousand_rows_filter_edited_and_unrelated_changes(monkeypatch):
             self.rows = {str(i): [str(i), []] for i in range(2001)}
             self.rows["2000"][0] = str(self.threshold)
             self.values = {}
+            self.reasons = {}
             for i in range(2001):
                 self.values[str(i), 1] = i
                 self.values[str(i), 2] = i >= self.threshold

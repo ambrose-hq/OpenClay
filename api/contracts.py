@@ -89,6 +89,7 @@ class Grid(BaseModel):
 
 
 class Observation(BaseModel):
+    change: dict | None
     id: int
     current: bool
     rule: str

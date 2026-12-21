@@ -216,6 +216,9 @@ def enqueue(db, run):
         jobs = []
         for row in db.scalars(select(Row).where(Row.id.in_(batch)).order_by(Row.id)):
             upstream = history.get(row.id, {})
+            if stage["id"] in upstream and upstream[stage["id"]].corrected:
+                state["skipped"] += 1
+                continue
             try:
                 effective = row_stage(stage, row)
             except SegmentConflict as exc:
@@ -269,6 +272,7 @@ def enqueue(db, run):
                 .where(
                     CellRun.column_id == stage["id"],
                     CellRun.scenario_id.is_(None),
+                    CellRun.change["kind"].astext.is_distinct_from("user_correction"),
                     tuple_(CellRun.row_id, CellRun.input_hash).in_(
                         [(j.row_id, j.input_hash) for j in jobs]
                     ),

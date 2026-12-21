@@ -499,3 +499,14 @@ For company enrichment or contact lookup, select the exported domain field
 as `input_field`. A URL such as `https://www.example.org/about` is looked up
 as `example.org`. The original text stays in the table. Invalid domains
 mark the cell unsupported without calling providers.
+
+### Correct an answer
+
+PUT `{"value":150,"reason":"Confirmed by phone"}` to
+`/v1/tables/{table_id}/cells/{row_id}/{column_id}/correction`. A correction
+must match the answer type. The reason is optional. DELETE the same path
+to restore the first answer and allow refreshes. The cell history stores
+the author, time and original answer. Local unauthenticated edits use
+the author `local`. Simulate and scheduled runs respect pinned answers.
+GET `/v1/tables/{table_id}/accuracy` counts active corrections among
+currently answered cells. An uncorrected answer may still be wrong.

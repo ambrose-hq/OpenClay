@@ -39,6 +39,15 @@ def test_paid_refresh_only_when_stale_and_notify(client, db, monkeypatch):
     assert work_one(db)
     db.commit()
     assert len(seen) == 2
+    row = db.scalar(select(Row.id).filter_by(table_id=t))
+    cell = f"/v1/tables/{t}/cells/{row}/{col}"
+    change = client.get(cell).json()[0]["change"]
+    assert change["kind"] == "source_changed" and change["scheduled"]
+    assert change["old_quotes"] != change["new_quotes"]
+    assert client.put(cell + "/correction", json={"value": 10}).is_success
+    assert tick(db, due + timedelta(days=1))
+    assert not work_one(db)
+    assert len(seen) == 2
     event = db.scalar(select(Event).filter_by(type="alert.raised"))
     assert event.payload["column_id"] == col and event.payload["table_id"] == t
     assert len(client.get(f"/v1/tables/{t}/alerts").json()) == 1
