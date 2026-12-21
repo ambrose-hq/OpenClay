@@ -160,3 +160,37 @@ def alternatives(target, count, details, spec, params, specs, meter):
         )
     result.append({"kind": "accept", "count": count, "cost": "0"})
     return result
+
+
+def tipping_points(spec, params, details):
+    """Closed range of representable settings with identical membership."""
+    result = []
+    for info, events in crossings(spec, params, details):
+        point = {
+            **info,
+            "minimum": None,
+            "maximum": None,
+            "decrease": None,
+            "increase": None,
+        }
+        for direction, key, bound in [
+            (-1, "decrease", "minimum"),
+            (1, "increase", "maximum"),
+        ]:
+            group = events[direction]
+            if not group:
+                continue
+            edge = max(group) if direction < 0 else min(group)
+            gains = sum(add for _, add in group[edge])
+            point[bound] = (
+                edge - direction
+                if type(edge) is int
+                else math.nextafter(edge, -math.inf * direction)
+            )
+            point[key] = {
+                "first_change": edge,
+                "gained": gains,
+                "lost": len(group[edge]) - gains,
+            }
+        result.append(point)
+    return result

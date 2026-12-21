@@ -531,3 +531,14 @@ to the proposed value. A research option lists outstanding rows, without
 assuming they will qualify. Its cost sums configured fixed prices across
 the waterfall. Unknown or variable costs return null. The accept option
 keeps the current result. Generating options never calls a provider.
+
+### Simulate tipping points
+
+For numeric comparisons, `summary.tipping_points` reports an inclusive
+minimum and maximum that preserve membership when changing just that
+threshold. A null boundary means no observed row constrains that direction.
+Each side shows the first change and how many accounts enter or leave.
+Whole-number settings against integer facts move in steps of one. Decimal
+settings use adjacent representable values. Missing facts and pinned
+judgments do not move the boundaries. Repeated parameters and model
+judgments do not get a single-threshold recommendation.

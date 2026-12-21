@@ -39,7 +39,7 @@ OPERATIONS = {
     "add_provider_key": "Encrypt a provider credential and return its masked suffix.",
     "list_provider_keys": "List configured providers and their masked credentials.",
     "delete_provider_key": "Delete a saved provider credential by ID.",
-    "simulate": "Preview a criterion against a snapshot without changing live cells.",
+    "simulate": "Preview a criterion against a snapshot with stored-fact tipping points and optional target alternatives.",
     "compare": "Compare selected previews of the same criterion and table snapshot.",
     "read_scenario": "Read a saved scenario with its summary and row changes.",
     "refresh": "Recompute missing scenario facts within the supplied budget.",
