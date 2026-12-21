@@ -425,6 +425,32 @@ def remove_account_note(domain: str):
     return request("DELETE", f"/account-notes/{quote(domain, safe='')}")
 
 
+def share_accounts(table_id: int, target_workspace_id: int, row_ids: list[int], column_ids: list[int]):
+    """Offer a read-only copy of selected accounts (up to 500 rows and 30 columns) to another workspace. Only the answers and their sources are copied: never keys, costs, prompts or notes. Contact columns include people's names and work emails, so confirm with the user before including one. Owners only; the other workspace's owner must accept."""
+    body = {"table_id": table_id, "target_workspace_id": target_workspace_id, "row_ids": row_ids, "column_ids": column_ids}
+    return request("POST", "/account-shares", body)
+
+
+def list_account_shares():
+    """List shares this workspace has offered or received, with their consent and revocation times. No account data."""
+    return request("GET", "/account-shares")
+
+
+def accept_account_share(share_id: int):
+    """Accept a share offered to this workspace. Owners only."""
+    return request("POST", f"/account-shares/{share_id}/accept")
+
+
+def read_account_share(share_id: int):
+    """Read the accounts in an accepted share offered to this workspace."""
+    return request("GET", f"/account-shares/{share_id}")
+
+
+def withdraw_account_share(share_id: int):
+    """Withdraw a share, from either side. The shared data is erased at once; the record of who granted, accepted and withdrew it is kept."""
+    return request("DELETE", f"/account-shares/{share_id}")
+
+
 operations = [
     create_table,
     import_csv,
@@ -470,4 +496,9 @@ operations = [
     save_account_note,
     read_account_note,
     remove_account_note,
+    share_accounts,
+    list_account_shares,
+    accept_account_share,
+    read_account_share,
+    withdraw_account_share,
 ]

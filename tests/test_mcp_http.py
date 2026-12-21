@@ -347,3 +347,20 @@ def test_note_domain_cannot_escape_its_path(monkeypatch):
     monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
     actions.read_account_note("../tables/4")
     assert sent[0][1] == "/account-notes/..%2Ftables%2F4"
+
+
+def test_account_share_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("share_accounts", {"table_id": 4, "target_workspace_id": 8, "row_ids": [1], "column_ids": [2]}),
+        ("list_account_shares", {}),
+        ("accept_account_share", {"share_id": 5}),
+        ("read_account_share", {"share_id": 5}),
+        ("withdraw_account_share", {"share_id": 5}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/account-shares", "/v1/account-shares/5/accept", "/v1/account-shares/5"):
+        assert (path, "Bearer " + GOOD) in seen
