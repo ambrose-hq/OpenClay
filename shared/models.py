@@ -617,3 +617,19 @@ class ProposalReceipt(WorkspaceOwned, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class ClientReport(WorkspaceOwned, Base):
+    __tablename__ = "client_reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    table_id: Mapped[int]
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accounts: Mapped[list] = mapped_column(JSONB)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "table_id"],
+            ["tables.workspace_id", "tables.id"],
+            ondelete="CASCADE",
+        ),
+    )

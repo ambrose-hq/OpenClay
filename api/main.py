@@ -19,6 +19,8 @@ from api.limits import limit_requests
 from api.oauth import router as oauth
 from api.partners import router as partners
 from api.recipe_files import router as recipe_files
+from api.reports import public as public_reports
+from api.reports import router as reports
 from api.requests import Replay, replay_response, replay_writes
 from api.runs import router as runs
 from api.scenarios import router as scenarios
@@ -39,6 +41,7 @@ app.middleware("http")(replay_writes)
 app.add_exception_handler(Replay, replay_response)
 app.add_exception_handler(HTTPException, http_error)
 app.add_exception_handler(RequestValidationError, invalid)
+app.include_router(public_reports)
 app.include_router(auth)
 app.include_router(signin)
 app.include_router(oauth)
@@ -50,6 +53,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
 for resource in (
     corrections,
     similar,
+    reports,
     integrations,
     partners,
     webhooks,

@@ -1,0 +1,17 @@
+.report {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 6vw, 4rem) 1rem;
+  font: 1rem/1.55 system-ui, sans-serif;
+  color: #18372e;
+  overflow-wrap: anywhere;
+}
+.report header, .report footer { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.report header { justify-content: space-between; font-weight: 650; }
+.report header span, .report footer { font-size: .85rem; color: #476258; }
+.report h1 { font: 500 clamp(2.25rem, 6vw, 3.5rem)/1.1 Georgia, serif; margin: 3rem 0 0; }
+.report article { border-top: 1px solid #cad9d2; padding: 1.4rem 0; }
+.report h2 { margin: 0; font-size: 1.2rem; }
+.report p { margin: .45rem 0 1.25rem; }
+.report span, .report a { padding: .2rem .55rem; background: #edf5f1; border-radius: .3rem; }
+.report a { color: #14654a; text-underline-offset: 3px; }
