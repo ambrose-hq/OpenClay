@@ -35,6 +35,12 @@ it can only use stored facts and formulas.
 | `remove_correction` | `table_id`, `row_id`, `column_id` | the restored original answer |
 | `column_accuracy` | `table_id` | per column: cells answered and cells corrected |
 | `similar_judgments` | `table_id`, `row_id`, `column_id` (a reasoning column) | up to 20 similar companies (same industry and size band) with their judgment and whether a user corrected it |
+| `publish_report` | `table_id`, `column_id` (a reasoning column), optional `expires_in_hours` (1 to 720, default 168), `domain_field` | a read-only client view of passing accounts (domain, reason, sources; no costs, prompts, providers or notes) and its `link`, shown once. Owners only |
+| `list_reports` | `table_id` | report IDs and expiry times |
+| `revoke_report` | `table_id`, `report_id` | nothing; the link stops working at once |
+| `save_account_note` | `domain`, `text` | the saved note, shown on that company's rows in every table of the workspace |
+| `read_account_note` | `domain` | the note |
+| `remove_account_note` | `domain` | nothing; the note is removed from every table |
 | `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
 | `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
 | `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
