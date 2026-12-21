@@ -1,0 +1,162 @@
+"""Exact single-threshold alternatives. Only replay stored numeric facts."""
+
+import ast
+import math
+from collections import defaultdict
+from decimal import Decimal
+
+from shared.formulas import formula_value
+from shared.provider_runtime import ProviderError
+
+
+def thresholds(formula, params):
+    tree = ast.parse(formula.strip(), mode="eval")
+    names = [n.id for n in ast.walk(tree) if isinstance(n, ast.Name)]
+    placeholder = "trial_threshold"
+    while placeholder in names or placeholder in params:
+        placeholder += "_"
+    for test in ast.walk(tree):
+        if not isinstance(test, ast.Compare):
+            continue
+        parts = [test.left, *test.comparators]
+        for i, op in enumerate(test.ops):
+            if not isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
+                continue
+            for fact, bound in (parts[i : i + 2], parts[i : i + 2][::-1]):
+                if not isinstance(fact, ast.Name) or fact.id in params:
+                    continue
+                if isinstance(bound, ast.Name):
+                    name = bound.id
+                    if (
+                        names.count(name) != 1
+                        or (i > 0 and bound is parts[i])
+                        or (i + 1 < len(test.ops) and bound is parts[i + 1])
+                    ):
+                        continue
+                    value = params.get(name)
+                    trial = formula
+                else:
+                    try:
+                        value = ast.literal_eval(bound)
+                    except (ValueError, TypeError):
+                        continue
+                    name = placeholder
+                    if bound.lineno != bound.end_lineno:
+                        continue
+                    start, end = bound.col_offset, bound.end_col_offset
+                    lines = formula.strip().splitlines(keepends=True)
+                    line = lines[bound.lineno - 1].encode()
+                    lines[bound.lineno - 1] = (
+                        line[:start] + name.encode() + line[end:]
+                    ).decode()
+                    trial = "".join(lines)
+                if type(value) in (int, float):
+                    yield fact.id, name, value, trial, name == placeholder
+
+
+def crossings(spec, params, details):
+    if "formula" not in spec:
+        return
+    for fact, name, current, trial, literal in thresholds(spec["formula"], params):
+        events = {-1: defaultdict(list), 1: defaultdict(list)}
+        for row in details:
+            observed = row["facts"].get(fact)
+            if (
+                row["missing"]
+                or row["mode"] == "correction"
+                or type(observed) not in (int, float)
+            ):
+                continue
+            context = {**params, **row["facts"]}
+
+            def at(n, trial=trial, context=context, name=name):
+                return formula_value(trial, {**context, name: n})
+
+            left, right = at(-math.inf), at(math.inf)
+            if left == right:
+                continue
+            exact = at(observed)
+            direction = 1 if row["after"] == left else -1
+            edge = observed
+            if exact == row["after"]:
+                edge = (
+                    observed + direction
+                    if type(observed) is int and type(current) is int
+                    else math.nextafter(observed, math.inf * direction)
+                )
+            if math.isfinite(edge):
+                events[direction][edge].append((row["row_id"], not row["after"]))
+        yield (
+            {
+                "fact": fact,
+                "parameter": None if literal else name,
+                "current": current,
+                "formula": trial,
+                "variable": name,
+            },
+            events,
+        )
+
+
+def row_price(missing, specs, meter, criterion):
+    if meter.test_mode:
+        return Decimal(0)
+    if "formula" not in criterion:
+        return None
+    total = Decimal(0)
+    try:
+        for name in missing:
+            spec = specs[name]
+            if spec.get("checker"):
+                return None
+            for source in spec.get("waterfall", [spec["source"]]):
+                if source == "web":
+                    return None
+                if source == "contacts":
+                    for provider in spec["providers"]:
+                        total += (
+                            meter.price("hunter.contacts")
+                            if provider == "hunter"
+                            else meter.price("apollo.contact") * spec["limit"]
+                        )
+                elif source != "input":
+                    total += meter.price(source)
+    except ProviderError:
+        return None
+    return total
+
+
+def alternatives(target, count, details, spec, params, specs, meter):
+    if not target or count >= target:
+        return []
+    result = []
+    for info, events in crossings(spec, params, details):
+        for direction, points in events.items():
+            gains = []
+            for edge in sorted(points, reverse=direction < 0):
+                gains.extend(rid for rid, add in points[edge] if add)
+                if count + len(gains) >= target:
+                    result.append(
+                        {
+                            **info,
+                            "kind": "threshold",
+                            "value": edge,
+                            "gained": len(gains),
+                            "row_ids": gains,
+                            "cost": "0",
+                        }
+                    )
+                    break
+    missing = [r for r in details if r["missing"]]
+    if missing:
+        costs = [row_price(r["missing"], specs, meter, spec) for r in missing]
+        result.append(
+            {
+                "kind": "research",
+                "rows": len(missing),
+                "row_ids": [r["row_id"] for r in missing],
+                "cost": None if None in costs else str(sum(costs)),
+            }
+        )
+    result.append({"kind": "accept", "count": count, "cost": "0"})
+    return result

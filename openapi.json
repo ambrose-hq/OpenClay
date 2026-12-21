@@ -560,6 +560,19 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "target_count": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Count"
           }
         },
         "required": [
