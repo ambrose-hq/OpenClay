@@ -75,7 +75,7 @@ def import_csv(
 
 
 def add_column(table_id: int, kind: str, definition: dict):
-    """Add research (name, prompt, input_field, source, or an ordered waterfall such as ["apollo","hunter","pdl","web"]) or reasoning (name, formula or prompt and depends_on)."""
+    """Add research (name, prompt, input_field, source, or an ordered waterfall such as ["apollo","hunter","pdl","web"]) or reasoning (name, formula or prompt and depends_on; a prompt judgment that depends on industry and employees may set use_examples to show the model a few corrected answers from similar companies)."""
     if kind not in ("research", "reasoning"):
         raise ValueError("Choose research or reasoning")
     return request("POST", f"/tables/{table_id}/{kind}", definition)
@@ -95,13 +95,12 @@ def status(run_id: int):
     return request("GET", f"/runs/{run_id}")
 
 
-def simulate(table_id: int, name: str, criterion: dict, budget: str = "0"):
-    """Preview a new reasoning definition without changing live cells."""
-    return request(
-        "POST",
-        f"/tables/{table_id}/simulate",
-        {"name": name, "criterion": criterion, "budget": budget},
-    )
+def simulate(table_id: int, name: str, criterion: dict, budget: str = "0", target_count: int | None = None):
+    """Preview a new reasoning definition without changing live cells. The summary has tipping_points: for each numeric threshold, the range it can move without changing who qualifies. With target_count, a result that falls short also lists options: a threshold change that reaches it (at $0, from stored facts), researching the missing rows at their price, or accepting the result."""
+    body = {"name": name, "criterion": criterion, "budget": budget}
+    if target_count is not None:
+        body["target_count"] = target_count
+    return request("POST", f"/tables/{table_id}/simulate", body)
 
 
 def compare(ids: list[int]):
@@ -387,6 +386,11 @@ def column_accuracy(table_id: int):
     return request("GET", f"/tables/{table_id}/accuracy")
 
 
+def similar_judgments(table_id: int, row_id: int, column_id: int):
+    """How up to 20 similar companies in this workspace (same industry and size band) were judged in a reasoning column, and which of those answers users corrected."""
+    return request("GET", f"/tables/{table_id}/cells/{row_id}/{column_id}/similar")
+
+
 operations = [
     create_table,
     import_csv,
@@ -425,4 +429,5 @@ operations = [
     correct_answer,
     remove_correction,
     column_accuracy,
+    similar_judgments,
 ]

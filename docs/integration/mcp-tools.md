@@ -12,7 +12,7 @@ it can only use stored facts and formulas.
 | `add_column` | `table_id`, `kind` (`research` or `reasoning`), `definition` | the column with its version |
 | `run` | `table_id`, `budget`, `cell_budget` | the run: `id`, `status`, `done`, `spent` |
 | `status` | `run_id` | progress, spend, pause reason, and any cell conflicts |
-| `simulate` | `table_id`, `name`, `criterion`, `budget` | a scenario with `summary` (before, after, kept, new, dropped, cost) and per-row details |
+| `simulate` | `table_id`, `name`, `criterion`, `budget`, optional `target_count` | a scenario with `summary` (before, after, kept, new, dropped, cost, `tipping_points` for each numeric threshold, and `options` to reach `target_count` when the result falls short) and per-row details |
 | `compare` | `ids` (two or more scenario IDs) | the scenarios side by side |
 | `apply` | `scenario_id`, optional `segment` | `rows` changed. With `segment`, the rule is saved for that segment's future runs |
 | `export` | `table_id` | CSV text |
@@ -34,6 +34,7 @@ it can only use stored facts and formulas.
 | `correct_answer` | `table_id`, `row_id`, `column_id`, `value` (the column's answer type), optional `reason` | the new answer with the original, author and reason. Refreshes keep it |
 | `remove_correction` | `table_id`, `row_id`, `column_id` | the restored original answer |
 | `column_accuracy` | `table_id` | per column: cells answered and cells corrected |
+| `similar_judgments` | `table_id`, `row_id`, `column_id` (a reasoning column) | up to 20 similar companies (same industry and size band) with their judgment and whether a user corrected it |
 | `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
 | `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
 | `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
