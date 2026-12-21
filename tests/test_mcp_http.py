@@ -320,3 +320,30 @@ def test_simulate_sends_target_only_when_given(monkeypatch):
     actions.simulate(4, "fit", {"name": "fit", "formula": "employees >= 200"}, target_count=50)
     assert "target_count" not in sent[0][2]
     assert sent[1][2]["target_count"] == 50
+
+
+def test_report_and_note_tools(api):
+    client, seen = api
+    init(client)
+    calls = [
+        ("publish_report", {"table_id": 4, "column_id": 2}),
+        ("list_reports", {"table_id": 4}),
+        ("revoke_report", {"table_id": 4, "report_id": 9}),
+        ("save_account_note", {"domain": "example.org", "text": "Call in March"}),
+        ("read_account_note", {"domain": "example.org"}),
+        ("remove_account_note", {"domain": "example.org"}),
+    ]
+    for name, arguments in calls:
+        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
+        assert not call["isError"]
+    for path in ("/v1/tables/4/reports", "/v1/tables/4/reports/9", "/v1/account-notes/example.org"):
+        assert (path, "Bearer " + GOOD) in seen
+
+
+def test_note_domain_cannot_escape_its_path(monkeypatch):
+    from clients import actions
+
+    sent = []
+    monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
+    actions.read_account_note("../tables/4")
+    assert sent[0][1] == "/account-notes/..%2Ftables%2F4"

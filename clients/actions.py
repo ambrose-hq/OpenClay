@@ -2,6 +2,7 @@
 
 import os
 import re
+from urllib.parse import quote
 
 import httpx
 
@@ -391,6 +392,39 @@ def similar_judgments(table_id: int, row_id: int, column_id: int):
     return request("GET", f"/tables/{table_id}/cells/{row_id}/{column_id}/similar")
 
 
+def publish_report(table_id: int, column_id: int, expires_in_hours: int = 168, domain_field: str | None = None):
+    """Publish a read-only client view of the accounts that pass a reasoning column: each account's domain, a short reason and its sources. Costs, prompts, provider names and notes are never included. Returns a link path (append it to the app address) that expires after expires_in_hours (1 to 720). Owners only. The link is shown once, so give it to the user."""
+    body = {"column_id": column_id, "expires_in_hours": expires_in_hours}
+    if domain_field is not None:
+        body["domain_field"] = domain_field
+    return request("POST", f"/tables/{table_id}/reports", body)
+
+
+def list_reports(table_id: int):
+    """List a table's published client views with their IDs and expiry times. Links are not shown again."""
+    return request("GET", f"/tables/{table_id}/reports")
+
+
+def revoke_report(table_id: int, report_id: int):
+    """Revoke a client view's link at once and delete its snapshot."""
+    return request("DELETE", f"/tables/{table_id}/reports/{report_id}")
+
+
+def save_account_note(domain: str, text: str):
+    """Save or replace a note about a company, keyed by its domain. It shows on that company's rows in every table of the workspace. Only call this when the user asks to save a note."""
+    return request("PUT", f"/account-notes/{quote(domain, safe='')}", {"text": text})
+
+
+def read_account_note(domain: str):
+    """Read the saved note for a company domain in this workspace."""
+    return request("GET", f"/account-notes/{quote(domain, safe='')}")
+
+
+def remove_account_note(domain: str):
+    """Delete a company's note from every table in the workspace."""
+    return request("DELETE", f"/account-notes/{quote(domain, safe='')}")
+
+
 operations = [
     create_table,
     import_csv,
@@ -430,4 +464,10 @@ operations = [
     remove_correction,
     column_accuracy,
     similar_judgments,
+    publish_report,
+    list_reports,
+    revoke_report,
+    save_account_note,
+    read_account_note,
+    remove_account_note,
 ]
