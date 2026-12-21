@@ -642,3 +642,28 @@ class AccountNote(WorkspaceOwned, Base):
     )
     domain: Mapped[str] = mapped_column(primary_key=True)
     text: Mapped[str]
+
+
+class AccountShare(WorkspaceOwned, Base):
+    """Keep the consent record when the shared payload is withdrawn."""
+
+    __tablename__ = "account_shares"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    target_workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id"), index=True
+    )
+    table_id: Mapped[int | None]
+    granted_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    granted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    accepted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accounts: Mapped[list] = mapped_column(JSONB)
+    __table_args__ = (
+        workspace_ref("table_id", "tables"),
+        CheckConstraint("workspace_id <> target_workspace_id"),
+        CheckConstraint("revoked_at IS NULL OR accounts = '[]'::jsonb"),
+    )

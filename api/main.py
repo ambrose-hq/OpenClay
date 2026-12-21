@@ -26,6 +26,7 @@ from api.requests import Replay, replay_response, replay_writes
 from api.runs import router as runs
 from api.scenarios import router as scenarios
 from api.schedule import router as schedule
+from api.shares import router as shares
 from api.signin import router as signin
 from api.similar import router as similar
 from api.spec import publish
@@ -56,6 +57,7 @@ for resource in (
     similar,
     reports,
     notes,
+    shares,
     integrations,
     partners,
     webhooks,
