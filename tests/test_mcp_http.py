@@ -301,3 +301,22 @@ def test_goal_preview_sends_model_options_only_when_asked(monkeypatch):
     actions.preview_table_from_goal("fintechs", use_model=True, budget="0.05")
     assert sent[0][2] == {"goal": "fintechs"}
     assert sent[1][2] == {"goal": "fintechs", "use_model": True, "budget": "0.05"}
+
+
+def test_similar_judgments_tool(api):
+    client, seen = api
+    init(client)
+    call = result(rpc(client, "tools/call", {"name": "similar_judgments", "arguments": {"table_id": 4, "row_id": 7, "column_id": 2}}))
+    assert not call["isError"]
+    assert ("/v1/tables/4/cells/7/2/similar", "Bearer " + GOOD) in seen
+
+
+def test_simulate_sends_target_only_when_given(monkeypatch):
+    from clients import actions
+
+    sent = []
+    monkeypatch.setattr(actions, "request", lambda *a: sent.append(a) or {})
+    actions.simulate(4, "fit", {"name": "fit", "formula": "employees >= 200"})
+    actions.simulate(4, "fit", {"name": "fit", "formula": "employees >= 200"}, target_count=50)
+    assert "target_count" not in sent[0][2]
+    assert sent[1][2]["target_count"] == 50
