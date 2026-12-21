@@ -179,6 +179,7 @@ def research(table_id: int, body: Research, db: Database):
 
 
 class Reasoning(BaseModel):
+    use_examples: bool = False
     model_config = ConfigDict(extra="forbid")
     name: Name
     formula: str | None = Field(default=None, max_length=1000)
@@ -202,6 +203,12 @@ def reasoning_spec(body, available):
     if set(body.params) & set(available):
         raise HTTPException(422, "Parameters cannot shadow columns")
     spec = {"type": "reasoning", "inputs": []}
+    if body.use_examples:
+        if body.formula or not {"industry", "employees"} <= set(body.depends_on):
+            raise HTTPException(
+                422, "Examples require a judgment with industry and employees"
+            )
+        spec["use_examples"] = True
     if body.formula:
         try:
             deps = parse(body.formula)[1] - body.params.keys()

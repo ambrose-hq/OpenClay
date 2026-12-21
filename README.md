@@ -510,3 +510,13 @@ the author, time and original answer. Local unauthenticated edits use
 the author `local`. Simulate and scheduled runs respect pinned answers.
 GET `/v1/tables/{table_id}/accuracy` counts active corrections among
 currently answered cells. An uncorrected answer may still be wrong.
+
+### Similar judgments
+
+GET `/v1/tables/{table_id}/cells/{row_id}/{column_id}/similar` returns up
+to 20 peer answers from the workspace for the same reasoning column name.
+It matches stored `industry` and `employees` facts. Headcount bands begin at
+0, 11, 51, 201, 501, 1,001 and 5,001. Add `"use_examples":true` to a prompt
+column depending on both facts to include up to three corrected examples
+from the same recipe version in new judgments. Only industry, headcount and
+the corrected boolean enter the metered prompt. Existing answers stay cached.

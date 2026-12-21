@@ -20,6 +20,7 @@ from shared.runs import (
     stale,
 )
 from shared.sandbox import ProviderMode
+from shared.similar import examples
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
@@ -210,11 +211,13 @@ def process_job(db, job, execute):
                 citations = sorted(
                     {i for parent in parents.values() for i in parent.evidence_ids}
                 )
+                facts = {k: p.value for k, p in parents.items()}
                 value, mode = judge(
                     spec,
                     stage["params"],
-                    {k: p.value for k, p in parents.items()},
+                    facts,
                     meter,
+                    examples(db, row, column.name, facts, spec, stage["version"]),
                 )
             else:
                 value, mode = execute(spec, stage["params"], fields, parents, meter)

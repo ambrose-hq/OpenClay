@@ -103,6 +103,7 @@ def portable(db, name, digest, params):
         "formula",
         "prompt",
         "depends_on",
+        "use_examples",
         "provider",
         "model",
         "source",

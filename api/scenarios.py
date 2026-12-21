@@ -29,6 +29,7 @@ from shared.models import (
 from shared.provider_runtime import LostResponse, ProviderError
 from shared.runs import SegmentConflict, inputs, segment_rule
 from shared.sandbox import ProviderMode, enabled
+from shared.similar import examples
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_id
 from worker.reasoning import judge
@@ -321,7 +322,13 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 try:
                     meter.column_name = target.name
                     meter.provider = spec.get("provider")
-                    after, mode = judge(spec, meta["params"], values, meter)
+                    after, mode = judge(
+                        spec,
+                        meta["params"],
+                        values,
+                        meter,
+                        examples(db, row, target.name, values, spec, meta["version"]),
+                    )
                 except (ValueError, TypeError, Unsupported):
                     raise HTTPException(
                         422, "Criterion incompatible with stored facts"
