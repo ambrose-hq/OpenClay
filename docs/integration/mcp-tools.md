@@ -41,6 +41,11 @@ it can only use stored facts and formulas.
 | `save_account_note` | `domain`, `text` | the saved note, shown on that company's rows in every table of the workspace |
 | `read_account_note` | `domain` | the note |
 | `remove_account_note` | `domain` | nothing; the note is removed from every table |
+| `share_accounts` | `table_id`, `target_workspace_id`, `row_ids` (up to 500), `column_ids` (up to 30) | a pending share. Copies answers and sources only; the other workspace's owner must accept. Owners only |
+| `list_account_shares` | none | shares offered and received, with grant, accept and withdraw times; no account data |
+| `accept_account_share` | `share_id` | the accepted share. Owners of the receiving workspace only |
+| `read_account_share` | `share_id` | the shared accounts, once accepted |
+| `withdraw_account_share` | `share_id` | nothing; the shared data is erased at once and the record kept |
 | `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
 | `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
 | `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
