@@ -30,7 +30,7 @@ from shared.provider_runtime import LostResponse, ProviderError
 from shared.runs import SegmentConflict, inputs, segment_rule
 from shared.sandbox import ProviderMode, enabled
 from shared.similar import examples
-from shared.targets import alternatives
+from shared.targets import alternatives, tipping_points
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_id
 from worker.reasoning import judge
@@ -405,6 +405,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         refresh_cost=str(refresh_cost),
         refresh_estimate=None if unknown else str(estimate),
     )
+    summary["tipping_points"] = tipping_points(spec, meta["params"], details)
     if target := meta.get("target_count"):
         summary["target_count"] = target
         summary["options"] = alternatives(
@@ -447,6 +448,7 @@ def get(db, sid, lock=False):
 
 @router.post("/tables/{table_id}/simulate", response_model=ScenarioReport)
 def simulate(table_id: int, body: Draft, db: Database):
+    """Preview a criterion with numeric tipping points and optional target alternatives."""
     editable(db, table_id)
     snapshot_data = snapshot(db, table_id)
     _, cols, _, stamp = snapshot_data

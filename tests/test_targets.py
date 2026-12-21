@@ -64,3 +64,20 @@ def test_missing_facts_price_table(client, db, monkeypatch):
     )
     monkeypatch.delenv("OPENCLAY_PRICES")
     assert simulate(client, t, target=1)["options"][0]["cost"] is None
+
+
+def test_tipping_points_use_only_rows_that_can_change(client, db):
+    t, *_ = setup(client)
+    for n in [150, 800, 1200]:
+        db.add(Row(table_id=t, row_key=f"x{n}.org", inputs={"count": str(n)}))
+    db.commit()
+    run(client, db, t)
+    s = simulate(client, t, "low <= employees < high", {"low": 200, "high": 700})
+    points = {r["parameter"]: r for r in s["tipping_points"]}
+    assert points["low"]["minimum"] == 151 and points["low"]["maximum"] == 430
+    assert points["low"]["decrease"]["first_change"] == 150
+    assert points["high"]["minimum"] == 431 and points["high"]["maximum"] == 800
+    assert points["high"]["increase"]["gained"] == 1
+    s = simulate(client, t, "employees >= 200 and employees < 500", {})
+    assert len(s["tipping_points"]) == 2
+    assert s["tipping_points"][1]["increase"]["first_change"] == 801

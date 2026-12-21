@@ -11537,7 +11537,7 @@
     },
     "/v1/tables/{table_id}/simulate": {
       "post": {
-        "description": "Preview a criterion against a snapshot without changing live cells.",
+        "description": "Preview a criterion against a snapshot with stored-fact tipping points and optional target alternatives.",
         "operationId": "simulate",
         "parameters": [
           {
