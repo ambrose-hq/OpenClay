@@ -136,6 +136,7 @@ def history(table_id: int, row_id: int, column_id: int, db: Database, page: Pagi
     return [
         {
             "current": r.id == live,
+            "change": r.change,
             "rule": rule(r),
             "id": r.id,
             "value": r.value,

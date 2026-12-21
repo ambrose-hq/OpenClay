@@ -274,6 +274,12 @@ class Evidence(WorkspaceOwned, Base):
 
 
 class CellRun(WorkspaceOwned, Base):
+    change: Mapped[dict | None] = mapped_column(JSONB)
+
+    @property
+    def corrected(self):
+        return (self.change or {}).get("kind") == "user_correction"
+
     scenario_id: Mapped[int | None] = mapped_column(index=True)
     __tablename__ = "cell_runs"
     segment: Mapped[str | None]

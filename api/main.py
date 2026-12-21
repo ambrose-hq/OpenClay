@@ -9,6 +9,7 @@ from api.builder import router as builder
 from api.clay import router as clay
 from api.columns import router as columns
 from api.company_search import router as company_search
+from api.corrections import router as corrections
 from api.csv_io import router
 from api.errors import http_error, invalid
 from api.grid import router as grid
@@ -46,6 +47,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
     )
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
 for resource in (
+    corrections,
     integrations,
     partners,
     webhooks,

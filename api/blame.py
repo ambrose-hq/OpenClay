@@ -33,6 +33,7 @@ class Explanation(BaseModel):
     changes: list[dict]
     confirmed: bool
     replays: int
+    reasons: list[dict]
 
 
 @router.post("/tables/{table_id}/blame", response_model=Explanation)

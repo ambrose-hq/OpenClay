@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from api.columns import Database, Reasoning, editable, reasoning_spec, version
 from api.contracts import ScenarioReport
 from api.runs import Money
+from shared.changes import explain
 from shared.credentials import CredentialError
 from shared.formulas import formula_value
 from shared.hashing import content_hash
@@ -207,7 +208,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             prior = baseline[
                 rule["recipe_version_hash"] if rule else target.recipe_version_hash
             ]
-            if "formula" in prior:
+            if "formula" in prior and not (current and current.corrected):
                 try:
                     facts = {k: original[cols[k].id].value for k in prior["depends_on"]}
                     params = rule["params"] if rule else target.params
@@ -216,7 +217,10 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                     pass
         parents = original.copy()
         missing = []
+        pinned = bool(current and current.corrected)
         for name, cid in deps.items():
+            if pinned:
+                continue
             item = cols[name]
             if (row.id, cid) in existing:
                 parents[cid] = existing[row.id, cid]
@@ -231,7 +235,11 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 specs[name],
                 {},
             )[0]
-            if cid in parents and parents[cid].input_hash != expected:
+            if (
+                cid in parents
+                and not parents[cid].corrected
+                and parents[cid].input_hash != expected
+            ):
                 del parents[cid]
             if cid in parents:
                 reused += int(parents[cid] is original.get(cid))
@@ -255,6 +263,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                     missing.append(name)
                 else:
                     fact = CellRun(
+                        change=explain(db, original.get(cid), ids),
                         row_id=row.id,
                         column_id=cid,
                         table_id=row.table_id,
@@ -302,7 +311,9 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         previous = existing.get((row.id, target.id), current)
         after = None
         mode = "refresh"
-        if not missing:
+        if pinned:
+            after, mode = current.value, "correction"
+        elif not missing:
             if previous and previous.input_hash == digest:
                 after, mode = previous.value, previous.mode
             else:
@@ -323,6 +334,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                         "table_id": row.table_id,
                         "scenario_id": scenario.id,
                         "recipe_version_hash": meta["version"],
+                        "change": explain(db, current, [], criteria=True),
                         "input_hash": digest,
                         "value": after,
                         "mode": mode,

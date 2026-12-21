@@ -80,14 +80,18 @@ class Frame:
         )
         ids = [rid for c in self.columns for rid in snapshot["cells"][str(c)].values()]
         self.values = {}
+        self.reasons = {}
         for start in range(0, len(ids), 5000):
-            for row, col, value in db.execute(
-                select(CellRun.row_id, CellRun.column_id, CellRun.value).where(
+            for row, col, value, reason in db.execute(
+                select(
+                    CellRun.row_id, CellRun.column_id, CellRun.value, CellRun.change
+                ).where(
                     CellRun.table_id == run.table_id,
                     CellRun.id.in_(ids[start : start + 5000]),
                 )
             ):
                 self.values[str(row), col] = value
+                self.reasons[str(row), col] = reason or {}
 
     def rule(self, row, cid):
         if cid not in self.columns:
@@ -145,7 +149,11 @@ def compare(db, before, after, target, metric):
                 "column": name,
                 "segment": right.segment or left.segment,
             }
-            if "formula" in left.spec and "formula" in right.spec:
+            pinned = any(
+                frame.reasons.get((row, cid), {}).get("kind") == "user_correction"
+                for frame in (old, new)
+            )
+            if not pinned and "formula" in left.spec and "formula" in right.spec:
                 version = (*group, "formula")
                 if left.spec["formula"] != right.spec["formula"]:
                     candidates[version] = {
@@ -243,6 +251,13 @@ def compare(db, before, after, target, metric):
         int(r) for r, a, b in zip(rows, baseline, expected, strict=True) if a != b
     ]
     return {
+        "reasons": [
+            {"row_id": int(row), "column_id": cid, **reason}
+            for (row, cid), reason in new.reasons.items()
+            if reason
+            and reason.get("kind") != "initial"
+            and reason != old.reasons.get((row, cid))
+        ],
         "metric": metric,
         "before": sum(baseline),
         "after": sum(expected),

@@ -5,6 +5,7 @@ from decimal import ROUND_UP, Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from shared.changes import explain
 from shared.credentials import CredentialError
 from shared.events import changed, end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run
@@ -190,10 +191,12 @@ def process_job(db, job, execute):
         digest, fields, parents = inputs(row, stage, spec, history)
         if digest != job.input_hash:
             raise Pause("inputs changed; start a new run")
-        if (
-            column.id in history
-            and history[column.id].input_hash == digest
-            and not stale(run, history[column.id])
+        if column.id in history and (
+            history[column.id].corrected
+            or (
+                history[column.id].input_hash == digest
+                and not stale(run, history[column.id])
+            )
         ):
             job.status = "skipped"
         else:
@@ -216,6 +219,9 @@ def process_job(db, job, execute):
             else:
                 value, mode = execute(spec, stage["params"], fields, parents, meter)
             result = CellRun(
+                change=explain(
+                    db, history.get(column.id), citations, bool(meter.refresh_before)
+                ),
                 table_id=row.table_id,
                 row_id=row.id,
                 column_id=column.id,
