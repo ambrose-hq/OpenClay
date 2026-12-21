@@ -76,3 +76,27 @@ def test_similar_and_capped_examples(client, db, monkeypatch):
     other_cell = make("z.org,Finance,150\n")[0]
     assert client.get(other_cell + "/similar").json() == []
     assert '"judgment"' not in seen[-1]
+
+
+def test_synthetic_judgment_with_examples():
+    from shared.sandbox import Synthetic
+    from worker.reasoning import judge
+
+    class Meter:
+        def price(self, key):
+            return 0
+
+        def providers(self, session):
+            return Synthetic()
+
+        def call(self, step, cost, action):
+            return action(None)
+
+    answer, mode = judge(
+        {"provider": "openai", "model": "demo", "prompt": "Fit?"},
+        {},
+        {"employees": 5},
+        Meter(),
+        [{"judgment": True}],
+    )
+    assert isinstance(answer, bool) and mode == "replay"
