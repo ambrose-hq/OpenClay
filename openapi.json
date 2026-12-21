@@ -704,6 +704,10 @@
             "title": "Reasons",
             "type": "array"
           },
+          "reasons_total": {
+            "title": "Reasons Total",
+            "type": "integer"
+          },
           "replays": {
             "title": "Replays",
             "type": "integer"
@@ -732,7 +736,8 @@
           "changes",
           "confirmed",
           "replays",
-          "reasons"
+          "reasons",
+          "reasons_total"
         ],
         "title": "Explanation",
         "type": "object"
