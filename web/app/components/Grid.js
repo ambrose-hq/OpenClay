@@ -56,6 +56,7 @@ export default function Grid({ table, inspect, tag, note }) {
                 <td key={c.id}>
                   <button onClick={() => inspect(row, c)}>
                     {show(row.values[c.id])}
+                    {row.outdated.includes(c.id) && <small>out of date</small>}
                   </button>
                 </td>
               ))}

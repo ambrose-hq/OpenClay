@@ -919,6 +919,14 @@
             "title": "Inputs",
             "type": "object"
           },
+          "outdated": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Outdated",
+            "type": "array"
+          },
           "tags": {
             "items": {
               "type": "string"

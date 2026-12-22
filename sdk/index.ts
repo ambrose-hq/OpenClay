@@ -2,7 +2,7 @@
 export type Named = { id: number; name: string };
 export type Column = Named & { version: string; spec: Record<string, unknown> };
 export type Grid = { name: string; fields: string[]; columns: Named[]; rows: {
-  id: number; inputs: Record<string, string>; values: Record<string, unknown>; account_note: string | null; domain: string | null
+  id: number; inputs: Record<string, string>; values: Record<string, unknown>; account_note: string | null; domain: string | null; outdated: number[]
 }[] };
 export type Run = { id: number; status: string; spent: string };
 export type Criterion = { name: string; formula?: string; prompt?: string; depends_on?: string[];

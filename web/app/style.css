@@ -105,7 +105,8 @@ td {
   border-right: 1px solid #dae2e9;
   border-bottom: 1px solid #dae2e9;
 }
-th small {
+th small,
+td small {
   margin-left: 8px;
   color: #52657a;
   font-weight: 400;
@@ -190,4 +191,13 @@ dialog::backdrop {
   border: 1px solid #d4dbe1;
   border-radius: 6px;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+}
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #fdf3dc;
 }

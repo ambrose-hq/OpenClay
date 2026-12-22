@@ -135,6 +135,12 @@ export default function History({ base, row, column, title, changed, close }) {
               {current.change?.reason && `. Reason: ${current.change.reason}`}
             </p>
           )}
+          {row.outdated.includes(column.id) && (
+            <p className={styles.outdated}>
+              Out of date: a fact behind this answer changed. Update it from the
+              table.
+            </p>
+          )}
           {current && <Evidence items={current.evidence} />}
           {editing ? (
             <CorrectionForm
