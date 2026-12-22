@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import uuid4
 
 import httpx
@@ -9,10 +9,11 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
+from test_research import run as run_cells
 from test_runs import OPTIONS, sheet
 
 from shared.db import engine
-from shared.models import Receipt, Run
+from shared.models import Job, Receipt, Row, Run
 from shared.provider_runtime import LostResponse, Result
 from shared.providers import Providers
 from shared.runs import start
@@ -73,7 +74,9 @@ def test_resolution(client, db, outcome, cost):
     assert Decimal(run.checkpoint["spent"]) == cost
 
 
-def test_two_workers():
+@pytest.fixture
+def private():
+    """A database of its own, so receipts commit separately as they do in production."""
     schema = "test_" + uuid4().hex
     private = create_engine(
         engine.url, connect_args={"options": f"-csearch_path={schema}"}
@@ -85,37 +88,104 @@ def test_two_workers():
             cfg = Config("alembic.ini")
             cfg.attributes["connection"] = conn
             command.upgrade(cfg, "head")
-        with Session(private) as db, db.begin():
-            start(db, sheet(db, 3), OPTIONS | {"budget": "2"})
-        barrier = Barrier(2, timeout=10)
-        calls = []
-
-        def execute(spec, params, fields, parents, meter):
-            def charge(s):
-                calls.append(fields["n"])
-                barrier.wait()
-                return Result({"value": 1}, Decimal(1))
-
-            meter.call("paid", Decimal(1), charge)
-            return 1, "refresh"
-
-        def step(_):
-            with Session(private) as db, db.begin():
-                return work_one(db, execute)
-
-        with ThreadPoolExecutor(2) as pool:
-            assert all(pool.map(step, range(2)))
-        assert step(3)
-        with Session(private) as db:
-            run = db.scalar(select(Run))
-            assert run.status == "paused" and Decimal(run.checkpoint["spent"]) == 2
-            assert (
-                len(set(calls))
-                == len(calls)
-                == len(db.scalars(select(Receipt)).all())
-                == 2
-            )
+        yield private
     finally:
         private.dispose()
         with engine.begin() as conn:
             conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+
+
+def test_two_workers(private):
+    with Session(private) as db, db.begin():
+        start(db, sheet(db, 3), OPTIONS | {"budget": "2"})
+    barrier = Barrier(2, timeout=10)
+    calls = []
+
+    def execute(spec, params, fields, parents, meter):
+        def charge(s):
+            calls.append(fields["n"])
+            barrier.wait()
+            return Result({"value": 1}, Decimal(1))
+
+        meter.call("paid", Decimal(1), charge)
+        return 1, "refresh"
+
+    def step(_):
+        with Session(private) as db, db.begin():
+            return work_one(db, execute)
+
+    with ThreadPoolExecutor(2) as pool:
+        assert all(pool.map(step, range(2)))
+    assert step(3)
+    with Session(private) as db:
+        run = db.scalar(select(Run))
+        assert run.status == "paused" and Decimal(run.checkpoint["spent"]) == 2
+        assert (
+            len(set(calls))
+            == len(calls)
+            == len(db.scalars(select(Receipt)).all())
+            == 2
+        )
+
+
+@pytest.mark.parametrize(
+    "kind,bad,outcome",
+    [
+        ("number", "1" + "0" * 400, "unsupported"),
+        ("list", "[NaN]", "failed"),
+        ("list", '["\\u0000"]', "failed"),
+        ("list", "[" * 100_000, "failed"),
+    ],
+)
+def test_a_bad_value_fails_only_its_own_cell(client, db, kind, bad, outcome):
+    good = "[1]" if kind == "list" else "1"
+    table = client.post(
+        "/tables",
+        json={"name": "t", "fields": ["k", "v"], "row_key_field": "k", "key_type": "text"},
+    )
+    assert table.is_success, table.text
+    t = table.json()["table_id"]
+    db.add_all(
+        Row(table_id=t, row_key=str(i), inputs={"k": str(i), "v": v})
+        for i, v in enumerate([bad, good])
+    )
+    db.flush()
+    column = {"name": "n", "prompt": "n", "input_field": "v", "source": "input"}
+    res = client.post(f"/tables/{t}/research", json={**column, "value_type": kind})
+    assert res.is_success, res.text
+    result = run_cells(client, db, t)
+    assert (result["status"], result["done"], result[outcome]) == ("completed", 1, 1)
+
+
+def test_unexpected_error_keeps_what_was_spent(private):
+    with Session(private) as db, db.begin():
+        start(db, sheet(db, 1), OPTIONS)
+
+    def execute(*args):
+        args[-1].call("chat", Decimal(1), lambda s: Result({}, Decimal("0.25")))
+        raise RuntimeError("private detail")
+
+    with Session(private) as db, db.begin():
+        assert work_one(db, execute)
+    with Session(private) as db:
+        run = db.scalar(select(Run))
+        assert run.status == "completed" and run.checkpoint["failed"] == 1
+        assert Decimal(run.checkpoint["spent"]) == Decimal("0.25")
+        assert db.scalar(select(Job)).reason == "Could not process this value"
+
+
+def test_a_worker_thread_survives_any_error(monkeypatch):
+    from worker import __main__ as worker
+
+    calls = []
+
+    def process(db):
+        calls.append(1)
+        if len(calls) == 2:
+            worker.stop.set()
+        raise RuntimeError
+
+    monkeypatch.setattr(worker, "stop", Event())
+    monkeypatch.setattr(worker.stop, "wait", lambda seconds: None)
+    worker.consume(process)
+    assert len(calls) == 2

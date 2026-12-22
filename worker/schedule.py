@@ -70,14 +70,15 @@ def dispatch(db, item, now):
     rows = stale_rows(db, table_id, {s["id"] for s in stages}, cutoff)
     item.next_run = now + period
     if rows:
-        start(
-            db,
-            table_id,
-            {
-                **settings,
-                "row_ids": rows,
-                "sample_size": 10,
-                "failure_threshold": 0.5,
-                "refresh_before": cutoff.isoformat(),
-            },
-        )
+        options = {
+            **settings,
+            "row_ids": rows,
+            "sample_size": 10,
+            "failure_threshold": 0.5,
+            "refresh_before": cutoff.isoformat(),
+        }
+        try:
+            with db.begin_nested():
+                start(db, table_id, options)
+        except PlanError:
+            pass  # Wait for the next period, so one table cannot block the rest.

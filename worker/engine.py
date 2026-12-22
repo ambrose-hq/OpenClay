@@ -1,8 +1,10 @@
 """One transaction per cell. Provider receipts survive a rollback of that transaction."""
 
+import logging
 from decimal import ROUND_UP, Decimal
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from shared.changes import explain
@@ -25,6 +27,9 @@ from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
 from worker.research import Unsupported, company_domain, research
+
+
+log = logging.getLogger(__name__)
 
 
 class Pause(Exception):
@@ -164,7 +169,19 @@ def work_one(db: Session, execute=evaluate):
     if job is None:
         return False
     with workspace_scope(db, job.workspace_id):
-        return process_job(db, job, execute)
+        try:
+            with db.begin_nested():
+                return process_job(db, job, execute)
+        except OperationalError:
+            raise  # The database is unavailable or busy. Leave the job for a retry.
+        except Exception as error:
+            # One bad value must fail its own cell, never the worker or the queue.
+            # Log only the type: the message can hold customer data.
+            log.error("Job %s failed: %s", job.id, type(error).__name__)
+            run = db.get(Run, job.run_id)
+            job.status = "failed"
+            job.reason = "Could not process this value"
+            return finish(db, run, job, Meter(db, run, job).cost)
 
 
 def process_job(db, job, execute):
@@ -251,7 +268,11 @@ def process_job(db, job, execute):
         job.status = "unsupported"
     except (ProviderError, CredentialError, KeyError, TypeError, ValueError):
         job.status = "failed"
+    return finish(db, run, job, meter.cost, pause)
 
+
+def finish(db, run, job, cost, pause=None):
+    """Count one finished job towards its run, or pause the run."""
     db.flush()
     db.refresh(run, with_for_update={"key_share": True})
     state = run.checkpoint.copy()
@@ -261,7 +282,7 @@ def process_job(db, job, execute):
         run.checkpoint = state
         return True
     state[job.status] += 1
-    state.update(spent=str(Decimal(state["spent"]) + meter.cost))
+    state.update(spent=str(Decimal(state["spent"]) + cost))
     if run.status == "running" and state["sampled"] < run.scope["sample_size"]:
         state["sampled"] += 1
         state["bad"] += int(job.status in ("failed", "unsupported"))

@@ -28,12 +28,17 @@ def consume(process):
             # Never log bound SQL parameters or provider responses.
             log.error("Database operation failed. Retrying in five seconds.")
             stop.wait(5)
+        except Exception as error:
+            # A dead thread would silently stop this work for every workspace.
+            log.error("%s failed: %s", process.__name__, type(error).__name__)
+            stop.wait(5)
 
 
-with ThreadPoolExecutor(max_workers=workers + 3) as pool:
-    tasks = [pool.submit(consume, work_one) for _ in range(workers)]
-    tasks.append(pool.submit(consume, deliver_one))
-    tasks.append(pool.submit(consume, deliver_webhook))
-    tasks.append(pool.submit(consume, tick))
-    for task in tasks:
-        task.result()
+if __name__ == "__main__":
+    with ThreadPoolExecutor(max_workers=workers + 3) as pool:
+        tasks = [pool.submit(consume, work_one) for _ in range(workers)]
+        tasks.append(pool.submit(consume, deliver_one))
+        tasks.append(pool.submit(consume, deliver_webhook))
+        tasks.append(pool.submit(consume, tick))
+        for task in tasks:
+            task.result()
