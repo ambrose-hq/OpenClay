@@ -43,13 +43,14 @@ docker compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file deplo
 
 The `backup` service writes a compressed `pg_dump` when it starts and every 24
 hours after that. It keeps them in the `backups` volume for `BACKUP_KEEP_DAYS`
-days. To take one now:
+days. Old backups are deleted only after a new one succeeds. To take one now:
 ```sh
 docker compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file deploy/.env exec backup sh /backup.sh once
 ```
 Copy the backups off the server regularly, for example to object storage. To
-restore, run the following. It stops the API, worker and MCP server, replaces
-the database, and starts them again:
+restore, run the following. It checks the dump, stops the API, worker and MCP
+server, replaces the database, and starts them again. If anything goes wrong, the
+current data stays as it was:
 ```sh
 sh deploy/restore.sh openclay-20261220T030000Z.dump
 ```

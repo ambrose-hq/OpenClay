@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 
 MAX_ROWS = 20
+MAX_TEXT = 2900  # Slack refuses a section over 3,000 characters.
 
 
 class SlackError(Exception):
@@ -32,6 +33,11 @@ def check_url(url):
     ):
         raise SlackError("Use a Slack incoming webhook URL (https://hooks.slack.com/services/...)")
     return url
+
+
+def escape(text):
+    """Stop text from web pages mentioning people or disguising a link."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def fmt(value):
@@ -60,13 +66,17 @@ def message(grid, only=None, show=(), key_field="domain"):
         if only
         else f"*{title}*: {len(rows)} rows"
     )
+    summary = escape(summary)
     lines = []
     for row in rows[:MAX_ROWS]:
         key = row["inputs"].get(key_field) or f"row {row.get('id', '?')}"
         extra = ", ".join(f"{name} {fmt(row['values'].get(ids[name]))}" for name in show)
-        lines.append(f"• {key}" + (f": {extra}" if extra else ""))
-    if len(rows) > MAX_ROWS:
-        lines.append(f"…and {len(rows) - MAX_ROWS} more")
+        line = escape(f"• {key}" + (f": {extra}" if extra else ""))
+        if sum(map(len, lines)) + len(lines) + len(line) > MAX_TEXT:
+            break
+        lines.append(line)
+    if len(rows) > len(lines):
+        lines.append(f"…and {len(rows) - len(lines)} more")
     blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": summary}}]
     if lines:
         blocks.append(
