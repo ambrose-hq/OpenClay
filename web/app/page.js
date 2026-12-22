@@ -208,14 +208,7 @@ export default function Home() {
             <Grid
               key={id}
               table={table}
-              inspect={(row, c) =>
-                act(async () =>
-                  setCell({
-                    title: c.name + " · row " + row.id,
-                    history: await api(base + "/cells/" + row.id + "/" + c.id),
-                  }),
-                )
-              }
+              inspect={(row, column) => setCell({ row, column })}
               tag={(row) => {
                 const tags = prompt(
                   "Comma-separated segment tags",
@@ -320,7 +313,16 @@ export default function Home() {
           </>
         )}
       </fieldset>
-      {cell && <History cell={cell} close={() => setCell(null)} />}
+      {cell && (
+        <History
+          base={base}
+          row={cell.row}
+          column={cell.column}
+          title={cell.row.inputs[table.fields[0]] || "Row " + cell.row.id}
+          changed={update}
+          close={() => setCell(null)}
+        />
+      )}
     </main>
   );
 }

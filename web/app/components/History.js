@@ -1,40 +1,211 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import api from "../lib/api";
+import { changeText, parseAnswer } from "../lib/answers";
 import { money, show } from "../lib/format";
+import styles from "./History.module.css";
 
-export default function History({ cell, close }) {
+const plain = (value) =>
+  value === true ? "Yes" : value === false ? "No" : show(value);
+
+function Evidence({ items }) {
+  return items.map((e, i) => (
+    <blockquote key={i} className={styles.quote}>
+      <p>{e.quote}</p>
+      {/^https?:\/\//i.test(e.url) ? (
+        <a href={e.url} target="_blank" rel="noreferrer">
+          {e.url}
+        </a>
+      ) : (
+        <span>{e.url.replace(/^input:/, "Imported field: ")}</span>
+      )}
+    </blockquote>
+  ));
+}
+
+function CorrectionForm({ type, path, done, cancel }) {
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function submit(e) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setError("");
+    setSaving(true);
+    try {
+      const reason = form.get("reason").trim();
+      await api(
+        path,
+        {
+          value: parseAnswer(type, form.get("value")),
+          ...(reason && { reason }),
+        },
+        "PUT",
+      );
+      await done();
+    } catch (failure) {
+      setError(failure.message);
+      setSaving(false);
+    }
+  }
+  return (
+    <form className={styles.form} onSubmit={submit}>
+      <label>
+        Right answer
+        {type === "bool" ? (
+          <select name="value" autoFocus>
+            <option value="true">Yes</option>
+            <option value="false">No</option>
+          </select>
+        ) : (
+          <input
+            name="value"
+            required
+            autoFocus
+            type={type === "date" ? "date" : "text"}
+            inputMode={type === "number" ? "decimal" : undefined}
+            placeholder={type === "list" ? "Separate items with commas" : ""}
+          />
+        )}
+      </label>
+      <label>
+        How do you know? (optional)
+        <input name="reason" maxLength={1000} />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <div>
+        <button className={styles.primary} disabled={saving}>
+          {saving ? "Saving…" : "Save correction"}
+        </button>
+        <button type="button" onClick={cancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export default function History({ base, row, column, title, changed, close }) {
   const ref = useRef();
+  const [history, setHistory] = useState(null);
+  const [similar, setSimilar] = useState([]);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  const path = `${base}/cells/${row.id}/${column.id}`;
+  async function load() {
+    const [answers, peers] = await Promise.all([
+      api(path),
+      column.kind === "reasoning" ? api("/v1" + path + "/similar") : [],
+    ]);
+    setHistory(answers);
+    setSimilar(peers);
+  }
   useEffect(() => {
     ref.current.showModal();
+    load().catch((failure) => setError(failure.message));
   }, []);
+  async function refresh() {
+    await load();
+    setEditing(false);
+    await changed();
+  }
+  const current = history?.find((h) => h.current);
+  const past = history?.filter((h) => !h.current) || [];
+  const corrected = current?.change?.kind === "user_correction";
   return (
-    <dialog ref={ref} onClose={close}>
-      <button onClick={() => ref.current.close()}>Close</button>
-      <h2>{cell.title}</h2>
-      {!cell.history.length && <p>No results yet</p>}
-      {cell.history.map((h) => (
-        <article key={h.id}>
-          <h3>
-            {h.current ? "Current" : "Past"} · {show(h.value)}
-          </h3>
-          <p>
-            {new Date(h.date).toLocaleString()} · {h.mode} · Rule {h.rule} ·{" "}
-            {h.model || "No model"} · {money(h.cost)}{" "}
-            {h.scenario && "· Scenario " + h.scenario}
+    <dialog ref={ref} onClose={close} className={styles.drawer}>
+      <header className={styles.head}>
+        <div>
+          <h2>{column.name}</h2>
+          <p>{title}</p>
+        </div>
+        <button onClick={() => ref.current.close()}>Close</button>
+      </header>
+      {error && <p role="alert">{error}</p>}
+      {!history && !error && <p role="status">Loading…</p>}
+      {history && (
+        <section className={styles.current}>
+          <p className={styles.value}>
+            {current ? plain(current.value) : "No answer yet"}
           </p>
-          {h.evidence.map((e, i) => (
-            <blockquote key={i}>
-              {/^https?:\/\//i.test(e.url) ? (
-                <a href={e.url} target="_blank" rel="noreferrer">
-                  {e.url}
-                </a>
-              ) : (
-                e.url
+          {current && (
+            <p className={styles.note}>
+              {changeText(current.change, column.kind)}
+              {corrected &&
+                current.change.original != null &&
+                `. It was ${plain(current.change.original)}`}
+              {current.change?.reason && `. Reason: ${current.change.reason}`}
+            </p>
+          )}
+          {current && <Evidence items={current.evidence} />}
+          {editing ? (
+            <CorrectionForm
+              type={column.value_type}
+              path={"/v1" + path + "/correction"}
+              done={refresh}
+              cancel={() => setEditing(false)}
+            />
+          ) : (
+            <div className={styles.actions}>
+              <button onClick={() => setEditing(true)}>
+                {current ? "Correct this answer" : "Add the answer"}
+              </button>
+              {corrected && (
+                <button
+                  onClick={() =>
+                    api("/v1" + path + "/correction", null, "DELETE")
+                      .then(refresh)
+                      .catch((failure) => setError(failure.message))
+                  }
+                >
+                  Remove correction
+                </button>
               )}
-              <p>{e.quote}</p>
-            </blockquote>
+            </div>
+          )}
+          {corrected && (
+            <p className={styles.note}>
+              Runs and refreshes keep this answer until you remove the
+              correction.
+            </p>
+          )}
+        </section>
+      )}
+      {!!similar.length && (
+        <section>
+          <h3>Similar companies</h3>
+          <ul className={styles.list}>
+            {similar.map((peer) => (
+              <li key={peer.table_id + "-" + peer.row_id}>
+                <strong>{peer.key}</strong> {plain(peer.judgment)}
+                <span>
+                  {peer.industry}, {peer.employees.toLocaleString()} employees
+                  {peer.corrected && ", corrected by a person"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!!past.length && (
+        <section>
+          <h3>Earlier answers</h3>
+          {past.map((h) => (
+            <details key={h.id} className={styles.past}>
+              <summary>
+                <strong>{plain(h.value)}</strong>
+                <span>
+                  {new Date(h.date).toLocaleDateString()} ·{" "}
+                  {h.scenario ? "Simulate preview" : changeText(h.change, column.kind)}
+                </span>
+              </summary>
+              <p className={styles.note}>
+                {h.model || "No model used"} · {money(h.cost)}
+                {h.rule !== "default" && ` · Rule: ${h.rule}`}
+              </p>
+              <Evidence items={h.evidence} />
+            </details>
           ))}
-        </article>
-      ))}
+        </section>
+      )}
     </dialog>
   );
 }

@@ -1,0 +1,21 @@
+.drawer h2, .drawer h3, .drawer p { margin: 0; }
+.drawer section { padding: 18px 0; border-top: 1px solid #d4dbe1; }
+.drawer .head { flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; padding: 0 0 16px; border: 0; }
+.head p, .note, .list span, .past span { color: #52657a; }
+.head p { overflow-wrap: anywhere; }
+.current { display: grid; gap: 12px; }
+.drawer .value { font-size: 28px; line-height: 1.2; font-weight: 650; overflow-wrap: anywhere; }
+.quote { margin: 0; padding: 12px; border-radius: 6px; background: #eef3f7; overflow-wrap: anywhere; }
+.quote a, .quote span { display: block; margin-top: 6px; font-size: 13px; }
+.quote span { color: #52657a; }
+.actions, .form > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.drawer .form { display: grid; gap: 12px; padding: 14px; border: 1px solid #d4dbe1; border-radius: 6px; }
+.form label { display: grid; gap: 4px; justify-items: stretch; }
+.drawer .primary { background: #174877; color: white; }
+.list { list-style: none; margin: 10px 0 0; padding: 0; }
+.list li { padding: 8px 0; }
+.list span { display: block; font-size: 13px; }
+.past { margin-top: 10px; }
+.past summary { cursor: pointer; }
+.past summary span { margin-left: 10px; font-size: 13px; }
+.past .note { margin: 8px 0; font-size: 13px; }

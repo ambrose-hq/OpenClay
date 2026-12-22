@@ -12,6 +12,7 @@ def test_grid(client, db):
     assert client.get("/tables").json()[0]["id"] == t
     table = client.get(f"/tables/{t}").json()
     row = table["rows"][0]
+    assert [c["value_type"] for c in table["columns"]] == ["number", "bool"]
     col = table["columns"][1]["id"]
     assert row["values"][str(col)] is True
     history = client.get(f"/tables/{t}/cells/{row['id']}/{col}").json()

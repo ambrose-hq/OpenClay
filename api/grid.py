@@ -9,7 +9,17 @@ from api.contracts import Grid, Named, Observation
 from api.notes import add_notes
 from api.paging import Paging
 from api.runs import summary
-from shared.models import Cell, CellRun, Column, Evidence, Row, Run, Scenario, Table
+from shared.models import (
+    Cell,
+    CellRun,
+    Column,
+    Evidence,
+    RecipeVersion,
+    Row,
+    Run,
+    Scenario,
+    Table,
+)
 
 router = APIRouter()
 
@@ -42,9 +52,21 @@ def grid(table_id: int, db: Database, page=None):
     if not table:
         raise HTTPException(404, "Unknown table")
     columns = [
-        {"id": c.id, "name": c.name, "kind": c.kind}
-        for c in db.scalars(
-            select(Column).filter_by(table_id=table_id).order_by(Column.id)
+        {"id": i, "name": name, "kind": kind, "value_type": value_type or "bool"}
+        for i, name, kind, value_type in db.execute(
+            select(
+                Column.id,
+                Column.name,
+                Column.kind,
+                RecipeVersion.spec["value_type"].astext,
+            )
+            .outerjoin(
+                RecipeVersion,
+                (RecipeVersion.content_hash == Column.recipe_version_hash)
+                & (RecipeVersion.workspace_id == Column.workspace_id),
+            )
+            .where(Column.table_id == table_id)
+            .order_by(Column.id)
         )
     ]
     query = select(Row).filter_by(table_id=table_id).order_by(Row.id)
