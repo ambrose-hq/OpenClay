@@ -1,0 +1,25 @@
+.scenario { display: grid; gap: 14px; align-content: start; padding: 18px 12px; }
+.scenario p, .scenario h3, .scenario h4 { margin: 0; }
+.scenario .title { padding: 0; border: 0; }
+.status { padding: 2px 8px; border-radius: 4px; background: #eef3f7; font-size: 13px; }
+.rule { display: flex; flex-wrap: wrap; gap: 6px 14px; font-family: ui-monospace, monospace; font-size: 13px; }
+.headline { font-size: 18px; }
+.headline strong { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.headline span { margin-left: 10px; font-size: 14px; color: #52657a; }
+.cost { color: #52657a; }
+.panel { padding: 14px; border: 1px solid #d4dbe1; border-radius: 6px; }
+.panel h4 { font-size: 15px; }
+.panel ul, .rows { list-style: none; margin: 0; padding: 0; }
+.panel li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; }
+.panel li + li, .rows li + li { border-top: 1px solid #e6ebef; }
+.panel li:last-child { padding-bottom: 0; }
+.panel li > span:first-child { flex: 1 1 240px; }
+.price { color: #52657a; font-variant-numeric: tabular-nums; }
+.reached { color: #14653f; }
+.apply { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.apply p { flex-basis: 100%; }
+.scenario .primary { justify-self: start; background: #174877; color: white; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.groups button:disabled { opacity: 0.5; cursor: default; }
+.rows li { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 0; }
+.rows span { color: #52657a; }

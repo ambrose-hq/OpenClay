@@ -141,7 +141,13 @@ export default function ColumnForm({ table, save, simulate, propose }) {
           <input required name="scenario" placeholder="Larger companies" />
         </label>
       )}
-      <button>{simulate ? "Confirm and preview" : "Add column"}</button>
+      {simulate && (
+        <label>
+          Accounts you need (optional)
+          <input type="number" name="target_count" min="1" step="1" />
+        </label>
+      )}
+      <button>{simulate ? "Preview" : "Add column"}</button>
     </form>
   );
 }

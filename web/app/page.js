@@ -9,6 +9,7 @@ import Scenario from "./components/Scenario";
 import Upload from "./components/Upload";
 import api from "./lib/api";
 import { money } from "./lib/format";
+import { thresholdName, withThreshold } from "./lib/simulate";
 import "./style.css";
 
 export default function Home() {
@@ -45,8 +46,8 @@ export default function Home() {
     setTable(data);
     setPage(selected ? "Grid" : "Import");
     setResults([]);
-    setBudget(data?.run?.budget ?? "0");
-    setEach(data?.run?.cell_budget ?? "0");
+    setBudget(String(Number(data?.run?.budget ?? 0)));
+    setEach(String(Number(data?.run?.cell_budget ?? 0)));
   }
   async function update() {
     setTable(await api(base));
@@ -95,9 +96,14 @@ export default function Home() {
   function save(kind, data) {
     act(async () => {
       if (page === "Simulate") {
-        const { scenario, ...criterion } = data;
+        const { scenario, target_count, ...criterion } = data;
         setResults([
-          await api(base + "/simulate", { name: scenario, criterion, budget }),
+          await api(base + "/simulate", {
+            name: scenario,
+            criterion,
+            budget,
+            ...(target_count && { target_count: Number(target_count) }),
+          }),
         ]);
       } else {
         await api(base + "/" + kind, data);
@@ -285,6 +291,18 @@ export default function Home() {
                 <Scenario
                   key={r.id}
                   result={r}
+                  tryOption={(option) =>
+                    act(async () => {
+                      const next = await api(base + "/simulate", {
+                        name: `${thresholdName(option)} ${option.value}`,
+                        criterion: withThreshold(r, option),
+                        budget,
+                        target_count: r.summary.target_count,
+                      });
+                      setResults([r, next]);
+                      await update();
+                    })
+                  }
                   change={(action, segment) =>
                     act(async () => {
                       const path = "/scenarios/" + r.id;
