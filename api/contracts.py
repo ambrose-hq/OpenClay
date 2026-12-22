@@ -77,6 +77,7 @@ class GridRow(BaseModel):
     domain: str | None = None
     id: int
     inputs: dict
+    outdated: list[int] = []
     tags: list[str]
     values: dict
 

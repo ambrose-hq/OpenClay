@@ -141,6 +141,58 @@ def latest(db, rows, columns):
     return result
 
 
+def outdated(db, table_id, rows, live):
+    """Answers a run would redo because a fact behind them changed.
+
+    `live` maps row and column ids to the current result's id and change kind.
+    Results written after all their facts are current, so only the rest are hashed.
+    """
+    try:
+        stages = [s for s in plan(db, table_id, []) if s["all_deps"]]
+    except PlanError:
+        return {}
+
+    def suspect(stage, cells):
+        own, kind = cells.get(stage["id"], (None, "user_correction"))
+        return kind != "user_correction" and (
+            kind == "correction_removed"
+            or any(d not in cells or cells[d][0] > own for d in stage["all_deps"])
+        )
+
+    rows = [r for r in rows if any(suspect(s, live.get(r.id, {})) for s in stages)]
+    columns = {c for s in stages for c in (s["id"], *s["all_deps"])}
+    mode = enabled(db)
+    specs = {}
+    result = {}
+    for at in range(0, len(rows), 5000):
+        batch = rows[at : at + 5000]
+        history = latest(db, [r.id for r in batch], columns)
+        for row in batch:
+            cells = history.get(row.id, {})
+            found = []
+            # Stages are in dependency order, so an outdated fact carries forward.
+            for stage in stages:
+                current = cells.get(stage["id"])
+                if not current or current.corrected:
+                    continue
+                try:
+                    rule = row_stage({**stage, "test_mode": mode}, row)
+                except SegmentConflict:
+                    continue
+                carried = not set(found).isdisjoint(rule["deps"].values())
+                if not carried and not suspect(stage, live[row.id]):
+                    continue
+                version = rule["version"]
+                if version not in specs:
+                    specs[version] = recipe_spec(db, version)
+                digest = inputs(row, rule, specs[version], cells)[0]
+                if carried or digest != current.input_hash:
+                    found.append(stage["id"])
+            if found:
+                result[row.id] = found
+    return result
+
+
 def start(db, table_id, options):
     table = db.scalar(select(Table).filter_by(id=table_id).with_for_update())
     if table is None:

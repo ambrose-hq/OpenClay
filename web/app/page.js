@@ -97,6 +97,8 @@ export default function Home() {
     setKeys(await api("/keys"));
   }
   const limits = { budget, cell_budget: each };
+  const outdated = table?.rows.filter((row) => row.outdated.length) || [];
+  const outdatedCount = outdated.reduce((n, row) => n + row.outdated.length, 0);
   function control(action) {
     act(async () => {
       await api(
@@ -218,6 +220,30 @@ export default function Home() {
             <h2>
               {table.name} · {table.rows.length} rows
             </h2>
+            {outdatedCount > 0 && run?.status !== "running" && (
+              <p className="notice" role="status">
+                {outdatedCount.toLocaleString()}{" "}
+                {outdatedCount === 1 ? "answer is" : "answers are"} out of date
+                because a fact behind {outdatedCount === 1 ? "it" : "them"}{" "}
+                changed.
+                <button
+                  onClick={() =>
+                    act(async () => {
+                      await api(base + "/runs", {
+                        ...limits,
+                        row_ids: outdated.map((row) => row.id),
+                        column_ids: [
+                          ...new Set(outdated.flatMap((row) => row.outdated)),
+                        ],
+                      });
+                      await update();
+                    })
+                  }
+                >
+                  Update {outdatedCount === 1 ? "it" : "them"}
+                </button>
+              </p>
+            )}
             <Grid
               key={id}
               table={table}

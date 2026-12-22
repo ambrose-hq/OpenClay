@@ -57,6 +57,43 @@ def test_corrected_formula_survives_apply_and_rerun(client, db):
     assert compare(client, t, b["id"], before["id"], after["id"]).json()["delta"] == -1
 
 
+def test_correcting_a_fact_flags_the_answers_built_on_it(client, db):
+    t, a, b, _ = setup(client)
+    chained = client.post(
+        f"/tables/{t}/reasoning", json={"name": "call", "formula": "fit == True"}
+    )
+    assert chained.is_success, chained.text
+    c = chained.json()
+    run(client, db, t)
+    root = f"/v1/tables/{t}"
+
+    def flagged():
+        return client.get(root).json()["rows"][0]["outdated"]
+
+    assert flagged() == []
+    row = db.scalar(select(Row.id).filter_by(table_id=t))
+    fact = f"{root}/cells/{row}/{a['id']}/correction"
+    judgment = f"{root}/cells/{row}/{b['id']}/correction"
+    assert client.put(fact, json={"value": 150}).is_success
+    assert flagged() == [b["id"], c["id"]]
+
+    # A person's own answer is never out of date.
+    assert client.put(judgment, json={"value": True}).is_success
+    assert b["id"] not in flagged()
+    assert client.delete(judgment).is_success
+    assert b["id"] in flagged()
+
+    assert run(client, db, t)["failed"] == 0
+    assert flagged() == []
+    assert client.get(root).json()["rows"][0]["values"][str(b["id"])] is False
+    assert client.delete(fact).is_success
+    assert flagged() == [b["id"], c["id"]]
+    # The run brings back earlier results, which must not look out of date.
+    run(client, db, t)
+    assert flagged() == []
+    assert client.get(root).json()["rows"][0]["values"][str(b["id"])] is True
+
+
 def test_user_supplied_first_answer(client, db):
     t, a, _b, _ = setup(client)
     row = db.scalar(select(Row.id).filter_by(table_id=t))

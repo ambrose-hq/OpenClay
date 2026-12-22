@@ -20,6 +20,7 @@ from shared.models import (
     Scenario,
     Table,
 )
+from shared.runs import outdated
 
 router = APIRouter()
 
@@ -71,13 +72,22 @@ def grid(table_id: int, db: Database, page=None):
     ]
     query = select(Row).filter_by(table_id=table_id).order_by(Row.id)
     items = db.scalars(page.query(query) if page else query).all()
+    if page:
+        items = page.trim(items)
     rows = {
         r.id: {"id": r.id, "inputs": r.inputs, "tags": r.segment_tags, "values": {}}
-        for r in (page.trim(items) if page else items)
+        for r in items
     }
     add_notes(db, table, rows)
-    for row, col, value in db.execute(
-        select(Cell.row_id, Cell.column_id, CellRun.value)
+    live = {}
+    for row, col, value, result, kind in db.execute(
+        select(
+            Cell.row_id,
+            Cell.column_id,
+            CellRun.value,
+            CellRun.id,
+            CellRun.change["kind"].astext,
+        )
         .join(CellRun, Cell.latest_run_id == CellRun.id)
         .where(
             CellRun.table_id == table_id,
@@ -85,6 +95,9 @@ def grid(table_id: int, db: Database, page=None):
         )
     ):
         rows[row]["values"][col] = value
+        live.setdefault(row, {})[col] = (result, kind)
+    for row, cols in outdated(db, table_id, items, live).items():
+        rows[row]["outdated"] = cols
     run = db.scalar(
         select(Run)
         .filter_by(table_id=table_id, scenario_id=None)
