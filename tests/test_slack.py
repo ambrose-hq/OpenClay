@@ -34,6 +34,25 @@ def test_message_without_filter_and_unknown_columns():
         message(GRID, show=["nope"])
 
 
+def test_text_from_web_pages_cannot_ping_or_disguise_links():
+    text = "<!channel> <https://evil.example|Your bank> & co"
+    grid = {
+        "name": "<!here>",
+        "columns": [{"id": 1, "name": "about", "kind": "research"}],
+        "rows": [{"id": 1, "inputs": {"domain": "<@U1>"}, "values": {"1": text}}],
+    }
+    sent = json.dumps(message(grid, show=["about"]))
+    assert "<" not in sent and ">" not in sent
+    assert "&lt;!channel&gt;" in sent and "&amp; co" in sent
+
+
+def test_long_answers_fit_slacks_limit():
+    rows = [{"id": i, "inputs": {"domain": f"c{i}.com"}, "values": {"1": "x" * 500}} for i in range(20)]
+    grid = {"columns": [{"id": 1, "name": "about", "kind": "research"}], "rows": rows}
+    text = message(grid, show=["about"])["blocks"][1]["text"]["text"]
+    assert len(text) <= 3000 and text.endswith("…and 15 more")
+
+
 @pytest.mark.parametrize(
     "url",
     [
