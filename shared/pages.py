@@ -1,6 +1,5 @@
 """Keyless page retrieval with bounded downloads and origin-specific robots rules."""
 
-import ipaddress
 import socket
 import time
 from urllib.parse import urlsplit
@@ -10,6 +9,7 @@ import urllib3
 from sqlalchemy.orm import Session
 from trafilatura import extract
 
+from shared.hooks import public
 from shared.provider_runtime import ProviderError, Result, Throttled, cached
 
 AGENT = "OpenClayBot"
@@ -32,13 +32,11 @@ def download(url: str, *, robots=False) -> Result:
         ):
             raise ProviderError("Unsupported URL")
         answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        addresses = [ipaddress.ip_address(item[4][0]) for item in answers]
-        if not addresses or any(
-            not ip.is_global or ip.is_multicast for ip in addresses
-        ):
+        addresses = [item[4][0] for item in answers]
+        if not addresses or not all(public(ip) for ip in addresses):
             raise ProviderError("Only public pages are allowed")
         # Connect directly to the validated IP. Retain hostname verification and SNI.
-        ip = str(addresses[0])
+        ip = addresses[0]
         connections = (
             urllib3.HTTPSConnectionPool(ip, server_hostname=host, assert_hostname=host)
             if secure

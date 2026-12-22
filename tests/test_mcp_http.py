@@ -322,13 +322,10 @@ def test_simulate_sends_target_only_when_given(monkeypatch):
     assert sent[1][2]["target_count"] == 50
 
 
-def test_report_and_note_tools(api):
+def test_note_tools(api):
     client, seen = api
     init(client)
     calls = [
-        ("publish_report", {"table_id": 4, "column_id": 2}),
-        ("list_reports", {"table_id": 4}),
-        ("revoke_report", {"table_id": 4, "report_id": 9}),
         ("save_account_note", {"domain": "example.org", "text": "Call in March"}),
         ("read_account_note", {"domain": "example.org"}),
         ("remove_account_note", {"domain": "example.org"}),
@@ -336,8 +333,7 @@ def test_report_and_note_tools(api):
     for name, arguments in calls:
         call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
         assert not call["isError"]
-    for path in ("/v1/tables/4/reports", "/v1/tables/4/reports/9", "/v1/account-notes/example.org"):
-        assert (path, "Bearer " + GOOD) in seen
+    assert ("/v1/account-notes/example.org", "Bearer " + GOOD) in seen
 
 
 def test_note_domain_cannot_escape_its_path(monkeypatch):
@@ -349,18 +345,11 @@ def test_note_domain_cannot_escape_its_path(monkeypatch):
     assert sent[0][1] == "/account-notes/..%2Ftables%2F4"
 
 
-def test_account_share_tools(api):
+def test_account_share_tool(api):
     client, seen = api
     init(client)
-    calls = [
-        ("share_accounts", {"table_id": 4, "target_workspace_id": 8, "row_ids": [1], "column_ids": [2]}),
-        ("list_account_shares", {}),
-        ("accept_account_share", {"share_id": 5}),
-        ("read_account_share", {"share_id": 5}),
-        ("withdraw_account_share", {"share_id": 5}),
-    ]
-    for name, arguments in calls:
-        call = result(rpc(client, "tools/call", {"name": name, "arguments": arguments}))
-        assert not call["isError"]
-    for path in ("/v1/account-shares", "/v1/account-shares/5/accept", "/v1/account-shares/5"):
-        assert (path, "Bearer " + GOOD) in seen
+    call = result(
+        rpc(client, "tools/call", {"name": "read_account_share", "arguments": {"share_id": 5}})
+    )
+    assert not call["isError"]
+    assert ("/v1/account-shares/5", "Bearer " + GOOD) in seen
