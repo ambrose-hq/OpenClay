@@ -5,12 +5,24 @@ import ColumnForm from "./components/ColumnForm";
 import Grid from "./components/Grid";
 import History from "./components/History";
 import Keys from "./components/Keys";
+import Note from "./components/Note";
 import Scenario from "./components/Scenario";
 import Upload from "./components/Upload";
 import api from "./lib/api";
 import { money } from "./lib/format";
 import { thresholdName, withThreshold } from "./lib/simulate";
 import "./style.css";
+
+async function loadTable(id) {
+  const [table, answers] = await Promise.all([
+    api("/tables/" + id),
+    api("/v1/tables/" + id + "/accuracy"),
+  ]);
+  const corrected = Object.fromEntries(
+    answers.map((a) => [a.column_id, a.corrected]),
+  );
+  return { ...table, corrected };
+}
 
 export default function Home() {
   const [tables, setTables] = useState([]),
@@ -21,6 +33,7 @@ export default function Home() {
     [busy, setBusy] = useState(false);
   const [keys, setKeys] = useState([]),
     [cell, setCell] = useState(null),
+    [noteRow, setNoteRow] = useState(null),
     [results, setResults] = useState([]);
   const [budget, setBudget] = useState("0"),
     [each, setEach] = useState("0");
@@ -40,7 +53,7 @@ export default function Home() {
   async function open(next) {
     const list = await api("/tables");
     const selected = next || list[0]?.id;
-    const data = selected ? await api("/tables/" + selected) : null;
+    const data = selected ? await loadTable(selected) : null;
     setTables(list);
     setId(selected || "");
     setTable(data);
@@ -50,7 +63,7 @@ export default function Home() {
     setEach(String(Number(data?.run?.cell_budget ?? 0)));
   }
   async function update() {
-    setTable(await api(base));
+    setTable(await loadTable(id));
   }
   useEffect(() => {
     act(() => open());
@@ -64,7 +77,7 @@ export default function Home() {
         const status = await api("/runs/" + run.id);
         if (cancelled) return;
         if (status.status !== "running") {
-          const data = await api(base);
+          const data = await loadTable(id);
           if (!cancelled) setTable(data);
           return;
         }
@@ -209,6 +222,7 @@ export default function Home() {
               key={id}
               table={table}
               inspect={(row, column) => setCell({ row, column })}
+              note={setNoteRow}
               tag={(row) => {
                 const tags = prompt(
                   "Comma-separated segment tags",
@@ -313,6 +327,9 @@ export default function Home() {
           </>
         )}
       </fieldset>
+      {noteRow && (
+        <Note row={noteRow} changed={update} close={() => setNoteRow(null)} />
+      )}
       {cell && (
         <History
           base={base}

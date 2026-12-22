@@ -22,7 +22,8 @@ def test_notes_are_explicit_and_workspace_scoped(client, db, monkeypatch):
     assert client.get(url).json()["text"] == "Call in March"
     for i in (t, other):
         root = f"/v1/tables/{i}"
-        assert client.get(root).json()["rows"][0]["account_note"] == "Call in March"
+        row = client.get(root).json()["rows"][0]
+        assert (row["domain"], row["account_note"]) == ("example.org", "Call in March")
         assert "Call in March" not in client.get(root + "/export").text
     assert client.delete(url, headers=bob).status_code == 404
     assert client.delete(url).status_code == 204

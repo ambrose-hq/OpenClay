@@ -74,6 +74,7 @@ class RunInfo(BaseModel):
 
 class GridRow(BaseModel):
     account_note: str | None = None
+    domain: str | None = None
     id: int
     inputs: dict
     tags: list[str]

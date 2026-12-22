@@ -899,6 +899,17 @@
             ],
             "title": "Account Note"
           },
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "id": {
             "title": "Id",
             "type": "integer"

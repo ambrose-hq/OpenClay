@@ -52,6 +52,7 @@ form p {
 }
 button,
 select,
+textarea,
 input {
   font: inherit;
   color: inherit;
@@ -103,6 +104,11 @@ td {
   padding: 0 10px;
   border-right: 1px solid #dae2e9;
   border-bottom: 1px solid #dae2e9;
+}
+th small {
+  margin-left: 8px;
+  color: #52657a;
+  font-weight: 400;
 }
 td,
 td button {
