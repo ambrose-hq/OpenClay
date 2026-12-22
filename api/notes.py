@@ -93,4 +93,5 @@ def add_notes(db, table, rows):
         else {}
     )
     for rid, domain in domains.items():
+        rows[rid]["domain"] = domain
         rows[rid]["account_note"] = notes.get(domain)
