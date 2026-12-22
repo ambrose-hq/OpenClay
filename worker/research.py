@@ -32,8 +32,13 @@ def typed(kind, value):
             return date.fromisoformat(value).isoformat()
         except ValueError:
             raise Unsupported from None
-    if kind == "number" and type(value) in (int, float) and math.isfinite(value):
-        return value
+    if kind == "number" and type(value) in (int, float):
+        try:
+            if math.isfinite(value):
+                return value
+        except OverflowError:  # An integer too large for any real measurement.
+            pass
+        raise Unsupported
     if (
         kind == "bool"
         and type(value) is bool
