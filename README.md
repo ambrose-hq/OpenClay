@@ -356,7 +356,7 @@ encryption key makes saved credentials unreadable.
 Open **Keys**, choose a provider, paste your key and select **Save key**. The list shows masked values. For the equivalent API call, send `POST /keys` with fields `provider` and `key`.
 Supported names are `openai`, `anthropic`, `serper`, `pdl`, `apollo` and `hunter`. Use
 `GET /keys` to see IDs and the last four characters, then `DELETE /keys/{key_id}`
-before replacing a key. Deleting a key does not revoke it at its provider.
+before replacing a key. Only a workspace owner can add or delete keys. Deleting a key does not revoke it at its provider.
 
 For a compatible chat endpoint set `OPENCLAY_OPENAI_BASE_URL` to a trusted
 API root including the version path. Use a separate deployment for each

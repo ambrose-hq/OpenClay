@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from api.auth import Auth
 from api.contracts import ProviderInfo
 from api.paging import Paging
 from shared.credentials import CredentialError, Provider, reveal, seal
@@ -37,6 +38,12 @@ router = APIRouter(prefix="/keys", route_class=KeyRoute)
 Database = Annotated[Session, Depends(get_session)]
 
 
+def manage(auth: Auth):
+    """Owners, or an owner's access key. An agent's token cannot change credentials."""
+    if auth and (auth[1] not in ("session", "access") or auth[0]["role"] != "owner"):
+        raise HTTPException(403, "Only a workspace owner can change provider keys")
+
+
 class NewKey(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: Provider
@@ -47,7 +54,12 @@ def masked(row: ProviderKey):
     return {"id": row.id, "provider": row.provider, "masked": "****" + reveal(row)[-4:]}
 
 
-@router.post("", status_code=201, response_model=ProviderInfo)
+@router.post(
+    "",
+    status_code=201,
+    response_model=ProviderInfo,
+    dependencies=[Depends(manage)],
+)
 def add_key(body: NewKey, db: Database):
     value = body.key.get_secret_value()
     if not (
@@ -82,7 +94,7 @@ def list_keys(db: Database, page: Paging):
     )
 
 
-@router.delete("/{key_id}", status_code=204)
+@router.delete("/{key_id}", status_code=204, dependencies=[Depends(manage)])
 def delete_key(key_id: int, db: Database):
     row = db.get(ProviderKey, key_id, populate_existing=True)
     if row is None:

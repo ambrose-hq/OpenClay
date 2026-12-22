@@ -35,17 +35,10 @@ it can only use stored facts and formulas.
 | `remove_correction` | `table_id`, `row_id`, `column_id` | the restored original answer |
 | `column_accuracy` | `table_id` | per column: cells answered and cells corrected |
 | `similar_judgments` | `table_id`, `row_id`, `column_id` (a reasoning column) | up to 20 similar companies (same industry and size band) with their judgment and whether a user corrected it |
-| `publish_report` | `table_id`, `column_id` (a reasoning column), optional `expires_in_hours` (1 to 720, default 168), `domain_field` | a read-only client view of passing accounts (domain, reason, sources; no costs, prompts, providers or notes) and its `link`, shown once. Owners only |
-| `list_reports` | `table_id` | report IDs and expiry times |
-| `revoke_report` | `table_id`, `report_id` | nothing; the link stops working at once |
 | `save_account_note` | `domain`, `text` | the saved note, shown on that company's rows in every table of the workspace |
 | `read_account_note` | `domain` | the note |
 | `remove_account_note` | `domain` | nothing; the note is removed from every table |
-| `share_accounts` | `table_id`, `target_workspace_id`, `row_ids` (up to 500), `column_ids` (up to 30) | a pending share. Copies answers and sources only; the other workspace's owner must accept. Owners only |
-| `list_account_shares` | none | shares offered and received, with grant, accept and withdraw times; no account data |
-| `accept_account_share` | `share_id` | the accepted share. Owners of the receiving workspace only |
 | `read_account_share` | `share_id` | the shared accounts, once accepted |
-| `withdraw_account_share` | `share_id` | nothing; the shared data is erased at once and the record kept |
 | `push_hubspot` | `table_id`, `mapping` (column name to HubSpot property), optional `domain_field`, `only` (a yes/no column), `create_properties` | counts of `updated` and `created` companies, plus any properties it created |
 | `push_salesforce` | `table_id`, `mapping` (column name to Account field), optional `domain_field`, `only` | counts of `updated` and `created` accounts, plus any `failed` rows |
 | `notify_slack` | `table_id`, optional `only`, `show` (columns to include) | `posted` |
@@ -60,6 +53,9 @@ it can only use stored facts and formulas.
 The client tools are for partners: an owner key in the parent workspace manages
 clients, and each client's own key does that client's work. Paid calls stop when
 a client reaches its monthly cap. Runs pause with the reason `monthly cap`.
+
+Publishing a client report and sharing accounts with another workspace are not
+tools. They send data outside the workspace, so an owner does them while signed in.
 
 The CRM and Slack tools use the connection a workspace owner saved under
 `PUT /v1/integrations/{hubspot|salesforce|slack}`. Any member can push, but
