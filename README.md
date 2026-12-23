@@ -300,6 +300,53 @@ subscribe to future events. A worker sends summaries after commit with
 up to five attempts. Delivery may repeat if the worker stops after sending.
 Replacing or deleting a webhook discards its pending notifications.
 
+### Send email from your own mailbox
+
+An owner connects one mailbox per workspace in a browser session with
+`PUT /v1/mailbox`. Set `OPENCLAY_ORIGIN` to the public HTTPS web origin first,
+because every email contains an unsubscribe link to it.
+
+```json
+{"host":"smtp.gmail.com","port":465,"username":"you@example.com","password":"your app password",
+ "from_address":"you@example.com","from_name":"Your Name","postal_address":"1 Main Street, City","daily_limit":40}
+```
+
+Use port 465 (TLS) or 587 (STARTTLS is required). The server must be public.
+Omit `password` later to keep the saved one for the same server and username.
+`POST /v1/mailbox/test` sends a test email to the from address only.
+
+For Gmail, turn on 2-Step Verification, create an app password at
+[myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) and
+use it as the password. Some work accounts and accounts with Advanced Protection
+cannot create one. Changing the Google password revokes it.
+
+1. `POST /v1/tables/{id}/emails/preview` with `row_ids`, `subject`, `body` and either
+   `recipient_field` or `recipient_column_id` (a contacts column, first contact per row).
+   Use `{{field}}` for input fields and columns, and `{{contact.name}}`,
+   `{{contact.first_name}}` and `{{contact.title}}` with a contacts column. The
+   response has every rendered email and the reason for each skipped row.
+2. Repeat the same body with the returned `approval` to `POST /v1/tables/{id}/emails`.
+   A changed table, message or sender returns 409 and needs a new preview.
+   With authentication on, this requires a browser session.
+3. Follow progress with `GET /v1/tables/{id}/emails?status=queued`. Cancel with
+   `POST /v1/tables/{id}/emails/cancel` and optional `email_ids`.
+
+The worker sends one email per mailbox at a time, at least 60 seconds apart,
+within the limit for any 24 hours. Temporary refusals are tried up to four times.
+`unknown` means the connection was lost after the email may have been accepted. It is
+never sent again. If the server refuses the sign-in, the queue waits and the mailbox
+shows an `error` until the owner saves or tests it successfully.
+
+Opt-outs cover the whole workspace. Manage them at `/v1/opt-outs`. When someone
+replies, `POST /v1/emails/replied` with their `email` cancels their queued emails.
+Unsubscribe links use the backend encryption key, so losing it breaks links already sent.
+In test mode, emails are recorded as test sends and no connection is opened.
+
+The app's own sign-in emails are separate and use `OPENCLAY_SMTP_*`. For
+[Resend](https://resend.com/docs/send-with-smtp), verify a domain, then set the host to
+`smtp.resend.com`, port to `465`, user to `resend`, password to a Resend API key
+and `OPENCLAY_SMTP_FROM` to an address at that domain.
+
 ## Local development
 
 Only the web and API ports bind to localhost. PostgreSQL uses a named volume

@@ -12,6 +12,8 @@ from api.companies import router as companies
 from api.company_search import router as company_search
 from api.corrections import router as corrections
 from api.csv_io import router
+from api.emails import mailbox, unsubscribe
+from api.emails import router as emails
 from api.errors import http_error, invalid
 from api.grid import router as grid
 from api.integrations import router as integrations
@@ -45,6 +47,7 @@ app.add_exception_handler(Replay, replay_response)
 app.add_exception_handler(HTTPException, http_error)
 app.add_exception_handler(RequestValidationError, invalid)
 app.include_router(public_reports)
+app.include_router(unsubscribe)
 app.include_router(auth)
 app.include_router(signin)
 app.include_router(oauth)
@@ -69,6 +72,8 @@ for resource in (
     recipe_files,
     builder,
     clay,
+    mailbox,
+    emails,
 ):
     app.include_router(resource, dependencies=[Depends(authenticate)])
 
