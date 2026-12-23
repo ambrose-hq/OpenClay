@@ -139,7 +139,7 @@ export default function Home() {
   return (
     <main>
       <header>
-        <h1>OpenClay</h1>
+        <h1>Open Prospect</h1>
         <Account />
         {!!tables.length && (
           <select
