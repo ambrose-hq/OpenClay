@@ -1,8 +1,8 @@
 """Company observations live independently of tables, jobs and response caching."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
@@ -129,3 +129,84 @@ def observations(db, test_mode):
             CompanyFact.id.desc(),
         )
     )
+
+
+def matching(db, spec, params, rows, mode, days=30):
+    """Batch lookup for planning. The worker checks again under a transaction lock."""
+    if (
+        not days
+        or spec.get("type") != "research"
+        or spec.get("source") in {"input", "contacts"}
+    ):
+        return {}
+    domains = {r.id: domain_for(spec, r.inputs) for r in rows}
+    choices = list(set(domains.values()) - {None})
+    found = {}
+    for offset in range(0, len(choices), 2000):
+        query = eligible(db, spec, params, mode, days).where(
+            CompanyFact.domain.in_(choices[offset : offset + 2000])
+        )
+        found.update((f.domain, f) for f in db.scalars(query))
+    return {rid: found[d] for rid, d in domains.items() if d in found}
+
+
+def eligible(db, spec, params, mode, days):
+    return observations(db, mode).where(
+        CompanyFact.question_hash == question_hash(spec, params),
+        (CompanyFact.kind == "corrected")
+        | (CompanyFact.fetched_at >= datetime.now(UTC) - timedelta(days=days)),
+    )
+
+
+def lookup(db, spec, params, fields, mode, days):
+    domain = domain_for(spec, fields)
+    if not domain or not days:
+        return None
+    # Serialize only workers researching the same company question. Commit releases
+    # the lock. The waiting worker rechecks the committed observation before billing.
+    identity = content_hash(
+        [workspace_id(db), domain, question_hash(spec, params), mode]
+    )
+    db.execute(select(func.pg_advisory_xact_lock(int(identity[:15], 16))))
+    return db.scalar(
+        eligible(db, spec, params, mode, days).where(CompanyFact.domain == domain)
+    )
+
+
+def needs_update(current, preferred):
+    if not current or current.corrected:
+        return False
+    reused = (current.change or {}).get("memory", {})
+    if preferred and preferred.kind == "corrected":
+        return reused.get("id") != preferred.id
+    return reused.get("kind") == "corrected"
+
+
+def provenance(record):
+    return {
+        "id": record.id,
+        "kind": record.kind,
+        "fetched_at": record.fetched_at.isoformat(),
+    }
+
+
+def copy_fact(db, record, row, run, spec):
+    fact = Evidence(
+        table_id=row.table_id,
+        row_id=row.id,
+        fact_key=spec["fact_key"],
+        value_type=record.value_type,
+        value=record.value,
+        source_url=record.source_url,
+        quote=record.quote,
+        provider=record.provider,
+        fetched_at=record.fetched_at,
+        verification=record.verification,
+        cost=0,
+        research_run_id=run.id,
+        company_fact_id=record.id,
+        from_memory=True,
+    )
+    db.add(fact)
+    db.flush()
+    return record.value, [fact.id]

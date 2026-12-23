@@ -103,10 +103,16 @@ def row_price(missing, specs, meter, criterion):
         return Decimal(0)
     if "formula" not in criterion:
         return None
+    return research_price([specs[name] for name in missing], meter)
+
+
+def research_price(sources, meter):
+    """Sum fixed-price calls. A provider with variable prices makes the total unknown."""
+    if meter.test_mode:
+        return Decimal(0)
     total = Decimal(0)
     try:
-        for name in missing:
-            spec = specs[name]
+        for spec in sources:
             if spec.get("checker"):
                 return None
             for source in spec.get("waterfall", [spec["source"]]):

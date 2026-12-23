@@ -28,7 +28,6 @@ from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
 from worker.research import Unsupported, company_domain, research
 
-
 log = logging.getLogger(__name__)
 
 
@@ -40,6 +39,7 @@ class Meter(ProviderMode):
     """Reserve before dispatch. Never silently repeat an ambiguous paid request."""
 
     def __init__(self, db, run, job):
+        self.memory = None
         self.refresh_before = run.scope.get("refresh_before")
         self.test_mode = run.scope.get("test_mode", False)
         self.bind = db.get_bind()
@@ -212,7 +212,8 @@ def process_job(db, job, execute):
         if column.id in history and (
             history[column.id].corrected
             or (
-                history[column.id].input_hash == digest
+                spec.get("type") != "research"
+                and history[column.id].input_hash == digest
                 and not stale(run, history[column.id])
             )
         ):
@@ -239,9 +240,15 @@ def process_job(db, job, execute):
             else:
                 value, mode = execute(spec, stage["params"], fields, parents, meter)
             result = CellRun(
-                change=explain(
-                    db, history.get(column.id), citations, bool(meter.refresh_before)
-                ),
+                change={
+                    **explain(
+                        db,
+                        history.get(column.id),
+                        citations,
+                        bool(meter.refresh_before),
+                    ),
+                    **({"memory": meter.memory} if meter.memory else {}),
+                },
                 table_id=row.table_id,
                 row_id=row.id,
                 column_id=column.id,
@@ -268,10 +275,10 @@ def process_job(db, job, execute):
         job.status = "unsupported"
     except (ProviderError, CredentialError, KeyError, TypeError, ValueError):
         job.status = "failed"
-    return finish(db, run, job, meter.cost, pause)
+    return finish(db, run, job, meter.cost, pause, meter.memory is not None)
 
 
-def finish(db, run, job, cost, pause=None):
+def finish(db, run, job, cost, pause=None, memory_hit=False):
     """Count one finished job towards its run, or pause the run."""
     db.flush()
     db.refresh(run, with_for_update={"key_share": True})
@@ -281,6 +288,8 @@ def finish(db, run, job, cost, pause=None):
         end_run(db, run, state, pause_reason=pause)
         run.checkpoint = state
         return True
+    if memory_hit and job.status == "done":
+        state["memory_hits"] = state.get("memory_hits", 0) + 1
     state[job.status] += 1
     state.update(spent=str(Decimal(state["spent"]) + cost))
     if run.status == "running" and state["sampled"] < run.scope["sample_size"]:

@@ -134,3 +134,162 @@ def test_directory_owner_forget_and_isolation(client, db, calls, monkeypatch):
     assert client.delete(path + "/memory").status_code == 204
     assert client.get(path).json()["facts"] == []
     assert client.get(cell).json()[0]["value"] == 999
+
+
+def execute(client, db, t, **options):
+    from worker.engine import work_one
+
+    response = client.post(
+        f"/v1/tables/{t}/runs", json={"budget": "1", "cell_budget": "1", **options}
+    )
+    assert response.is_success, response.text
+    while work_one(db):
+        db.commit()
+    return client.get(f"/v1/runs/{response.json()['id']}").json()
+
+
+def test_reuse_quotes_estimates_and_deletion(client, db, calls):
+    first, _ = sheet(client, db)
+    execute(client, db, first)
+    old = db.scalar(select(Evidence))
+    assert client.delete(
+        f"/v1/tables/{first}", params={"confirm": "Imported table"}
+    ).is_success
+    t, cell = sheet(client, db, name="staff")
+    est = client.post(f"/v1/tables/{t}/runs/estimate", json={}).json()
+    assert est["memory_hits"] == 1 and Decimal(est["estimated_cost"]) == 0
+    result = execute(client, db, t, budget="0", cell_budget="0")
+    assert result["memory_hits"] == 1 and Decimal(result["spent"]) == 0
+    evidence = db.scalar(select(Evidence).filter_by(table_id=t))
+    assert evidence.from_memory and evidence.cost == 0 and evidence.quote == old.quote
+    assert (
+        evidence.fetched_at == old.fetched_at and evidence.source_url == old.source_url
+    )
+    assert client.get(cell).json()[0]["change"]["memory"]["kind"] == "researched"
+    assert len(calls) == 1
+
+
+def test_corrected_wins_and_withdrawal_invalidates_reuse(client, db, calls):
+    a, path = sheet(client, db)
+    b, second = sheet(client, db)
+    execute(client, db, a)
+    execute(client, db, b)
+    assert client.put(path + "/correction", json={"value": 333}).is_success
+    assert execute(client, db, b)["memory_hits"] == 1
+    assert client.get(second).json()[0]["value"] == 333
+    other, _ = sheet(client, db)
+    assert execute(client, db, other, max_age_days=0)["memory_hits"] == 0
+    c, third = sheet(client, db)
+    assert execute(client, db, c)["memory_hits"] == 1
+    assert client.get(third).json()[0]["value"] == 333
+    assert client.delete(path + "/correction").is_success
+    execute(client, db, b)
+    assert client.get(second).json()[0]["value"] == 102
+    assert len(calls) == 2
+
+
+def test_age_refresh_mode_and_workspace(client, db, calls, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from test_workspaces import account
+
+    from shared import memory
+
+    monkeypatch.setenv("OPENCLAY_AUTH", "on")
+    wid, owner = account(db, "first")
+    _, other = account(db, "second")
+    client.headers.update(owner)
+    a, _ = sheet(client, db)
+    execute(client, db, a)
+
+    class Future(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(days=31)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(memory, "datetime", Future)
+        b, _ = sheet(client, db)
+        assert execute(client, db, b)["memory_hits"] == 0
+    c, _ = sheet(client, db)
+    assert (
+        execute(client, db, c, refresh_before=datetime.now(UTC).isoformat())[
+            "memory_hits"
+        ]
+        == 0
+    )
+    assert len(calls) == 3
+    db.get(Workspace, wid).test_mode = True
+    db.commit()
+    d, _ = sheet(client, db)
+    assert execute(client, db, d)["memory_hits"] == 0
+    client.headers.update(other)
+    e, _ = sheet(client, db)
+    assert execute(client, db, e)["memory_hits"] == 0 and len(calls) == 4
+
+
+def test_preview_uses_memory_without_changing_grid(client, db, calls):
+    from test_scenarios import preview
+
+    a, _ = sheet(client, db)
+    execute(client, db, a)
+    t, cell = sheet(client, db)
+    assert client.post(
+        f"/v1/tables/{t}/reasoning", json={"name": "fit", "formula": "employees>=1"}
+    ).is_success
+    p = preview(client, t, 100)
+    assert p["summary"]["memory_hits"] == 1 and p["summary"]["after"] == 1
+    assert p["summary"]["refresh_estimate"] == "0"
+    assert not any(h["current"] for h in client.get(cell).json())
+    assert client.post(f"/v1/scenarios/{p['id']}/apply", json={}).is_success
+    assert execute(client, db, t)["skipped"] == 2 and len(calls) == 1
+
+
+def test_changed_prompt_params_and_provider_do_not_reuse(client, db, calls):
+    for opts in [
+        {},
+        {"prompt": "Employee count for engineering"},
+        {"params": {"country": "UK"}},
+    ]:
+        t, _ = sheet(client, db, **opts)
+        assert execute(client, db, t)["memory_hits"] == 0
+    assert len(calls) == 3
+    t, _ = sheet(client, db, prompt=" How   many employees? ")
+    assert execute(client, db, t)["memory_hits"] == 1
+
+
+def test_refresh_bypasses_and_replaces_memory(client, db, calls):
+    from datetime import datetime, timedelta
+
+    from worker.engine import work_one
+    from worker.schedule import tick
+
+    t, _ = sheet(client, db)
+    execute(client, db, t)
+    saved = client.put(
+        f"/v1/tables/{t}/schedule",
+        json={"frequency": "daily", "budget": "1", "cell_budget": "1"},
+    )
+    assert tick(
+        db, datetime.fromisoformat(saved.json()["next_run"]) + timedelta(seconds=2)
+    )
+    assert work_one(db)
+    db.commit()
+    new, cell = sheet(client, db)
+    assert execute(client, db, new)["memory_hits"] == 1
+    assert client.get(cell).json()[0]["value"] == 102 and len(calls) == 2
+
+
+def test_preview_rejects_external_correction_before_apply(client, db, calls):
+    from test_scenarios import preview
+
+    a, cell = sheet(client, db)
+    execute(client, db, a)
+    t, _ = sheet(client, db)
+    assert client.post(
+        f"/v1/tables/{t}/reasoning", json={"name": "fit", "formula": "employees>=1"}
+    ).is_success
+    p = preview(client, t, 100)
+    assert client.put(cell + "/correction", json={"value": 50}).is_success
+    assert client.post(f"/v1/scenarios/{p['id']}/apply", json={}).status_code == 409
+    assert preview(client, t, 100)["summary"]["after"] == 0

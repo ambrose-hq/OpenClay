@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from shared.events import end_run
 from shared.hashing import content_hash, input_hash
+from shared.memory import matching, needs_update
 from shared.models import Cell, CellRun, Column, Job, Row, Run, Table
 from shared.sandbox import enabled
 from shared.workspaces import recipe_spec, workspace_id
@@ -219,6 +220,7 @@ def start(db, table_id, options):
         "sampled": 0,
         "bad": 0,
         "spent": "0",
+        "memory_hits": 0,
         "total": len(ids) * len(stages),
     }
     run = Run(
@@ -236,6 +238,11 @@ def start(db, table_id, options):
 
 def stale(run, current):
     cutoff = run.scope.get("refresh_before")
+    memory = (current.change or {}).get("memory") if current else None
+    if memory and cutoff:
+        return datetime.fromisoformat(memory["fetched_at"]) <= datetime.fromisoformat(
+            cutoff
+        )
     return bool(cutoff) and (
         current is None or current.created_at <= datetime.fromisoformat(cutoff)
     )
@@ -266,7 +273,22 @@ def enqueue(db, run):
             )
         )
         jobs = []
-        for row in db.scalars(select(Row).where(Row.id.in_(batch)).order_by(Row.id)):
+        rows = db.scalars(select(Row).where(Row.id.in_(batch)).order_by(Row.id)).all()
+        base = recipe_spec(db, stage["version"])
+        specs[stage["version"]] = base
+        preferred = (
+            matching(
+                db,
+                base,
+                stage["params"],
+                rows,
+                stage["test_mode"],
+                run.scope.get("max_age_days", 30),
+            )
+            if history and not run.scope.get("refresh_before")
+            else {}
+        )
+        for row in rows:
             upstream = history.get(row.id, {})
             if stage["id"] in upstream and upstream[stage["id"]].corrected:
                 state["skipped"] += 1
@@ -306,7 +328,12 @@ def enqueue(db, run):
                         status="unsupported",
                     )
                 )
-            elif current and current.input_hash == digest and not stale(run, current):
+            elif (
+                current
+                and current.input_hash == digest
+                and not stale(run, current)
+                and not needs_update(current, preferred.get(row.id))
+            ):
                 state["skipped"] += 1
             else:
                 jobs.append(
@@ -318,7 +345,14 @@ def enqueue(db, run):
                     )
                 )
         # Reverting a recipe or row edit may make an older result current again.
-        if jobs and not run.scope.get("refresh_before"):
+        if (
+            jobs
+            and not run.scope.get("refresh_before")
+            and not (
+                base.get("type") == "research"
+                and base.get("source") not in {"input", "contacts"}
+            )
+        ):
             prior = db.execute(
                 select(CellRun.row_id, CellRun.id)
                 .where(
