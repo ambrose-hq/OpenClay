@@ -74,6 +74,10 @@ form > button {
   background: #174877;
   color: white;
 }
+button[aria-pressed="true"]:hover,
+form > button:hover {
+  background: #0f3352;
+}
 input[type="number"] {
   width: 110px;
 }
@@ -153,6 +157,7 @@ dialog::backdrop {
 }
 [role="alert"] {
   color: #9c280b;
+  overflow-wrap: anywhere;
 }
 .signin {
   max-width: 420px;
