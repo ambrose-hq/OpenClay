@@ -23,9 +23,12 @@ def month_bounds(date):
 def provider_for(step, model_provider):
     if step.startswith(("apollo.", "hunter.")):
         return step.split(".")[0]
+    if step.startswith("page-"):
+        return "youcom"
     return {
         "company": "pdl",
         "search": "serper",
+        "search-youcom": "youcom",
         "apollo": "apollo",
         "hunter": "hunter",
     }.get(step, model_provider or step)

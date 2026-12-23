@@ -56,7 +56,7 @@ def test_input_and_reference(client, db):
         db.flush()
 
 
-@pytest.mark.parametrize("quote", ["430 staff", "made up", None])
+@pytest.mark.parametrize("quote", ["430 staff", "430  staff", "It's 430 staff", "431 staff", None])
 def test_web_research(client, db, monkeypatch, quote):
     monkeypatch.setenv(
         "OPENCLAY_PRICES",
@@ -69,7 +69,7 @@ def test_web_research(client, db, monkeypatch, quote):
         lambda *_: Result({"results": [{"url": url}]}, Decimal("0.01")),
     )
     monkeypatch.setattr(
-        Providers, "fetch", lambda *_: Result({"text": "We have 430 staff today."})
+        Providers, "fetch", lambda *_: Result({"text": "It\u2019s 430\nstaff today."})
     )
     monkeypatch.setattr(
         Providers,
@@ -80,7 +80,7 @@ def test_web_research(client, db, monkeypatch, quote):
     assert add(client, table, model="demo").status_code == 201
     result = run(client, db, table)
     fact = db.scalar(select(Evidence).filter_by(table_id=table))
-    if quote == "430 staff":
+    if quote and quote != "431 staff":
         assert (
             fact.value == 430
             and fact.source_url == url
@@ -88,3 +88,40 @@ def test_web_research(client, db, monkeypatch, quote):
         )
     else:
         assert result["unsupported"] == 1 and fact is None
+
+
+def test_failed_pages_are_replaced(client, db, monkeypatch):
+    from shared.provider_runtime import ProviderError
+
+    monkeypatch.setenv(
+        "OPENCLAY_PRICES",
+        '{"serper":0.01,"openai/demo/input":1,"openai/demo/output":1}',
+    )
+    urls = [f"https://example.org/{i}" for i in range(8)]
+    monkeypatch.setattr(
+        Providers,
+        "search",
+        lambda *_: Result({"results": [{"url": u} for u in urls]}, Decimal("0.01")),
+    )
+    opened, prompts = [], []
+
+    def fetch(self, url):
+        opened.append(url)
+        if url in urls[:2]:
+            raise ProviderError("Blocked")
+        return Result({"text": "We have 430 staff today."})
+
+    def chat(self, provider, model, prompt):
+        prompts.append(prompt)
+        return Result(
+            {"json": {"value": 430, "source_url": "https://example.org/", "quote": "430 staff"}}
+        )
+
+    monkeypatch.setattr(Providers, "fetch", fetch)
+    monkeypatch.setattr(Providers, "chat", chat)
+    table = imported(client)
+    add(client, table, model="demo")
+    assert run(client, db, table)["done"] == 1
+    assert opened == ["https://example.org/"] + urls[:5]
+    assert db.scalar(select(Evidence.source_url).filter_by(table_id=table)) == urls[2]
+    assert all(f'"{key}" is' in prompts[0] for key in ("value", "source_url", "quote"))

@@ -10,7 +10,13 @@ from sqlalchemy.orm import Session
 from trafilatura import extract
 
 from shared.hooks import public
-from shared.provider_runtime import ProviderError, Result, Throttled, cached
+from shared.provider_runtime import (
+    Disallowed,
+    ProviderError,
+    Result,
+    Throttled,
+    cached,
+)
 
 AGENT = "OpenClayBot"
 LIMIT = 2_000_000
@@ -112,7 +118,7 @@ def fetch_page(db: Session, url: str) -> Result:
     parser = RobotFileParser()
     parser.parse(rules.data["text"].splitlines())
     if not parser.can_fetch(AGENT, url):
-        raise ProviderError("Disallowed by robots.txt")
+        raise Disallowed("Disallowed by robots.txt")
     return cached(
         db, "http", "page", {"url": url}, target.hostname, lambda: download(url)
     )

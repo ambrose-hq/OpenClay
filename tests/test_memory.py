@@ -189,6 +189,63 @@ def execute(client, db, t, **options):
     return client.get(f"/v1/runs/{response.json()['id']}").json()
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "days"),
+    [("Acme Inc", "Globex Inc", 30), ("acme.example", "globex.example", 0)],
+)
+def test_reverting_web_input_reuses_local_answer(
+    client, db, monkeypatch, first, second, days
+):
+    from test_combined_search import GOOD, patch
+
+    url = "https://news.example/staff"
+    patch(monkeypatch, [GOOD] * 3, serper=[url])
+    searches = []
+
+    def search(self, query):
+        searches.append(query)
+        return Result({"results": [{"url": url}]}, Decimal("0.001"))
+
+    monkeypatch.setattr(Providers, "search", search)
+    t, _ = sheet(client, db, source="web", model="demo")
+    row = db.scalar(select(Row).filter_by(table_id=t))
+    for index, name in enumerate((first, second, first)):
+        row.inputs = {"domain": name}
+        db.commit()
+        if index == 2:
+            estimate = client.post(
+                f"/v1/tables/{t}/runs/estimate", json={"max_age_days": days}
+            ).json()
+            assert (
+                estimate["memory_hits"] == 0
+                and Decimal(estimate["estimated_cost"]) == 0
+            )
+        result = execute(client, db, t, max_age_days=days)
+        assert result["status"] == "completed"
+    assert len(searches) == 2
+    assert result["skipped"] == 1 and result["memory_hits"] == 0
+
+
+def test_reverted_input_respects_correction(client, db, calls):
+    a, path = sheet(client, db)
+    b, other = sheet(client, db)
+    execute(client, db, a)
+    execute(client, db, b)
+    row = db.scalar(select(Row).filter_by(table_id=b))
+    row.inputs = {"domain": "other.example"}
+    db.commit()
+    execute(client, db, b)
+    assert client.put(path + "/correction", json={"value": 777}).is_success
+    row.inputs = {"domain": "example.org"}
+    db.commit()
+    assert execute(client, db, b)["memory_hits"] == 1
+    assert client.get(other).json()[0]["value"] == 777
+    assert client.delete(path + "/correction").is_success
+    execute(client, db, b)
+    assert client.get(other).json()[0]["value"] == 101
+    assert len(calls) == 2
+
+
 def test_reuse_quotes_estimates_and_deletion(client, db, calls):
     first, _ = sheet(client, db)
     execute(client, db, first)

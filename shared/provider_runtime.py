@@ -34,6 +34,10 @@ class LostResponse(ProviderError):
     """Dispatch may have succeeded without a reply."""
 
 
+class Disallowed(ProviderError):
+    """The site asks automated readers to stay away. Never try another way in."""
+
+
 class Throttled(ProviderError):
     def __init__(self, retry_after=None):
         self.delay = (
@@ -87,7 +91,10 @@ class Bucket:
 @lru_cache(maxsize=512)
 def bucket(provider: str, identity: int | str):
     try:
-        return Bucket(float(os.getenv("OPENCLAY_REQUESTS_PER_SECOND", "2")))
+        rate = os.getenv("OPENCLAY_REQUESTS_PER_SECOND", "2")
+        if provider == "adaption":
+            rate = os.getenv("OPENCLAY_ADAPTION_REQUESTS_PER_SECOND", "0.4")
+        return Bucket(float(rate))
     except ValueError:
         raise ProviderError("Invalid request rate") from None
 

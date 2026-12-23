@@ -268,6 +268,28 @@ def stale(run, current):
     )
 
 
+def reusable_results(db, column_id, candidates, preferred):
+    """Restore the latest local match unless a correction changed or was withdrawn."""
+    if not candidates:
+        return {}
+    prior = db.scalars(
+        select(CellRun)
+        .where(
+            CellRun.column_id == column_id,
+            CellRun.scenario_id.is_(None),
+            CellRun.change["kind"].astext.is_distinct_from("user_correction"),
+            tuple_(CellRun.row_id, CellRun.input_hash).in_(list(candidates.items())),
+        )
+        .distinct(CellRun.row_id)
+        .order_by(CellRun.row_id, CellRun.id.desc())
+    )
+    return {
+        item.row_id: item.id
+        for item in prior
+        if not needs_update(item, preferred.get(item.row_id))
+    }
+
+
 def enqueue(db, run):
     state = run.checkpoint.copy()
     stages = run.scope["stages"]
@@ -382,27 +404,10 @@ def enqueue(db, run):
                     )
                 )
         # Reverting a recipe or row edit may make an older result current again.
-        if (
-            jobs
-            and not run.scope.get("refresh_before")
-            and not (
-                base.get("type") == "research"
-                and base.get("source") not in {"input", "contacts"}
+        if jobs and not run.scope.get("refresh_before"):
+            reusable = reusable_results(
+                db, stage["id"], {j.row_id: j.input_hash for j in jobs}, preferred
             )
-        ):
-            prior = db.execute(
-                select(CellRun.row_id, CellRun.id)
-                .where(
-                    CellRun.column_id == stage["id"],
-                    CellRun.scenario_id.is_(None),
-                    CellRun.change["kind"].astext.is_distinct_from("user_correction"),
-                    tuple_(CellRun.row_id, CellRun.input_hash).in_(
-                        [(j.row_id, j.input_hash) for j in jobs]
-                    ),
-                )
-                .order_by(CellRun.id)
-            )
-            reusable = {row_id: run_id for row_id, run_id in prior}
             if reusable:
                 stmt = insert(Cell).values(
                     [
