@@ -22,12 +22,12 @@ AGENT = "OpenClayBot"
 LIMIT = 2_000_000
 
 
-def download(url: str, *, robots=False) -> Result:
+def public_address(url: str):
+    """Split a URL and find its IP address. Refuse anything that isn't a public page."""
     try:
         parsed = urlsplit(url)
         host = parsed.hostname
-        secure = parsed.scheme == "https"
-        port = 443 if secure else 80
+        port = 443 if parsed.scheme == "https" else 80
         if (
             not host
             or parsed.scheme not in ("http", "https")
@@ -41,11 +41,19 @@ def download(url: str, *, robots=False) -> Result:
         addresses = [item[4][0] for item in answers]
         if not addresses or not all(public(ip) for ip in addresses):
             raise ProviderError("Only public pages are allowed")
+        return parsed, addresses[0]
+    except (ValueError, OSError):
+        raise ProviderError("Page unavailable") from None
+
+
+def download(url: str, *, robots=False) -> Result:
+    try:
+        parsed, ip = public_address(url)
+        host = parsed.hostname
         # Connect directly to the validated IP. Retain hostname verification and SNI.
-        ip = addresses[0]
         connections = (
             urllib3.HTTPSConnectionPool(ip, server_hostname=host, assert_hostname=host)
-            if secure
+            if parsed.scheme == "https"
             else urllib3.HTTPConnectionPool(ip)
         )
         target = parsed._replace(

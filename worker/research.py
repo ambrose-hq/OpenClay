@@ -11,7 +11,8 @@ from shared.credentials import SEARCHERS
 from shared.domains import normalize_domain
 from shared.memory import copy_fact, lookup, provenance, remember
 from shared.models import Evidence
-from shared.provider_runtime import ProviderError
+from shared.page_readers import usable_readers
+from shared.provider_runtime import Disallowed, ProviderError
 from shared.providers import COMPANY_URLS
 from worker.contacts import find_contacts
 
@@ -225,18 +226,17 @@ def collect(spec, params, fields, meter):
         for page in find_pages(target + " " + spec["prompt"], target, meter)
         if urlsplit(page["url"]).scheme in ("https", "http")
     ][: 4 * PAGES]
-    ceiling = page_ceiling(meter)
+    if meter.readers:
+        # Backups must leave enough of the cell budget to ask the question.
+        largest = " " * (PAGES * EXCERPT + 4000)
+        meter.kept = chat_ceiling(spec["provider"], spec["model"], largest, meter)
     site = homepage(target, meter)
     queue = iter(enumerate(found))
     for attempt in ("chat", "chat-2"):
         pages = []
         for i, item in queue:
             try:
-                page = meter.call(
-                    f"page-{i}",
-                    ceiling,
-                    lambda s, url=item["url"]: meter.providers(s).fetch(url),
-                )
+                page = open_page(f"page-{i}", item["url"], meter)
             except ProviderError:
                 continue
             pages.append({**item, "text": page.data["text"]})
@@ -256,17 +256,38 @@ def page_ceiling(meter):
         return Decimal(0)  # No price, so failed pages are never sent to You.com.
 
 
+def open_page(step, url, meter):
+    """Try the backup services in turn, each with its own reservation and receipt."""
+    try:
+        return meter.call(
+            step, page_ceiling(meter), lambda s: meter.providers(s).fetch(url)
+        )
+    except Disallowed:
+        raise
+    except ProviderError as exc:
+        error = exc
+    for reader in meter.readers:
+        name, ceiling = f"{step}-{reader}", meter.price(reader + ".page")
+        if not meter.affords(name, ceiling + meter.kept):
+            continue  # A backup is optional. Never pause a run for it.
+        try:
+            return meter.call(
+                name,
+                ceiling,
+                lambda s, reader=reader: meter.providers(s).read_with(reader, url),
+            )
+        except ProviderError:
+            continue
+    raise error
+
+
 def homepage(target, meter):
     """The opening of the company's own site shows which company is meant."""
     own = host(target)
     if not own or meter.test_mode:
         return ""
     try:
-        page = meter.call(
-            "page-home",
-            page_ceiling(meter),
-            lambda s: meter.providers(s).fetch(f"https://{own}/"),
-        )
+        page = open_page("page-home", f"https://{own}/", meter)
     except ProviderError:
         return ""
     return page.data["text"][:1000]
@@ -389,6 +410,7 @@ def research(db, run, row, spec, fields, meter, params):
             return copy_fact(db, saved, row, run, spec)
     original_fields = fields
     start_cost = meter.cost
+    meter.readers = usable_readers(db, meter)
     sources = spec.get("waterfall", [spec["source"]])
     if any(source in COMPANY_URLS for source in sources):
         # Validate once before dispatch, including any web fallback. Keep imported text intact.

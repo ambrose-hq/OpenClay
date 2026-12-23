@@ -84,6 +84,10 @@ def test_youcom_search_and_page(db, monkeypatch):
         raise ProviderError("Page unavailable")
 
     monkeypatch.setattr(module, "fetch_page", blocked)
+    with pytest.raises(ProviderError):
+        client.fetch("http://127.0.0.1/admin")
+    assert seen == ["/v1/search"]  # A private address never leaves our server.
+    monkeypatch.setattr(module, "public_address", lambda _: None)
     page = client.fetch("https://a.org")
     assert page.data["text"] == "Text" and page.cost == Decimal("0.001")
 

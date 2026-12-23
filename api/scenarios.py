@@ -26,7 +26,7 @@ from shared.models import (
     Run,
     Scenario,
 )
-from shared.provider_runtime import LostResponse, ProviderError
+from shared.provider_runtime import Disallowed, LostResponse, ProviderError
 from shared.runs import SegmentConflict, inputs, latest, segment_rule
 from shared.sandbox import ProviderMode, enabled
 from shared.similar import examples
@@ -62,6 +62,10 @@ class PreviewFailed(HTTPException, ProviderError):
     def __init__(self, message, cost):
         HTTPException.__init__(self, 422, message)
         self.cost = cost
+
+
+class PreviewDisallowed(PreviewFailed, Disallowed):
+    """Keep a robots.txt refusal recognisable, so no other reader is tried."""
 
 
 class PreviewMeter(ProviderMode):
@@ -100,23 +104,21 @@ class PreviewMeter(ProviderMode):
             try:
                 result = action(ledger)
             except (ProviderError, CredentialError) as exc:
+                # Previews have no job to resolve. Count ambiguous calls at ceiling.
+                lost = isinstance(exc, LostResponse)
+                cost = ceiling if lost else getattr(exc, "cost", Decimal(0))
                 if isinstance(exc, CredentialError) and charge is not None:
                     ledger.delete(charge)
                 elif isinstance(exc, ProviderError):
-                    # Previews have no job to resolve. Count ambiguous calls at ceiling.
-                    settle(
-                        charge, ceiling if isinstance(exc, LostResponse) else exc.cost
-                    )
+                    settle(charge, cost)
                 if receipt is not None:
-                    receipt.status = (
-                        "unknown" if isinstance(exc, LostResponse) else "failed"
-                    )
-                    receipt.cost = (
-                        ceiling
-                        if isinstance(exc, LostResponse)
-                        else getattr(exc, "cost", 0)
-                    )
+                    receipt.status = "unknown" if lost else "failed"
+                    receipt.cost = cost
                 ledger.commit()
+                self.remaining -= cost
+                self.cost += cost
+                if isinstance(exc, Disallowed):
+                    raise PreviewDisallowed(str(exc), exc.cost) from None
                 if isinstance(exc, ProviderError):
                     raise PreviewFailed(str(exc), exc.cost) from None
                 raise HTTPException(422, str(exc)) from None

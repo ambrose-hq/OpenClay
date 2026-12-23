@@ -8,7 +8,7 @@ from functools import cached_property
 
 from sqlalchemy import func, select
 
-from shared.credentials import SEARCHERS
+from shared.credentials import READERS, SEARCHERS
 from shared.formulas import formula_value
 from shared.models import ProviderKey, ResponseCache
 from shared.provider_runtime import ProviderError
@@ -145,6 +145,8 @@ class ResearchPrices:
                         if self.search_cost is None:
                             return None
                         total += self.search_cost + self.model_rates[spec["provider"]]
+                        # Backup readers count only once this workspace has used them.
+                        total += sum(self.model_rates.get(r, 0) for r in READERS)
                     elif source == "contacts":
                         for provider in spec["providers"]:
                             total += (
