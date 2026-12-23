@@ -78,6 +78,25 @@ class Switch(BaseModel):
     workspace_id: int
 
 
+class NotInvited(HTTPException):
+    def __init__(self):
+        super().__init__(
+            403, "Open Prospect is invite-only. Ask your contact for an invitation"
+        )
+
+
+def may_join(db, email):
+    """Members can always sign in. New people must be on the server's list."""
+    allowed = os.getenv("OPENCLAY_SIGNUP_EMAILS", "").lower().replace(",", " ").split()
+    return bool(
+        "*" in allowed
+        or email in allowed
+        or db.scalar(
+            select(Membership.user_id).join(User).where(User.email == email).limit(1)
+        )
+    )
+
+
 def send_link(email, url, invite):
     try:
         message = EmailMessage()
@@ -138,6 +157,8 @@ def deliver(db, email, caller=None):
 
 @router.post("/auth/magic-link", status_code=202, dependencies=[Depends(same_origin)])
 def magic_link(body: Mailbox, db: Database):
+    if not may_join(db, body.email):
+        return {"status": "accepted"}  # Do not reveal who has an account.
     return deliver(db, body.email)
 
 
@@ -156,6 +177,8 @@ def start_session(db, response, user, membership):
 
 
 def login(db, response, email, *, wid=None, subject=None):
+    if wid is None and not may_join(db, email):
+        raise NotInvited
     db.execute(insert(User).values(email=email).on_conflict_do_nothing())
     user = db.scalar(select(User).filter_by(email=email).with_for_update())
     if subject:
@@ -359,5 +382,8 @@ def callback(request: Request, db: Database, state: str = "", code: str = ""):
         origin() + "/", 303, headers={"Referrer-Policy": "no-referrer"}
     )
     response.delete_cookie(GOOGLE_COOKIE, **COOKIE_OPTIONS)
-    login(db, response, email, subject=subject)
+    try:
+        login(db, response, email, subject=subject)
+    except NotInvited:
+        return RedirectResponse(origin() + "/sign-in#invite-only", 303)
     return response

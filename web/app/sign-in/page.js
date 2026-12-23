@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { call } from "../session";
 import "../style.css";
 
@@ -7,6 +7,11 @@ export default function SignIn() {
   const [email, setEmail] = useState("");
   const [state, setState] = useState("idle");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (window.location.hash === "#invite-only")
+      setError("Open Prospect is invite-only. Ask your contact for an invitation.");
+  }, []);
 
   async function send(e) {
     e.preventDefault();
@@ -26,7 +31,9 @@ export default function SignIn() {
       <h1>Sign in to Open Prospect</h1>
       {state === "sent" ? (
         <p role="status">
-          Check {email} for a sign-in link. It works once and expires in 15 minutes.
+          If {email} has access, a sign-in link is on its way. It works once and expires in
+          15 minutes. Open Prospect is invite-only, so if nothing arrives, ask your contact for
+          an invitation.
         </p>
       ) : (
         <>
