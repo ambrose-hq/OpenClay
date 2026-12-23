@@ -144,6 +144,13 @@ The following paths omit the proxy's `/api` prefix.
   the fragment and ask for confirmation before sending `{"token":"…"}` to
   `POST /v1/auth/confirm`. The link works once. First-time users get their
   own workspace unless accepting an invitation. Invites preserve existing roles.
+- Sign-up is invite-only. `OPENCLAY_SIGNUP_EMAILS` lists the addresses that may
+  create their own workspace, separated by commas. Use `*` to let anyone sign up.
+  It starts empty, so add your own address first. Members and people with an
+  invitation can always sign in. Others get no email.
+- Owners can use `GET /v1/members`, `DELETE /v1/members/{user_id}`,
+  `GET /v1/invites` and `POST /v1/invites/cancel` with `{"email":"…"}`. Removing a
+  member ends their sessions, access keys and connected agents at once.
 - `GET /v1/workspaces` lists the signed-in user's memberships. Send
   `{"workspace_id":2}` to `POST /v1/workspaces/switch` to rotate the session.
   `POST /v1/auth/logout` revokes the session and clears the cookie.

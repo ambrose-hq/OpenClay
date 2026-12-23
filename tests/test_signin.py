@@ -20,6 +20,7 @@ GOOGLE = "/v1/auth/google"
 def browser(client, monkeypatch):
     monkeypatch.setenv("OPENCLAY_AUTH", "on")
     monkeypatch.setenv("OPENCLAY_ORIGIN", ORIGIN)
+    monkeypatch.setenv("OPENCLAY_SIGNUP_EMAILS", "*")
     monkeypatch.setenv("OPENCLAY_GOOGLE_CLIENT_ID", "test-client")
     monkeypatch.setenv("OPENCLAY_GOOGLE_CLIENT_SECRET", "test-secret")
     with TestClient(
@@ -276,3 +277,72 @@ def test_cookie_writes_to_data_routes_need_the_app_origin(browser, db):
     assert browser.post("/tables", json=body).status_code == 201
     # Reads are allowed without Origin; they cannot be read cross-site anyway.
     assert browser.get("/tables", headers={"Origin": "https://foreign.example"}).is_success
+
+
+def test_signup_is_invite_only(browser, db, mails, monkeypatch):
+    monkeypatch.setenv("OPENCLAY_SIGNUP_EMAILS", "Founder@example.org, x@example.org")
+    account(db, "member", "member")
+    stranger = browser.post(MAGIC, json={"email": "stranger@example.org"})
+    assert stranger.status_code == 202 and mails == []
+    for email in ("founder@example.org", "member@example.org"):
+        body = request_link(browser, mails, email)
+        assert browser.post(CONFIRM, json=body).is_success
+    # A link sent before the address left the list no longer creates a workspace.
+    body = request_link(browser, mails, "x@example.org")
+    monkeypatch.delenv("OPENCLAY_SIGNUP_EMAILS")
+    assert browser.post(CONFIRM, json=body).status_code == 403
+    assert not db.scalar(select(User).filter_by(email="x@example.org"))
+    # An invited teammate needs no place on the list.
+    _, owner = account(db, "lead")
+    body = request_link(browser, mails, "new@example.org", "/v1/invites", headers=owner)
+    assert browser.post(CONFIRM, json=body).json()["role"] == "member"
+
+
+def test_google_signup_is_invite_only(browser, db, monkeypatch):
+    monkeypatch.delenv("OPENCLAY_SIGNUP_EMAILS")
+    identity = lambda *_: ("subject", "stranger@example.org")  # noqa: E731
+    monkeypatch.setattr("api.signin.google_identity", identity)
+    start = browser.get(GOOGLE).headers["location"]
+    state = parse_qs(urlsplit(start).query)["state"][0]
+    result = browser.get(GOOGLE + "/callback", params={"state": state, "code": "c"})
+    assert result.status_code == 303
+    assert result.headers["location"] == ORIGIN + "/sign-in#invite-only"
+    assert COOKIE + "=" not in result.headers.get("set-cookie", "")
+    assert not db.scalar(select(User).filter_by(email="stranger@example.org"))
+
+
+def test_owner_removes_members_and_invites(browser, db, mails):
+    _, owner = account(db, "owner")
+    _, outsider = account(db, "outsider")
+    invites = "/v1/invites"
+    body = request_link(browser, mails, "mate@example.org", invites, headers=owner)
+    pending = browser.get(invites, headers=owner).json()
+    assert [i["email"] for i in pending] == ["mate@example.org"]
+    assert "digest" not in pending[0]
+    assert browser.get(invites, headers=outsider).json() == []
+    cancel = {"email": "Mate@example.org"}
+    path = invites + "/cancel"
+    assert browser.post(path, headers=outsider, json=cancel).status_code == 404
+    assert browser.post(path, headers=owner, json=cancel).status_code == 204
+    assert browser.get(invites, headers=owner).json() == []
+    assert browser.post(CONFIRM, json=body).status_code == 400
+    # Cancelling must not allow another email within the same minute.
+    browser.post(invites, headers=owner, json=cancel)
+    assert len(mails) == 1
+
+    first = request_link(browser, mails, "pal@example.org", invites, headers=owner)
+    joined = browser.post(CONFIRM, json=first).json()
+    session = {"Authorization": "Bearer " + browser.cookies[COOKIE]}
+    browser.cookies.clear()
+    spare = request_link(browser, mails, "pal@example.org", invites, headers=owner)
+    member = f"/v1/members/{joined['user']['id']}"
+    roles = {m["email"]: m["role"] for m in browser.get("/v1/members", headers=owner).json()}
+    assert roles == {"owner@example.org": "owner", "pal@example.org": "member"}
+    assert browser.get("/v1/members", headers=session).status_code == 403
+    assert browser.delete(member, headers=session).status_code == 403
+    assert browser.delete(member, headers=outsider).status_code == 404
+    assert browser.delete(member, headers=owner).status_code == 204
+    assert browser.get("/v1/me", headers=session).status_code == 401
+    assert browser.post(CONFIRM, json=spare).status_code == 400
+    me = browser.get("/v1/me", headers=owner).json()["user"]["id"]
+    assert browser.delete(f"/v1/members/{me}", headers=owner).status_code == 409

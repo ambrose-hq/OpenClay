@@ -34,6 +34,7 @@ from api.signin import router as signin
 from api.similar import router as similar
 from api.spec import publish
 from api.tables import router as tables
+from api.team import router as team
 from api.webhooks import router as webhooks
 
 app = FastAPI(
@@ -59,6 +60,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
 for resource in (
     companies,
     corrections,
+    team,
     similar,
     reports,
     notes,

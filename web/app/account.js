@@ -62,7 +62,7 @@ export default function Account() {
       </button>
       {open && (
         <div className="panel">
-          {owner && <Invite act={act} setMessage={setMessage} />}
+          {owner && <Team act={act} setMessage={setMessage} />}
           {owner && <AccessKeys act={act} />}
           {owner && <Integrations act={act} />}
           {owner && <Clients act={act} />}
@@ -74,7 +74,63 @@ export default function Account() {
   );
 }
 
-function Invite({ act, setMessage }) {
+function Team({ act, setMessage }) {
+  const [members, setMembers] = useState([]);
+  const [invites, setInvites] = useState([]);
+  async function load() {
+    setMembers(await call("/members"));
+    setInvites(await call("/invites"));
+  }
+  useEffect(() => {
+    act(load);
+  }, []);
+
+  return (
+    <section>
+      <h2>Team</h2>
+      <ul>
+        {members.map((m) => (
+          <li key={m.user_id}>
+            {m.email} ({m.role}){" "}
+            {m.role === "member" && (
+              <button
+                aria-label={"Remove " + m.email}
+                onClick={() =>
+                  act(async () => {
+                    if (!confirm("Remove " + m.email + "? They lose access right away.")) return;
+                    await call("/members/" + m.user_id, undefined, "DELETE");
+                    await load();
+                  })
+                }
+              >
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+        {invites.map((i) => (
+          <li key={i.email}>
+            {i.email} (invited){" "}
+            <button
+              aria-label={"Cancel the invitation to " + i.email}
+              onClick={() =>
+                act(async () => {
+                  await call("/invites/cancel", { email: i.email });
+                  await load();
+                })
+              }
+            >
+              Cancel invite
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Invite act={act} setMessage={setMessage} done={load} />
+    </section>
+  );
+}
+
+function Invite({ act, setMessage, done }) {
   const [email, setEmail] = useState("");
   return (
     <form
@@ -84,6 +140,7 @@ function Invite({ act, setMessage }) {
           await call("/invites", { email });
           setMessage("Invitation sent to " + email + ". It expires in 48 hours.");
           setEmail("");
+          await done();
         });
       }}
     >
