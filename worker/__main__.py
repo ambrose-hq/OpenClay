@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from shared.db import engine, workers
+from shared.provider_runtime import clear_expired
 from worker.emails import send_one
 from worker.engine import work_one
 from worker.notifications import deliver_one
@@ -18,13 +19,13 @@ signal.signal(signal.SIGTERM, lambda *_: stop.set())
 log = logging.getLogger(__name__)
 
 
-def consume(process):
+def consume(process, idle=1):
     while not stop.is_set():
         try:
             with Session(engine) as db, db.begin():
                 worked = process(db)
             if not worked:
-                stop.wait(1)
+                stop.wait(idle)
         except SQLAlchemyError:
             # Never log bound SQL parameters or provider responses.
             log.error("Database operation failed. Retrying in five seconds.")
@@ -36,11 +37,12 @@ def consume(process):
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(max_workers=workers + 5) as pool:
+    with ThreadPoolExecutor(max_workers=workers + 6) as pool:
         tasks = [pool.submit(consume, work_one) for _ in range(workers)]
         tasks.append(pool.submit(consume, deliver_one))
         tasks.append(pool.submit(consume, deliver_webhook))
         tasks.append(pool.submit(consume, tick))
+        tasks.append(pool.submit(consume, clear_expired, 300))
         # Two, so one slow mail server does not hold up every other workspace.
         tasks += [pool.submit(consume, send_one) for _ in range(2)]
         for task in tasks:

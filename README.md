@@ -49,7 +49,9 @@ segment saves its rule for future runs until you undo it, replace it, or apply
 a rule to all rows.
 To permanently remove a table and its history, use
 `DELETE /tables/{table_id}?confirm=ExactName` in the [API docs](http://localhost:8000/docs).
-Stop runs first. Provider keys, shared response cache and recipe definitions remain.
+Stop runs first. Provider keys and recipe definitions remain. Saved copies of
+search results, pages and AI replies are shared by the workspace's tables, so
+they are erased when they expire, within about 24 hours.
 
 ## Python clients
 
@@ -447,7 +449,8 @@ Adaption allows 25 requests a minute, so its own setting,
 `OPENCLAY_ADAPTION_REQUESTS_PER_SECOND`, defaults to 0.4. Raise it if Adaption
 raises your limit. FullEnrich is held to its limit of 60 a minute. `OPENCLAY_REQUESTS_PER_SECOND` defaults to two per credential per worker
 process. Cache entries are shared through PostgreSQL. Search results and
-robots rules expire after one hour, other results after 24 hours. Provider
+robots rules expire after one hour, other results after 24 hours. The worker
+erases expired results every five minutes and keeps only their cost. Provider
 results can contain sensitive business data. Protect the database and backups.
 The page reader accepts public HTTP(S) pages on default ports, checks robots
 rules and rejects redirects, oversized responses and pages without static text.

@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
 from shared.hashing import request_hash
@@ -124,6 +124,7 @@ def cached(
     cutoff = db.info.get("refresh_before")
     if (
         entry
+        and entry.response
         and (not cutoff or entry.fetched_at > datetime.fromisoformat(cutoff))
         and entry.fetched_at + timedelta(seconds=entry.ttl_seconds) > now
     ):
@@ -151,3 +152,27 @@ def cached(
     entry.fetched_at = datetime.now(UTC)
     db.flush()
     return result
+
+
+def clear_expired(db: Session) -> bool:
+    """Empty saved responses past their expiry, for every workspace.
+
+    The row stays because cost estimates average its price.
+    """
+    key = (ResponseCache.workspace_id, ResponseCache.request_hash)
+    age = func.make_interval(0, 0, 0, 0, 0, 0, ResponseCache.ttl_seconds)
+    expired = (
+        select(*key)
+        .where(
+            ResponseCache.response != b"", ResponseCache.fetched_at + age <= func.now()
+        )
+        .limit(500)
+        .with_for_update(skip_locked=True)
+    )
+    cleared = db.execute(
+        update(ResponseCache)
+        .where(tuple_(*key).in_(expired))
+        .values(response=b"")
+        .execution_options(synchronize_session=False)
+    )
+    return cleared.rowcount > 0
