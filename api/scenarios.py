@@ -14,6 +14,7 @@ from api.columns import Database, Reasoning, editable, reasoning_spec, version
 from api.contracts import ScenarioReport
 from api.runs import Money
 from shared.changes import explain
+from shared.contact_checks import options_price
 from shared.credentials import CredentialError
 from shared.formulas import formula_value
 from shared.hashing import content_hash
@@ -69,6 +70,10 @@ class PreviewMeter(ProviderMode):
         self.db = db
         self.remaining = budget
         self.cost = Decimal(0)
+
+    @property
+    def start_cost(self):
+        return self.cost  # One meter covers many cells.
 
     def affords(self, step, ceiling):
         return ceiling <= self.remaining
@@ -262,6 +267,11 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 continue
             source = specs[name]
             if refresh is not None and row.id in refresh and item.kind == "research":
+                if source.get("mobile_numbers") and not meter.test_mode:
+                    raise HTTPException(
+                        409,
+                        f"Run {name} in the table first. Mobile numbers take minutes to find",
+                    )
                 start = meter.cost
                 try:
                     meter.column_name = item.name
@@ -313,6 +323,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                                     if company_provider == "hunter"
                                     else meter.price("apollo.contact") * source["limit"]
                                 )
+                            estimate += options_price(source, meter)
                         except ProviderError:
                             unknown += 1
                     elif kind != "input":

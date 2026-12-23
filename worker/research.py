@@ -7,6 +7,9 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from urllib.parse import urlsplit
 
+from email_validator import EmailNotValidError, validate_email
+
+from shared.contact_checks import REOON
 from shared.credentials import SEARCHERS
 from shared.domains import normalize_domain
 from shared.memory import remember
@@ -198,6 +201,17 @@ def collect(spec, params, fields, meter):
         except ValueError:
             raise Unsupported from None
         return value, "input:" + key, target, "import"
+    if source == "reoon":
+        try:
+            email = validate_email(target.strip(), check_deliverability=False)
+        except EmailNotValidError:  # Nothing to pay for.
+            return "invalid", "input:" + key, target, "import"
+        data = meter.call(
+            "reoon",
+            meter.price("reoon"),
+            lambda s: meter.providers(s).check_email(email.normalized),
+        ).data
+        return data["status"], REOON, f"Reoon status: {data['detail']}", "reoon"
     if source in COMPANY_URLS:
         data = meter.call(
             "company" if source == "pdl" else source,
@@ -366,7 +380,7 @@ def check_quote(spec, value, quote, meter, subject, url, site):
 
 def research(db, run, row, spec, fields, meter, params):
     original_fields = fields
-    start_cost = meter.cost
+    start_cost = meter.start_cost
     sources = spec.get("waterfall", [spec["source"]])
     if any(source in COMPANY_URLS for source in sources):
         # Validate once before dispatch, including any web fallback. Keep imported text intact.

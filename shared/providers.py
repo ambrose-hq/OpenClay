@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 from sqlalchemy.orm import Session
 
+from shared.contact_checks import ContactChecks
 from shared.contacts import ContactProviders
 from shared.credentials import ModelProvider, credential, reveal
 from shared.pages import fetch_page
@@ -76,12 +77,23 @@ def hidden(link: str) -> bool:
     )
 
 
-class Providers(ContactProviders):
+class Providers(ContactProviders, ContactChecks):
     def __init__(self, db: Session, *, transport=None):
         self.db = db
         self.transport = transport
 
-    def _call(self, provider, url, payload, prepare, *, ttl=86400, method="POST"):
+    def _call(
+        self,
+        provider,
+        url,
+        payload,
+        prepare,
+        *,
+        ttl=86400,
+        method="POST",
+        read_errors=False,
+        timeout=30,
+    ):
         local = provider == "openai" and urlsplit(url).scheme == "http"
         row = None if local else credential(self.db, provider)
         if row is None and not local:
@@ -90,27 +102,31 @@ class Providers(ContactProviders):
         def send():
             decode = prepare()
             headers = {}
+            params = payload
             secret = reveal(row) if row else None
             if secret:
-                if provider in ("openai", "adaption"):
+                if provider in ("openai", "adaption", "fullenrich"):
                     headers["Authorization"] = "Bearer " + secret
+                elif provider == "reoon":
+                    params = {**payload, "key": secret}
                 else:
                     headers["X-Api-Key"] = secret
             if provider == "anthropic":
                 headers["anthropic-version"] = "2023-06-01"
             try:
                 with httpx.Client(
-                    transport=self.transport, timeout=30, trust_env=False
+                    transport=self.transport, timeout=timeout, trust_env=False
                 ) as client:
                     if provider == "pdl" or method == "GET":
-                        response = client.get(url, params=payload, headers=headers)
-                        if response.status_code == 404:
+                        response = client.get(url, params=params, headers=headers)
+                        if response.status_code == 404 and not read_errors:
                             return Result({"match": False})
                     else:
                         response = client.post(url, json=payload, headers=headers)
                 if response.status_code == 429:
                     raise Throttled(response.headers.get("Retry-After"))
-                response.raise_for_status()
+                if not read_errors:
+                    response.raise_for_status()
                 body = response.json()
                 if secret and secret in json.dumps(body, ensure_ascii=False):
                     raise ProviderError("Unsafe provider response")

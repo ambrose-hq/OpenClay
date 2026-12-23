@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from api.contracts import ColumnInfo
+from shared.contact_checks import OPTIONS
 from shared.credentials import ModelProvider
 from shared.db import get_session
 from shared.formulas import parse
@@ -32,7 +33,7 @@ class Research(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Name
     prompt: str = Field(min_length=1, max_length=1500)
-    source: Literal["web", "pdl", "input", "apollo", "hunter"] = "web"
+    source: Literal["web", "pdl", "input", "apollo", "hunter", "reoon"] = "web"
     checker: bool = False
     waterfall: list[Literal["pdl", "apollo", "hunter", "web"]] | None = Field(
         None, min_length=1, max_length=4
@@ -74,6 +75,8 @@ def research_spec(body, table):
         "will",
     }
     kind = body.value_type or ("number" if numeric else "bool" if boolean else "string")
+    if body.source == "reoon":
+        kind = "string"
     spec = {
         "type": "research",
         "prompt": body.prompt,
@@ -281,6 +284,8 @@ class Contacts(BaseModel):
     providers: list[Literal["hunter", "apollo"]] = Field(
         default_factory=lambda: ["hunter", "apollo"], min_length=1, max_length=2
     )
+    verify_emails: bool = False
+    mobile_numbers: bool = False
 
     @property
     def params(self):
@@ -292,6 +297,8 @@ def contact_spec(body, table):
         body.providers
     ):
         raise HTTPException(422, "Choose a domain field and distinct providers")
+    # Leave options out when off, so existing recipes keep their hashes.
+    options = [option for option in OPTIONS if getattr(body, option)]
     return {
         "type": "research",
         "source": "contacts",
@@ -302,7 +309,8 @@ def contact_spec(body, table):
         "inputs": [body.input_field],
         "providers": body.providers,
         "limit": body.limit,
-        "tools": body.providers,
+        "tools": body.providers + [OPTIONS[o].split(".")[0] for o in options],
+        **dict.fromkeys(options, True),
     }
 
 

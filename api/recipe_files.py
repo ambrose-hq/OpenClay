@@ -20,6 +20,7 @@ from api.columns import (
     version,
 )
 from api.paging import Paging
+from shared.contact_checks import OPTIONS
 from shared.models import Column, ReasoningColumn, ResearchColumn, Table
 from shared.runs import PlanError, plan
 from shared.workspaces import recipe_spec
@@ -95,6 +96,7 @@ def portable(db, name, digest, params):
             "role": spec["role"],
             "limit": spec["limit"],
             "providers": spec["providers"],
+            **{option: True for option in OPTIONS if spec.get(option)},
         }
     if spec.get("type") not in ("research", "reasoning"):
         raise HTTPException(409, "Cannot export this legacy column type")

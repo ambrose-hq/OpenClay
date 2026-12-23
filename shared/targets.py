@@ -5,6 +5,7 @@ import math
 from collections import defaultdict
 from decimal import Decimal
 
+from shared.contact_checks import options_price
 from shared.formulas import formula_value
 from shared.provider_runtime import ProviderError
 
@@ -119,6 +120,7 @@ def row_price(missing, specs, meter, criterion):
                             if provider == "hunter"
                             else meter.price("apollo.contact") * spec["limit"]
                         )
+                    total += options_price(spec, meter)
                 elif source != "input":
                     total += meter.price(source)
     except ProviderError:
