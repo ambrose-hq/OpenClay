@@ -193,6 +193,7 @@ def research(db, run, row, spec, fields, meter, params):
         if saved:
             meter.memory = provenance(saved)
             return copy_fact(db, saved, row, run, spec)
+    original_fields = fields
     start_cost = meter.cost
     sources = spec.get("waterfall", [spec["source"]])
     if any(source in COMPANY_URLS for source in sources):
@@ -232,7 +233,7 @@ def research(db, run, row, spec, fields, meter, params):
         cost=meter.cost - start_cost,
         research_run_id=run.id,
     )
-    remember(db, spec, params, fields, fact, meter.test_mode)
+    remember(db, spec, params, original_fields, fact, meter.test_mode)
     db.add(fact)
     db.flush()
     return value, [fact.id]

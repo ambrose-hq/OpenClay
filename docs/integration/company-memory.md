@@ -25,4 +25,16 @@ GET `/v1/companies/{domain}` returns current facts and the saved note.
 An owner session can DELETE `/v1/companies/{domain}/memory` to forget stored
 facts in both test and paid modes. This leaves original table answers and
 separately saved notes intact. Deleting a table leaves company memory intact.
-Contact lookup and direct input copies never populate it.
+
+Research on a bare domain or homepage such as `https://www.acme.com/` can
+be reused under `acme.com`. Paths, query strings and fragments are excluded,
+including company profiles on a shared site. Contacts and copied input fields
+are excluded. Memory starts empty because historical evidence does not
+reliably identify every question parameter.
+
+A new correction after forgetting can create a new memory entry. We use the
+original recipe version and check the row inputs, model, parameters and mode
+against the stored input hash. When the inputs have changed, the original
+parameters are unavailable or upstream dependencies prevent an exact match,
+the correction stays on the cell. We never infer a new company from an edited
+row. Withdrawing a correction removes its memory entry.
