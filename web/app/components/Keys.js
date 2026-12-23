@@ -34,7 +34,16 @@ export default function Keys({ act, keys, refresh }) {
         <label>
           Provider
           <select name="provider">
-            {["openai", "anthropic", "adaption", "serper", "youcom", "pdl"].map((k) => (
+            {[
+              "openai",
+              "anthropic",
+              "adaption",
+              "serper",
+              "youcom",
+              "firecrawl",
+              "zenrows",
+              "pdl",
+            ].map((k) => (
               <option key={k}>{k}</option>
             ))}
           </select>

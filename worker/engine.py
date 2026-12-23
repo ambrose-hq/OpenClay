@@ -11,7 +11,7 @@ from shared.changes import explain
 from shared.credentials import CredentialError
 from shared.events import changed, end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run
-from shared.provider_runtime import LostResponse, ProviderError, Result
+from shared.provider_runtime import Disallowed, LostResponse, ProviderError, Result
 from shared.runs import (
     SegmentConflict,
     enqueue,
@@ -64,7 +64,8 @@ class Meter(ProviderMode):
             if item.result is None:
                 raise Pause("unconfirmed provider charge")
             if item.result.get("_failed"):
-                raise ProviderError("Previously failed")
+                failed = Disallowed if item.result.get("_disallowed") else ProviderError
+                raise failed("Previously failed")
             return Result(item.result, item.cost)
         if ceiling < 0:
             raise ValueError("Invalid cost ceiling")
@@ -126,6 +127,8 @@ class Meter(ProviderMode):
                 settle(charge, error.cost)
                 receipt.cost = error.cost
                 receipt.result = {"_failed": True}
+                if isinstance(error, Disallowed):
+                    receipt.result = {"_failed": True, "_disallowed": True}
                 ledger.add(receipt)
                 ledger.commit()
                 self.entries[step] = receipt

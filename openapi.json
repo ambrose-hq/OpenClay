@@ -1404,7 +1404,9 @@
               "youcom",
               "pdl",
               "apollo",
-              "hunter"
+              "hunter",
+              "firecrawl",
+              "zenrows"
             ],
             "title": "Provider",
             "type": "string"

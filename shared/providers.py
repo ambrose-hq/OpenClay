@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from shared.contacts import ContactProviders
 from shared.credentials import ModelProvider, credential, reveal
+from shared.page_readers import PageReaders
 from shared.pages import fetch_page
 from shared.provider_runtime import (
     Disallowed,
@@ -76,7 +77,7 @@ def hidden(link: str) -> bool:
     )
 
 
-class Providers(ContactProviders):
+class Providers(ContactProviders, PageReaders):
     def __init__(self, db: Session, *, transport=None):
         self.db = db
         self.transport = transport
@@ -92,7 +93,7 @@ class Providers(ContactProviders):
             headers = {}
             secret = reveal(row) if row else None
             if secret:
-                if provider in ("openai", "adaption"):
+                if provider in ("openai", "adaption", "firecrawl"):
                     headers["Authorization"] = "Bearer " + secret
                 else:
                     headers["X-Api-Key"] = secret
