@@ -1,11 +1,12 @@
 """Company observations live independently of tables, jobs and response caching."""
 
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 from sqlalchemy import delete, func, select
 
 from shared.domains import normalize_domain
-from shared.hashing import content_hash
+from shared.hashing import content_hash, input_hash
 from shared.models import CompanyFact, Evidence
 from shared.sandbox import enabled
 from shared.workspaces import recipe_spec, workspace_id
@@ -32,6 +33,10 @@ def domain_for(spec, fields):
     target = fields.get(spec["inputs"][0])
     if isinstance(target, str):
         try:
+            target = target.strip()
+            parts = urlsplit(target if "://" in target else "//" + target)
+            if parts.path not in ("", "/") or "?" in target or "#" in target:
+                return None
             return normalize_domain(target)
         except ValueError:
             return None
@@ -63,6 +68,28 @@ def remember(db, spec, params, fields, evidence, test_mode):
     evidence.company_fact_id = record.id
 
 
+def recover_question(spec, original, column, row):
+    """Only reconstruct forgotten observations with a matching historical digest."""
+    domain = domain_for(spec, row.inputs)
+    if not domain or spec.get("depends_on"):
+        return None
+    version = original.recipe_version_hash
+    fields = {name: row.inputs.get(name) for name in spec["inputs"]}
+    candidates = [column.params]
+    candidates.extend(
+        rule["params"]
+        for rule in column.segment_rules
+        if rule["recipe_version_hash"] == version
+    )
+    for params in candidates:
+        for test in (False, True):
+            recipe = content_hash(["test", version]) if test else version
+            digest = input_hash(recipe, fields, {}, spec.get("model"), params)
+            if digest == original.input_hash:
+                return domain, question_hash(spec, params), test
+    return None
+
+
 def correction(db, original, current, item, column, row):
     if column.kind != "research":
         return
@@ -85,9 +112,13 @@ def correction(db, original, current, item, column, row):
                 CompanyFact.workspace_id == workspace_id(db),
             )
         )
-        if not source:
-            return
-        domain, key, mode = source.domain, source.question_hash, source.test_mode
+        if source:
+            domain, key, mode = source.domain, source.question_hash, source.test_mode
+        else:
+            recovered = recover_question(spec, original, column, row)
+            if not recovered:
+                return
+            domain, key, mode = recovered
     else:
         domain = domain_for(spec, row.inputs)
         if not domain:

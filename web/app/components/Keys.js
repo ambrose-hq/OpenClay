@@ -34,7 +34,7 @@ export default function Keys({ act, keys, refresh }) {
         <label>
           Provider
           <select name="provider">
-            {["openai", "anthropic", "serper", "pdl"].map((k) => (
+            {["openai", "anthropic", "adaption", "serper", "pdl"].map((k) => (
               <option key={k}>{k}</option>
             ))}
           </select>
