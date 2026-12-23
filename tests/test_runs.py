@@ -75,6 +75,23 @@ def test_batches_and_skip(db):
     assert next_run.status == "completed" and next_run.checkpoint["skipped"] == 4
 
 
+def test_cached_prefix_keeps_pending_work_bounded(db, monkeypatch):
+    monkeypatch.setattr("shared.runs.BATCH", 2)
+    table = sheet(db, 7)
+    ids = list(db.scalars(select(Row.id).filter_by(table_id=table).order_by(Row.id)))
+    start(db, table, OPTIONS | {"row_ids": ids[:2]})
+    assert work_one(db) and work_one(db)
+    run = start(db, table, OPTIONS)
+    assert run.checkpoint["skipped"] == 2 and run.checkpoint["offset"] == 4
+    assert (
+        db.scalar(select(func.count()).select_from(Job).filter_by(run_id=run.id)) == 2
+    )
+    for _ in range(5):
+        assert work_one(db)
+    assert run.status == "completed" and run.checkpoint["done"] == 5
+    assert start(db, table, OPTIONS).checkpoint["skipped"] == 7
+
+
 def test_cycle(db):
     table_id = sheet(db, 1, {"A": {"depends_on": ["B"]}, "B": {"depends_on": ["A"]}})
     with pytest.raises(PlanError):

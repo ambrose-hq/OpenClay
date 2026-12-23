@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from shared.contact_checks import ContactChecks
 from shared.contacts import ContactProviders
 from shared.credentials import ModelProvider, credential, reveal
-from shared.pages import fetch_page
+from shared.page_readers import PageReaders
+from shared.pages import fetch_page, public_address
 from shared.provider_runtime import (
     Disallowed,
     InvalidModelContent,
@@ -77,7 +78,7 @@ def hidden(link: str) -> bool:
     )
 
 
-class Providers(ContactProviders, ContactChecks):
+class Providers(ContactProviders, ContactChecks, PageReaders):
     def __init__(self, db: Session, *, transport=None):
         self.db = db
         self.transport = transport
@@ -105,7 +106,7 @@ class Providers(ContactProviders, ContactChecks):
             params = payload
             secret = reveal(row) if row else None
             if secret:
-                if provider in ("openai", "adaption", "fullenrich"):
+                if provider in ("openai", "adaption", "firecrawl", "fullenrich"):
                     headers["Authorization"] = "Bearer " + secret
                 elif provider == "reoon":
                     params = {**payload, "key": secret}
@@ -314,6 +315,7 @@ class Providers(ContactProviders, ContactChecks):
         except ProviderError:
             if not self.reads_pages():
                 raise
+        public_address(url)  # Never send a private address to an outside service.
 
         def prepare():
             cost = price("youcom.page")

@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -44,6 +45,7 @@ def test_checker_verifies_the_quote_separately(
             )
         assert "430 employees." in prompt and "Unrelated details" not in prompt
         assert "Example makes maps." in prompt
+        assert datetime.now(UTC).date().isoformat() in prompt
         return Result(
             {"json": {"supported": verdict, "reason": "Checked quote."}},
             Decimal("0.0001"),

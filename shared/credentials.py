@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from shared.models import ProviderKey
 
 ModelProvider = Literal["openai", "anthropic", "adaption"]
+Reader = Literal["firecrawl", "zenrows"]
 Provider = Literal[
     ModelProvider,
     "serper",
@@ -20,9 +21,11 @@ Provider = Literal[
     "hunter",
     "reoon",
     "fullenrich",
+    Reader,
 ]
 
 SEARCHERS = ("serper", "youcom")
+READERS = get_args(Reader)  # Backup page readers, in the order to try them.
 
 
 class CredentialError(Exception):

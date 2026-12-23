@@ -4,9 +4,14 @@ import ast
 import math
 from collections import defaultdict
 from decimal import Decimal
+from functools import cached_property
+
+from sqlalchemy import func, select
 
 from shared.contact_checks import options_price
+from shared.credentials import READERS, SEARCHERS
 from shared.formulas import formula_value
+from shared.models import ProviderKey, ResponseCache
 from shared.provider_runtime import ProviderError
 
 
@@ -99,36 +104,72 @@ def crossings(spec, params, details):
         )
 
 
-def row_price(missing, specs, meter, criterion):
-    if meter.test_mode:
-        return Decimal(0)
-    if "formula" not in criterion:
-        return None
-    total = Decimal(0)
-    try:
-        for name in missing:
-            spec = specs[name]
-            if spec.get("checker"):
-                return None
-            for source in spec.get("waterfall", [spec["source"]]):
-                if source == "web":
-                    return None
-                if source == "contacts":
-                    for provider in spec["providers"]:
-                        total += (
-                            meter.price("hunter.contacts")
-                            if provider == "hunter"
-                            else meter.price("apollo.contact") * spec["limit"]
-                        )
-                    total += options_price(spec, meter)
-                elif source != "input":
-                    total += meter.price(source)
-    except ProviderError:
-        return None
-    return total
+class ResearchPrices:
+    """Request-local estimates for runs and previews. Never contact a provider."""
+
+    def __init__(self, db, meter):
+        self.db = db
+        self.meter = meter
+
+    @cached_property
+    def model_rates(self):
+        return dict(
+            self.db.execute(
+                select(ResponseCache.provider, func.avg(ResponseCache.cost)).group_by(
+                    ResponseCache.provider
+                )
+            ).all()
+        )
+
+    @cached_property
+    def search_cost(self):
+        keys = self.db.scalars(
+            select(ProviderKey.provider).where(ProviderKey.provider.in_(SEARCHERS))
+        ).all()
+        if not keys:
+            return None
+        try:
+            return sum(self.meter.price(name) for name in keys)
+        except ProviderError:
+            return None
+
+    def estimate(self, sources):
+        if self.meter.test_mode:
+            return Decimal(0)
+        total = Decimal(0)
+        try:
+            for spec in sources:
+                if spec.get("checker"):
+                    total += self.model_rates[spec["provider"]]
+                for source in spec.get("waterfall", [spec["source"]]):
+                    if source == "web":
+                        if self.search_cost is None:
+                            return None
+                        total += self.search_cost + self.model_rates[spec["provider"]]
+                        # Backup readers count only once this workspace has used them.
+                        total += sum(self.model_rates.get(r, 0) for r in READERS)
+                    elif source == "contacts":
+                        for provider in spec["providers"]:
+                            total += (
+                                self.meter.price("hunter.contacts")
+                                if provider == "hunter"
+                                else self.meter.price("apollo.contact") * spec["limit"]
+                            )
+                        total += options_price(spec, self.meter)
+                    elif source != "input":
+                        total += self.meter.price(source)
+        except (KeyError, ProviderError):
+            return None
+        return total
 
 
-def alternatives(target, count, details, spec, params, specs, meter):
+def row_price(missing, specs, prices, criterion):
+    if "formula" not in criterion and not prices.meter.test_mode:
+        return None
+    return prices.estimate([specs[name] for name in missing])
+
+
+def alternatives(target, count, details, spec, params, specs, prices):
     if not target or count >= target:
         return []
     result = []
@@ -151,7 +192,7 @@ def alternatives(target, count, details, spec, params, specs, meter):
                     break
     missing = [r for r in details if r["missing"]]
     if missing:
-        costs = [row_price(r["missing"], specs, meter, spec) for r in missing]
+        costs = [row_price(r["missing"], specs, prices, spec) for r in missing]
         result.append(
             {
                 "kind": "research",

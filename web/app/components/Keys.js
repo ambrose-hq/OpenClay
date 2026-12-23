@@ -40,6 +40,8 @@ export default function Keys({ act, keys, refresh }) {
               "adaption",
               "serper",
               "youcom",
+              "firecrawl",
+              "zenrows",
               "pdl",
               "reoon",
               "fullenrich",

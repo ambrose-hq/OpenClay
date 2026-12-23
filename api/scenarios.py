@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
@@ -14,24 +14,23 @@ from api.columns import Database, Reasoning, editable, reasoning_spec, version
 from api.contracts import ScenarioReport
 from api.runs import Money
 from shared.changes import explain
-from shared.contact_checks import options_price
 from shared.credentials import CredentialError
 from shared.formulas import formula_value
 from shared.hashing import content_hash
+from shared.memory import copy_fact, matching, needs_update, provenance
 from shared.models import (
     Cell,
     CellRun,
     Column,
-    ResponseCache,
     Row,
     Run,
     Scenario,
 )
-from shared.provider_runtime import LostResponse, ProviderError
-from shared.runs import SegmentConflict, inputs, segment_rule
+from shared.provider_runtime import Disallowed, LostResponse, ProviderError
+from shared.runs import SegmentConflict, inputs, latest, segment_rule
 from shared.sandbox import ProviderMode, enabled
 from shared.similar import examples
-from shared.targets import alternatives, tipping_points
+from shared.targets import ResearchPrices, alternatives, tipping_points
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_id
 from worker.reasoning import judge
@@ -41,6 +40,7 @@ router = APIRouter()
 
 
 class Draft(BaseModel):
+    max_age_days: int = Field(30, ge=0, le=36500)
     target_count: int | None = Field(None, ge=1, le=1000000)
     name: str = Field(min_length=1, max_length=150)
     criterion: Reasoning
@@ -62,6 +62,10 @@ class PreviewFailed(HTTPException, ProviderError):
     def __init__(self, message, cost):
         HTTPException.__init__(self, 422, message)
         self.cost = cost
+
+
+class PreviewDisallowed(PreviewFailed, Disallowed):
+    """Keep a robots.txt refusal recognisable, so no other reader is tried."""
 
 
 class PreviewMeter(ProviderMode):
@@ -104,23 +108,21 @@ class PreviewMeter(ProviderMode):
             try:
                 result = action(ledger)
             except (ProviderError, CredentialError) as exc:
+                # Previews have no job to resolve. Count ambiguous calls at ceiling.
+                lost = isinstance(exc, LostResponse)
+                cost = ceiling if lost else getattr(exc, "cost", Decimal(0))
                 if isinstance(exc, CredentialError) and charge is not None:
                     ledger.delete(charge)
                 elif isinstance(exc, ProviderError):
-                    # Previews have no job to resolve. Count ambiguous calls at ceiling.
-                    settle(
-                        charge, ceiling if isinstance(exc, LostResponse) else exc.cost
-                    )
+                    settle(charge, cost)
                 if receipt is not None:
-                    receipt.status = (
-                        "unknown" if isinstance(exc, LostResponse) else "failed"
-                    )
-                    receipt.cost = (
-                        ceiling
-                        if isinstance(exc, LostResponse)
-                        else getattr(exc, "cost", 0)
-                    )
+                    receipt.status = "unknown" if lost else "failed"
+                    receipt.cost = cost
                 ledger.commit()
+                self.remaining -= cost
+                self.cost += cost
+                if isinstance(exc, Disallowed):
+                    raise PreviewDisallowed(str(exc), exc.cost) from None
                 if isinstance(exc, ProviderError):
                     raise PreviewFailed(str(exc), exc.cost) from None
                 raise HTTPException(422, str(exc)) from None
@@ -134,20 +136,18 @@ class PreviewMeter(ProviderMode):
 
 
 def snapshot(db, table_id):
-    rows = db.scalars(select(Row).filter_by(table_id=table_id).order_by(Row.id)).all()
+    rows = db.execute(
+        select(Row.id, Row.table_id, Row.row_key, Row.inputs, Row.segment_tags)
+        .where(Row.table_id == table_id)
+        .order_by(Row.id)
+    ).all()
     cols = {
         c.name: c
         for c in db.scalars(
             select(Column).filter_by(table_id=table_id).order_by(Column.id)
         )
     }
-    live = {}
-    for result in db.scalars(
-        select(CellRun)
-        .join(Cell, Cell.latest_run_id == CellRun.id)
-        .where(CellRun.table_id == table_id)
-    ):
-        live.setdefault(result.row_id, {})[result.column_id] = result
+    live = latest(db, None, [c.id for c in cols.values()])
     stamp = content_hash(
         [
             [c.id, c.recipe_version_hash, c.params, *c.segment_rules]
@@ -164,6 +164,24 @@ def snapshot(db, table_id):
         ]
     )
     return rows, cols, live, content_hash(["test", stamp]) if enabled(db) else stamp
+
+
+def corrections_stamp(memory):
+    return content_hash(
+        sorted(
+            (name, rid, fact.id)
+            for name, entries in memory.items()
+            for rid, fact in entries.items()
+            if fact.kind == "corrected"
+        )
+    )
+
+
+def verify_corrections(meta, memory):
+    stamp = corrections_stamp(memory)
+    if meta.get("corrections_stamp", stamp) != stamp:
+        raise HTTPException(409, "Company corrections changed. Create a fresh preview")
+    return stamp
 
 
 def evaluate(db, scenario, budget, snapshot_data, refresh=None):
@@ -183,13 +201,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             select(CellRun).filter_by(scenario_id=scenario.id).order_by(CellRun.id)
         )
     }
-    rates = dict(
-        db.execute(
-            select(ResponseCache.provider, func.avg(ResponseCache.cost)).group_by(
-                ResponseCache.provider
-            )
-        ).all()
-    )
+    prices = ResearchPrices(db, meter)
     specs = {k: recipe_spec(db, cols[k].recipe_version_hash) for k in deps}
     baseline = {
         version: recipe_spec(db, version)
@@ -203,6 +215,20 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     estimate = Decimal(0)
     unknown = 0
     reused = 0
+    memory = {
+        k: matching(
+            db,
+            source,
+            cols[k].params,
+            rows,
+            meter.test_mode,
+            meta.get("max_age_days", 30),
+        )
+        for k, source in specs.items()
+    }
+    correction_state = verify_corrections(meta, memory)
+    memory_hits = 0
+    run = None
     if refresh is not None:
         run = Run(
             table_id=scenario.table_id,
@@ -262,11 +288,50 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 and parents[cid].input_hash != expected
             ):
                 del parents[cid]
+            saved = memory[name].get(row.id)
+            if needs_update(parents.get(cid), saved):
+                del parents[cid]
             if cid in parents:
+                if (parents[cid].change or {}).get("memory"):
+                    memory_hits += 1
                 reused += int(parents[cid] is original.get(cid))
                 continue
             source = specs[name]
-            if refresh is not None and row.id in refresh and item.kind == "research":
+            if saved:
+                if run is None:
+                    run = Run(
+                        table_id=scenario.table_id,
+                        scenario_id=scenario.id,
+                        scope={"test_mode": meter.test_mode},
+                        budget=0,
+                        status="refresh",
+                    )
+                    db.add(run)
+                    db.flush()
+                value, ids = copy_fact(db, saved, row, run, source)
+                fact = CellRun(
+                    change={
+                        **explain(db, original.get(cid), ids),
+                        "memory": provenance(saved),
+                    },
+                    row_id=row.id,
+                    column_id=cid,
+                    table_id=row.table_id,
+                    scenario_id=scenario.id,
+                    input_hash=expected,
+                    recipe_version_hash=item.recipe_version_hash,
+                    evidence_ids=ids,
+                    cost=0,
+                    value=value,
+                    mode="refresh",
+                    model=saved.model,
+                )
+                db.add(fact)
+                db.flush()
+                parents[cid] = fact
+                memory_hits += 1
+                reused += 1
+            elif refresh is not None and row.id in refresh and item.kind == "research":
                 if source.get("mobile_numbers") and not meter.test_mode:
                     raise HTTPException(
                         409,
@@ -309,32 +374,11 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             else:
                 missing.append(name)
             if cid not in parents and not meter.test_mode:
-                providers = []
-                for kind in source.get("waterfall", [source.get("source")]):
-                    if kind == "web":
-                        providers.extend(["serper", source.get("provider")])
-                        if "youcom" in rates:
-                            providers.append("youcom")
-                    elif kind == "contacts":
-                        try:
-                            for company_provider in source["providers"]:
-                                estimate += (
-                                    meter.price("hunter.contacts")
-                                    if company_provider == "hunter"
-                                    else meter.price("apollo.contact") * source["limit"]
-                                )
-                            estimate += options_price(source, meter)
-                        except ProviderError:
-                            unknown += 1
-                    elif kind != "input":
-                        providers.append(kind)
-                if source.get("checker"):
-                    providers.append(source["provider"])
-                for provider in providers:
-                    if provider not in rates:
-                        unknown += 1
-                    else:
-                        estimate += rates[provider]
+                amount = prices.estimate([source])
+                if amount is None:
+                    unknown += 1
+                else:
+                    estimate += amount
         digest, _, facts = inputs(row, stage, spec, parents)
         values = {name: fact.value for name, fact in facts.items()}
         previous = existing.get((row.id, target.id), current)
@@ -407,7 +451,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         )
     if pending:
         db.execute(insert(CellRun).values(workspace_id=workspace_id(db)), pending)
-    if refresh is not None:
+    if run is not None:
         run.status = "completed"
         run.checkpoint = {"spent": str(meter.cost)}
     summary = {
@@ -415,6 +459,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         for k in ("kept", "new", "dropped", "refresh", "out")
     }
     summary.update(
+        memory_hits=memory_hits,
         replaced_segments=[
             {
                 "segment": rule["segment"],
@@ -435,17 +480,19 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     if target := meta.get("target_count"):
         summary["target_count"] = target
         summary["options"] = alternatives(
-            target, summary["after"], details, spec, meta["params"], specs, meter
+            target, summary["after"], details, spec, meta["params"], specs, prices
         )
     scenario.versions = {
         **meta,
+        "corrections_stamp": correction_state,
         "details": details,
         "summary": summary,
         "replay_cost": str(replay_cost),
         "refresh_cost": str(refresh_cost),
     }
+    output = report(scenario)
     db.commit()
-    return report(scenario)
+    return output
 
 
 def report(s):
@@ -491,6 +538,7 @@ def simulate(table_id: int, body: Draft, db: Database):
         versions={
             "column": target.name,
             "target_count": body.target_count,
+            "max_age_days": body.max_age_days,
             "stamp": stamp,
             "spec": spec,
             "version": version(db, spec),
@@ -548,6 +596,22 @@ def apply(sid: int, body: Apply, db: Database):
     if not chosen or any(r["missing"] and r["row_id"] in chosen for r in m["details"]):
         raise HTTPException(409, "Empty selection or missing facts. Refresh first")
     target = cols[m["column"]]
+    if "corrections_stamp" in m:
+        mode = enabled(db)
+        verify_corrections(
+            m,
+            {
+                name: matching(
+                    db,
+                    recipe_spec(db, cols[name].recipe_version_hash),
+                    cols[name].params,
+                    rows,
+                    mode,
+                    m.get("max_age_days", 30),
+                )
+                for name in m["spec"]["depends_on"]
+            },
+        )
     if body.segment:
         rules = [
             rule for rule in target.segment_rules if rule["segment"] != body.segment
@@ -577,7 +641,13 @@ def apply(sid: int, body: Apply, db: Database):
         target.params = m["params"]
     changes = []
     pointers = []
-    for result in db.scalars(select(CellRun).filter_by(scenario_id=sid)):
+    selected = (
+        select(CellRun)
+        .filter_by(scenario_id=sid)
+        .distinct(CellRun.row_id, CellRun.column_id)
+        .order_by(CellRun.row_id, CellRun.column_id, CellRun.id.desc())
+    )
+    for result in db.scalars(selected):
         if result.row_id not in chosen:
             continue
         old = live.get(result.row_id, {}).get(result.column_id)

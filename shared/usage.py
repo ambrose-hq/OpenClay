@@ -5,6 +5,7 @@ from decimal import ROUND_UP, Decimal
 
 from sqlalchemy import func, select
 
+from shared.credentials import READERS
 from shared.models import UsageCharge, Workspace
 from shared.workspaces import workspace_id
 
@@ -24,7 +25,8 @@ def provider_for(step, model_provider):
     if step.startswith(("apollo.", "hunter.", "reoon", "fullenrich")):
         return step.split(".")[0]
     if step.startswith("page-"):
-        return "youcom"
+        reader = step.rpartition("-")[2]
+        return reader if reader in READERS else "youcom"
     return {
         "company": "pdl",
         "search": "serper",
