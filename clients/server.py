@@ -49,7 +49,7 @@ def caller_token():
 
 def build(http=False, verifier=None):
     if not http:
-        server = FastMCP("OpenClay")
+        server = FastMCP("Open Prospect")
     else:
         bind = os.getenv("OPENCLAY_MCP_BIND", "127.0.0.1")
         options = {
@@ -81,7 +81,7 @@ def build(http=False, verifier=None):
                 ),
             )
             actions.token_source = caller_token
-        server = FastMCP("OpenClay", **options)
+        server = FastMCP("Open Prospect", **options)
     for operation in actions.operations:
         server.add_tool(operation)
     return server

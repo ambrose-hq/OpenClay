@@ -86,7 +86,7 @@ def test_publishes_protected_resource_metadata(api):
 
 def test_lists_tools_and_forwards_the_callers_token(api):
     client, seen = api
-    assert result(init(client))["serverInfo"]["name"] == "OpenClay"
+    assert result(init(client))["serverInfo"]["name"] == "Open Prospect"
     names = {t["name"] for t in result(rpc(client, "tools/list", {}))["tools"]}
     assert {"run", "simulate", "apply", "export"} <= names
     call = result(rpc(client, "tools/call", {"name": "status", "arguments": {"run_id": 3}}))

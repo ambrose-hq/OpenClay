@@ -1,4 +1,4 @@
-/** Fetch-based client for the OpenClay v1 API. Supply the origin without /v1. */
+/** Fetch-based client for the Open Prospect v1 API. Supply the origin without /v1. */
 export type Named = { id: number; name: string };
 export type Column = Named & { version: string; spec: Record<string, unknown> };
 export type Grid = { name: string; fields: string[]; columns: Named[]; rows: {

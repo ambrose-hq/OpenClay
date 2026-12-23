@@ -34,7 +34,7 @@ from api.tables import router as tables
 from api.webhooks import router as webhooks
 
 app = FastAPI(
-    title="OpenClay",
+    title="Open Prospect",
     version="1.0.0",
     description="Use a workspace bearer key for /v1. List reads accept limit (default 100, maximum 500) and offset. Errors include code and message.",
 )

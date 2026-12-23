@@ -1,6 +1,6 @@
-# OpenClay
+# Open Prospect
 
-OpenClay is a local research spreadsheet. Import companies, collect facts with
+Open Prospect is a local research spreadsheet. Import companies, collect facts with
 sources, then try different qualification rules before changing live results.
 The sample below runs offline after installation. It costs $0 and needs no API keys.
 
@@ -14,7 +14,7 @@ cd OpenClay
 docker compose up
 ```
 
-Wait for the API health check, then open [OpenClay](http://localhost:3000).
+Wait for the API health check, then open [Open Prospect](http://localhost:3000).
 The first build downloads dependencies. If ports 3000 or 8000 are busy,
 change only the host port in the corresponding Compose mapping.
 The API migrates PostgreSQL and generates a Fernet key in the persistent

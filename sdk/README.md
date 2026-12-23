@@ -1,4 +1,4 @@
-# OpenClay TypeScript client
+# Open Prospect TypeScript client
 
 Use Node 22 or later. Run `npm ci` and `npm test` in this directory to compile
 the client, type-check [the example](example.ts) and run its HTTP contract test.
