@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import func, select
 from test_research import add, imported, run
 
-from shared.memory import question_hash
+from shared.memory import domain_for, question_hash
 from shared.models import CompanyFact, Evidence, Row, Workspace
 from shared.provider_runtime import Result
 from shared.providers import Providers
@@ -54,6 +54,47 @@ def test_write_and_withdraw(client, db, calls):
         f"/v1/tables/{t}", params={"confirm": "Imported table"}
     ).is_success
     assert db.scalar(select(CompanyFact.id)) == fact.id
+
+
+def test_company_homepages_only(client, db):
+    spec = {"type": "research", "source": "web", "inputs": ["site"]}
+    for value in ["acme.com", "https://www.acme.com/"]:
+        assert domain_for(spec, {"site": value}) == "acme.com"
+    for value in ["acme.com/a", "acme.com?q=1", "https://acme.com/#abc"]:
+        assert domain_for(spec, {"site": value}) is None
+
+    db.get(Workspace, 1).test_mode = True
+    db.commit()
+    for company in ["acme", "globex"]:
+        t, cell = sheet(client, db, source="web", model="demo")
+        row = db.scalar(select(Row).filter_by(table_id=t))
+        row.inputs = {"domain": f"https://www.linkedin.com/company/{company}"}
+        db.commit()
+        assert run(client, db, t)["done"] == 1
+        assert client.put(cell + "/correction", json={"value": 77}).is_success
+    assert not db.scalar(select(func.count()).select_from(CompanyFact))
+
+
+def test_correction_after_forget(client, db, calls, monkeypatch):
+    from test_workspaces import account
+
+    monkeypatch.setenv("OPENCLAY_AUTH", "on")
+    _, alice = account(db, "alice")
+    client.headers.update(alice)
+    t, cell = sheet(client, db)
+    run(client, db, t)
+    path = "/v1/companies/example.org"
+    for value in [777, 888]:
+        assert client.delete(path + "/memory").status_code == 204
+        assert client.put(cell + "/correction", json={"value": value}).is_success
+        fact = client.get(path).json()["facts"][0]
+        assert fact["corrected"] and fact["value"] == value
+    assert client.delete(path + "/memory").status_code == 204
+    row = db.scalar(select(Row).filter_by(table_id=t))
+    row.inputs = {"domain": "elsewhere.example"}
+    db.commit()
+    assert client.put(cell + "/correction", json={"value": 999}).is_success
+    assert not db.scalar(select(func.count()).select_from(CompanyFact))
 
 
 def test_key_semantics():
