@@ -12,6 +12,7 @@ import Upload from "./components/Upload";
 import api from "./lib/api";
 import { explain } from "./lib/errors";
 import { money } from "./lib/format";
+import { controlRun } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
 import "./style.css";
 
@@ -107,14 +108,12 @@ export default function Home() {
     setKeys(await api("/keys"));
   }
   const limits = { budget, cell_budget: each };
+  const running = run?.status === "running";
   const outdated = table?.rows.filter((row) => row.outdated.length) || [];
   const outdatedCount = outdated.reduce((n, row) => n + row.outdated.length, 0);
   function control(action) {
     act(async () => {
-      await api(
-        action === "start" ? base + "/runs" : "/runs/" + run.id + "/" + action,
-        action === "stop" ? {} : limits,
-      );
+      await controlRun(action, base, run?.id, limits);
       await update();
     });
   }
@@ -208,11 +207,21 @@ export default function Home() {
                     onChange={(e) => setEach(e.target.value)}
                   />
                 </label>
-                {run?.status === "running" ? (
-                  <button onClick={() => control("stop")}>Stop</button>
-                ) : (
-                  <button onClick={() => control("start")}>Start run</button>
-                )}
+                {/* Each keeps its place, so a second click on Stop cannot start a run. */}
+                <button
+                  disabled={running}
+                  style={{ opacity: running ? 0.5 : 1 }}
+                  onClick={() => control("start")}
+                >
+                  Start run
+                </button>
+                <button
+                  disabled={!running}
+                  style={{ opacity: running ? 1 : 0.5 }}
+                  onClick={() => control("stop")}
+                >
+                  Stop
+                </button>
                 {["paused", "stopped"].includes(run?.status) && (
                   <button onClick={() => control("resume")}>Resume</button>
                 )}
