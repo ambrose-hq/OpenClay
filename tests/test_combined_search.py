@@ -130,7 +130,7 @@ def test_second_look_and_provider(client, db, monkeypatch):
     t = imported(client)
     add(client, t, model="demo")
     assert run(client, db, t)["done"] == 1
-    assert opened == urls
+    assert opened == ["https://example.org/"] + urls
     fact = db.scalar(select(Evidence).filter_by(table_id=t))
     assert fact.provider == "youcom" and fact.source_url == urls[3]
     assert {"search", "search-youcom", "chat", "chat-2"} <= set(
@@ -143,7 +143,7 @@ def test_blank_after_two_looks(client, db, monkeypatch):
     opened = patch(monkeypatch, [BLANK, BLANK], serper=urls, youcom=None)
     t = imported(client)
     add(client, t, model="demo")
-    assert run(client, db, t)["unsupported"] == 1 and len(opened) == 6
+    assert run(client, db, t)["unsupported"] == 1 and len(opened) == 7
 
 
 def test_both_searches_down_is_a_failure(client, db, monkeypatch):
