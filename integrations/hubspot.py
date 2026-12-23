@@ -104,9 +104,15 @@ def batches(items):
     return [items[i : i + BATCH] for i in range(0, len(items), BATCH)]
 
 
+def answered(row, ids, mapping):
+    """Yield each mapped field that has an answer. Sending a blank would clear the CRM's own value."""
+    for column, field in mapping.items():
+        value = row["values"].get(ids[column])
+        if value is not None and value != "" and value != []:
+            yield field, value
+
+
 def shape(value):
-    if value is None:
-        return ""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (int, float)):
@@ -129,7 +135,7 @@ def records(grid, mapping, domain_field, only=None):
             continue
         result[domain] = {
             "domain": domain,
-            **{prop: shape(row["values"].get(ids[col])) for col, prop in mapping.items()},
+            **{prop: shape(value) for prop, value in answered(row, ids, mapping)},
         }
     return result
 
@@ -149,7 +155,11 @@ def push(hubspot, grid, mapping, domain_field="domain", only=None, create_proper
             if hubspot.ensure_property(prop, kinds.get(prop, "string")):
                 created_properties.append(prop)
     found = hubspot.existing(rows)
-    updates = [{"id": found[d], "properties": p} for d, p in rows.items() if d in found]
+    updates = [
+        {"id": found[d], "properties": p}
+        for d, p in rows.items()
+        if d in found and p.keys() != {"domain"}
+    ]
     creates = [{"properties": p} for d, p in rows.items() if d not in found]
     for chunk in batches(updates):
         hubspot.call("POST", "/crm/v3/objects/companies/batch/update", {"inputs": chunk})
