@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from shared.credentials import SEARCHERS
 from shared.domains import normalize_domain
-from shared.memory import remember
+from shared.memory import copy_fact, lookup, provenance, remember
 from shared.models import Evidence
 from shared.provider_runtime import ProviderError
 from shared.providers import COMPANY_URLS
@@ -375,6 +375,17 @@ def check_quote(spec, value, quote, meter, subject, url, site):
 
 
 def research(db, run, row, spec, fields, meter, params):
+    if (
+        not run.scope.get("refresh_before")
+        and not getattr(meter, "entries", None)
+        and not run.scenario_id
+    ):
+        saved = lookup(
+            db, spec, params, fields, meter.test_mode, run.scope.get("max_age_days", 30)
+        )
+        if saved:
+            meter.memory = provenance(saved)
+            return copy_fact(db, saved, row, run, spec)
     original_fields = fields
     start_cost = meter.cost
     sources = spec.get("waterfall", [spec["source"]])

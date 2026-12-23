@@ -80,18 +80,16 @@ def add_notes(db, table, rows):
     domains = {}
     for rid, row in rows.items():
         domains[rid] = row_domain(table, row)
-    keys = set(domains.values()) - {None}
-    notes = (
-        dict(
-            db.execute(
-                select(AccountNote.domain, AccountNote.text).where(
-                    AccountNote.domain.in_(keys)
-                )
-            ).all()
-        )
-        if keys
-        else {}
+    notes = {}
+    query = select(AccountNote.domain, AccountNote.text).where(
+        AccountNote.workspace_id == workspace_id(db)
     )
+    # Avoid building a large IN list for workspaces without any notes.
+    if len(rows) <= 500 or db.scalar(select(query.exists())):
+        keys = list(set(domains.values()) - {None})
+        for offset in range(0, len(keys), 5000):
+            batch = query.where(AccountNote.domain.in_(keys[offset : offset + 5000]))
+            notes.update(db.execute(batch).all())
     for rid, domain in domains.items():
         rows[rid]["domain"] = domain
         rows[rid]["account_note"] = notes.get(domain)
