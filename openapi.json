@@ -13022,7 +13022,7 @@
     },
     "/v1/tables/{table_id}/runs/estimate": {
       "post": {
-        "description": "Price fixed-rate research before queuing. Local answers and memory hits are free. Variable rates return null.",
+        "description": "Estimate research costs using configured rates and average model charges. Local answers and memory hits are free. Unknown totals return null.",
         "operationId": "estimate_run",
         "parameters": [
           {

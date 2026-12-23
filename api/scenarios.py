@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,6 @@ from shared.models import (
     Cell,
     CellRun,
     Column,
-    ResponseCache,
     Row,
     Run,
     Scenario,
@@ -31,7 +30,7 @@ from shared.provider_runtime import LostResponse, ProviderError
 from shared.runs import SegmentConflict, inputs, segment_rule
 from shared.sandbox import ProviderMode, enabled
 from shared.similar import examples
-from shared.targets import alternatives, tipping_points
+from shared.targets import ResearchPrices, alternatives, tipping_points
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_id
 from worker.reasoning import judge
@@ -198,13 +197,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             select(CellRun).filter_by(scenario_id=scenario.id).order_by(CellRun.id)
         )
     }
-    rates = dict(
-        db.execute(
-            select(ResponseCache.provider, func.avg(ResponseCache.cost)).group_by(
-                ResponseCache.provider
-            )
-        ).all()
-    )
+    prices = ResearchPrices(db, meter)
     specs = {k: recipe_spec(db, cols[k].recipe_version_hash) for k in deps}
     baseline = {
         version: recipe_spec(db, version)
@@ -372,31 +365,11 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             else:
                 missing.append(name)
             if cid not in parents and not meter.test_mode:
-                providers = []
-                for kind in source.get("waterfall", [source.get("source")]):
-                    if kind == "web":
-                        providers.extend(["serper", source.get("provider")])
-                        if "youcom" in rates:
-                            providers.append("youcom")
-                    elif kind == "contacts":
-                        try:
-                            for company_provider in source["providers"]:
-                                estimate += (
-                                    meter.price("hunter.contacts")
-                                    if company_provider == "hunter"
-                                    else meter.price("apollo.contact") * source["limit"]
-                                )
-                        except ProviderError:
-                            unknown += 1
-                    elif kind != "input":
-                        providers.append(kind)
-                if source.get("checker"):
-                    providers.append(source["provider"])
-                for provider in providers:
-                    if provider not in rates:
-                        unknown += 1
-                    else:
-                        estimate += rates[provider]
+                amount = prices.estimate([source])
+                if amount is None:
+                    unknown += 1
+                else:
+                    estimate += amount
         digest, _, facts = inputs(row, stage, spec, parents)
         values = {name: fact.value for name, fact in facts.items()}
         previous = existing.get((row.id, target.id), current)
@@ -498,7 +471,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     if target := meta.get("target_count"):
         summary["target_count"] = target
         summary["options"] = alternatives(
-            target, summary["after"], details, spec, meta["params"], specs, meter
+            target, summary["after"], details, spec, meta["params"], specs, prices
         )
     scenario.versions = {
         **meta,

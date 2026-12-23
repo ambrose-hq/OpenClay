@@ -169,12 +169,12 @@ def control(
 
 @router.post("/tables/{table_id}/runs/estimate")
 def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
-    """Price fixed-rate research before queuing. Local answers and memory hits are free. Variable rates return null."""
+    """Estimate research costs using configured rates and average model charges. Local answers and memory hits are free. Unknown totals return null."""
     from shared.memory import matching, needs_update
     from shared.models import Row
-    from shared.runs import inputs, latest, plan
+    from shared.runs import inputs, latest, plan, reusable_results
     from shared.sandbox import ProviderMode
-    from shared.targets import research_price
+    from shared.targets import ResearchPrices
     from shared.workspaces import recipe_spec
 
     if not db.get(Table, table_id, populate_existing=True):
@@ -185,6 +185,7 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
         raise HTTPException(422, str(exc)) from None
     mode = ProviderMode()
     mode.test_mode = enabled(db)
+    prices = ResearchPrices(db, mode)
     query = select(Row).where(Row.table_id == table_id)
     if body.row_ids:
         query = query.where(Row.id.in_(body.row_ids))
@@ -211,13 +212,15 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
                 if not body.refresh_before
                 else {}
             )
+            pending = {}
             for row in batch:
                 current = history.get(row.id, {}).get(stage["id"])
                 if current and current.corrected:
                     continue
+                digest = inputs(row, stage, spec, {})[0]
                 if (
                     current
-                    and current.input_hash == inputs(row, stage, spec, {})[0]
+                    and current.input_hash == digest
                     and not needs_update(current, memory.get(row.id))
                 ):
                     stamp = (current.change or {}).get("memory", {}).get("fetched_at")
@@ -231,10 +234,17 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
                         > body.refresh_before
                     ):
                         continue
-                if row.id in memory:
+                pending[row.id] = digest
+            local = (
+                reusable_results(db, stage["id"], pending, memory)
+                if not body.refresh_before
+                else {}
+            )
+            for rid in pending.keys() - local.keys():
+                if rid in memory:
                     hits += 1
                     continue
-                amount = research_price([spec], mode)
+                amount = prices.estimate([spec])
                 if amount is None:
                     unknown += 1
                 else:
