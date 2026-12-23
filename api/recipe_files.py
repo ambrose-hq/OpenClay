@@ -110,6 +110,8 @@ def portable(db, name, digest, params):
         "model",
         "source",
         "checker",
+        "checker_provider",
+        "checker_model",
         "waterfall",
         "value_type",
     ):

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from shared.models import ProviderKey
 
 ModelProvider = Literal["openai", "anthropic", "adaption"]
+DEFAULT_MODEL = "gpt-6-luna"
 Reader = Literal["firecrawl", "zenrows"]
 Provider = Literal[
     ModelProvider,

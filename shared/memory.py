@@ -23,6 +23,7 @@ def question_hash(spec, params):
             "model": spec.get("model"),
             "checker": spec.get("checker", False),
             "params": params,
+            **{k: spec[k] for k in ("checker_provider", "checker_model") if k in spec},
         }
     )
 

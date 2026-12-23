@@ -458,7 +458,10 @@ and `failure_threshold` when starting it.
 
 The supervisor plans 250 rows at a time. By default eight cells can run concurrently per worker process. Set
 `OPENCLAY_WORKERS` to choose between 1 and 32. Use `OPENCLAY_PROVIDER` and
-`OPENCLAY_MODEL` to set the model defaults. Costs are reserved before requests
+`OPENCLAY_MODEL` to set the model defaults. `OPENCLAY_CHECKER_PROVIDER` and
+`OPENCLAY_CHECKER_MODEL` can name a second model that checks the default model's
+answers. A column can choose its own with `checker_provider` and `checker_model`.
+Costs are reserved before requests
 and reconciled on completion. A lost paid response pauses the run.
 Check the provider's records, then use `POST /runs/{run_id}/resolve` with
 the reported `job_id`, `step` and an `outcome` of `charged` or `not charged`.

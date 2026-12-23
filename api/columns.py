@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from api.contracts import ColumnInfo
 from shared.contact_checks import OPTIONS
-from shared.credentials import ModelProvider
+from shared.credentials import DEFAULT_MODEL, ModelProvider
 from shared.db import get_session
 from shared.formulas import parse
 from shared.models import (
@@ -35,13 +35,15 @@ class Research(BaseModel):
     prompt: str = Field(min_length=1, max_length=1500)
     source: Literal["web", "pdl", "input", "apollo", "hunter", "reoon"] = "web"
     checker: bool = False
+    checker_model: str | None = Field(None, min_length=1, max_length=150)
+    checker_provider: ModelProvider | None = None
     waterfall: list[Literal["pdl", "apollo", "hunter", "web"]] | None = Field(
         None, min_length=1, max_length=4
     )
     input_field: str
     value_type: Literal["number", "bool", "string", "date", "list"] | None = None
     model: str = Field(
-        default_factory=lambda: os.getenv("OPENCLAY_MODEL", "gpt-4o-mini"),
+        default_factory=lambda: os.getenv("OPENCLAY_MODEL", DEFAULT_MODEL),
         min_length=1,
         max_length=150,
     )
@@ -50,6 +52,26 @@ class Research(BaseModel):
         validate_default=True,
     )
     params: dict[str, str | int | float | bool] = Field(default_factory=dict)
+
+
+def checker_choice(body):
+    """Return the model that checks answers, or nothing when it also writes them."""
+    if bool(body.checker_model) != bool(body.checker_provider):
+        raise HTTPException(422, "Choose both a checker model and its provider")
+    choice = (body.checker_provider, body.checker_model)
+    answers = (body.provider, body.model)
+    if not body.checker_model and answers == (
+        os.getenv("OPENCLAY_PROVIDER", "openai"),
+        os.getenv("OPENCLAY_MODEL", DEFAULT_MODEL),
+    ):
+        # Someone who picks another model may have no key for the default checker.
+        choice = (
+            os.getenv("OPENCLAY_CHECKER_PROVIDER"),
+            os.getenv("OPENCLAY_CHECKER_MODEL"),
+        )
+    if not all(choice) or choice == answers:
+        return {}
+    return {"checker_provider": choice[0], "checker_model": choice[1]}
 
 
 def research_spec(body, table):
@@ -124,7 +146,12 @@ def research_spec(body, table):
         if not body.value_type and field in ("employee_count", "total_funding_raised"):
             spec["value_type"] = "number"
     if body.checker:
-        spec.update(checker=True, model=body.model, provider=body.provider)
+        spec.update(
+            checker=True,
+            model=body.model,
+            provider=body.provider,
+            **checker_choice(body),
+        )
     return spec
 
 
@@ -191,7 +218,7 @@ class Reasoning(BaseModel):
     depends_on: list[Name] = Field(default_factory=list)
     params: dict[Name, str | int | float | bool] = Field(default_factory=dict)
     model: str = Field(
-        default_factory=lambda: os.getenv("OPENCLAY_MODEL", "gpt-4o-mini"),
+        default_factory=lambda: os.getenv("OPENCLAY_MODEL", DEFAULT_MODEL),
         min_length=1,
         max_length=150,
     )
