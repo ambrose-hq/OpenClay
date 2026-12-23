@@ -7,6 +7,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 from shared.domains import normalize_domain
+from shared.memory import remember
 from shared.models import Evidence
 from shared.provider_runtime import ProviderError
 from shared.providers import COMPANY_URLS
@@ -196,6 +197,7 @@ def check_quote(spec, value, quote, meter):
 
 
 def research(db, run, row, spec, fields, meter, params):
+    original_fields = fields
     start_cost = meter.cost
     sources = spec.get("waterfall", [spec["source"]])
     if any(source in COMPANY_URLS for source in sources):
@@ -235,6 +237,7 @@ def research(db, run, row, spec, fields, meter, params):
         cost=meter.cost - start_cost,
         research_run_id=run.id,
     )
+    remember(db, spec, params, original_fields, fact, meter.test_mode)
     db.add(fact)
     db.flush()
     return value, [fact.id]

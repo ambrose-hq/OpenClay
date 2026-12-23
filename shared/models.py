@@ -229,7 +229,44 @@ class Run(WorkspaceOwned, Base):
     )
 
 
+class CompanyFact(WorkspaceOwned, Base):
+    """An independent observation. Source-table IDs must not cascade into this history."""
+
+    __tablename__ = "company_facts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    domain: Mapped[str]
+    question_hash: Mapped[str] = mapped_column(String(64))
+    fact_key: Mapped[str]
+    value_type: Mapped[str]
+    value: Mapped[object] = mapped_column(JSONB)
+    source_url: Mapped[str]
+    quote: Mapped[str]
+    provider: Mapped[str]
+    model: Mapped[str | None]
+    verification: Mapped[dict | None] = mapped_column(JSONB)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cost: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    test_mode: Mapped[bool]
+    kind: Mapped[str]
+    correction_id: Mapped[int | None] = mapped_column(unique=True)
+    __table_args__ = (
+        Index(
+            "ix_company_question",
+            "workspace_id",
+            "domain",
+            "question_hash",
+            "fetched_at",
+        ),
+        CheckConstraint(
+            "(kind='researched' AND correction_id IS NULL) OR (kind='corrected' AND correction_id IS NOT NULL)"
+        ),
+        CheckConstraint("cost>=0"),
+    )
+
+
 class Evidence(WorkspaceOwned, Base):
+    company_fact_id: Mapped[int | None]
+    from_memory: Mapped[bool] = mapped_column(server_default="false")
     __tablename__ = "evidence"
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
