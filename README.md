@@ -184,8 +184,9 @@ tokens atomically and send the current token to `/revoke` when disconnecting.
 POST to `/v1/tables/{table_id}/research` with
 `{"name":"employees","input_field":"domain","prompt":"Employee count","waterfall":["apollo","hunter","pdl","web"]}`.
 The first provider with a usable answer wins. A missing fact or wrong type
-advances to the next provider. Credential, billing and transport errors stop
-the attempt. The evidence identifies the winner and cell cost includes all
+advances to the next provider. A provider with no saved key or no price is
+skipped, unless none of them can be used. Rejected keys, billing and transport
+errors stop the attempt. The evidence identifies the winner and cell cost includes all
 attempts. Company fields include employee count, industry, location and
 funding. Set `apollo` and `hunter` in `OPENCLAY_PRICES` to USD per match
 based on your plan. Test mode uses deterministic company fixtures.

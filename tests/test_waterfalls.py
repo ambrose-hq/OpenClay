@@ -91,3 +91,21 @@ def test_waterfall_validation_and_synthetic_mode(client, db, monkeypatch):
     result = run(client, db, t)
     assert result["done"] == 1 and Decimal(result["spent"]) == 0
     assert db.scalar(select(Evidence.provider)) == "test:hunter"
+
+
+def test_waterfall_skips_providers_without_a_key_or_price(client, db, monkeypatch):
+    seen = []
+
+    def answer(self, provider, domain):
+        seen.append(provider)
+        return Result({"match": True, "employee_count": 7}, Decimal("0.01"))
+
+    monkeypatch.setattr(Providers, "enrich", answer)
+    monkeypatch.setattr(Providers, "company", lambda s, d: answer(s, "pdl", d))
+    monkeypatch.setenv("OPENCLAY_PRICES", '{"apollo":0.03,"pdl":0.05}')
+    fake(db, "hunter", None)  # A saved key, but no price.
+    fake(db, "pdl", None)
+    t = imported(client)
+    assert column(client, t, waterfall=["apollo", "hunter", "pdl"]).is_success
+    assert run(client, db, t)["done"] == 1
+    assert seen == ["pdl"]

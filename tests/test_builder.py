@@ -1,7 +1,9 @@
+import pytest
 from sqlalchemy import func, select
 from test_research import run
 from test_workspaces import account
 
+from api.builder import definitions
 from shared.models import Column, Run, Table, Workspace
 
 PATH = "/v1/builder"
@@ -66,3 +68,38 @@ def test_goal_fallback_and_workspace_binding(client, db, monkeypatch):
             == 409
         )
     assert not db.scalar(select(Table.id))
+
+
+def plan(goal):
+    columns = {c.definition.name: c.definition for c in definitions(goal).columns}
+    fit = columns.get("fit")
+    return columns, fit and fit.formula, fit and fit.params
+
+
+@pytest.mark.parametrize(
+    "goal,formula,params",
+    [
+        ("Sell to hospitals and are hiring salespeople", "hiring and matches", {}),
+        ("Companies that are not hiring", "not hiring", {}),
+        ("Companies that aren\u2019t currently hiring", "not hiring", {}),
+        ("Companies with a hiring freeze in Texas", "not hiring and matches", {}),
+        ("Not software but hiring", "hiring and matches", {}),
+        ("Companies hiring engineers", "hiring", {}),
+        ("Companies with 1,000+ employees", "employees >= minimum", {"minimum": 1000}),
+        ("No more than 50 employees", "employees <= maximum", {"maximum": 50}),
+        ("Not under 50 staff", "employees >= minimum", {"minimum": 50}),
+        ("Companies with 50 employees", "matches", {}),
+        ("Over 50 employees or hiring", "matches", {}),
+        ("Banks with over 50 employees", "employees > minimum and matches", {"minimum": 50}),
+    ],
+)
+def test_no_part_of_a_goal_is_dropped_or_reversed(goal, formula, params):
+    columns, rule, values = plan(goal)
+    assert (rule, values) == (formula, params)
+    if "matches" in columns:
+        assert goal in columns["matches"].prompt and columns["matches"].checker
+
+
+def test_plain_lists_add_no_extra_question():
+    assert "matches" not in plan("Find companies and their industry and location")[0]
+    assert set(plan("Find companies with 10 to 50 employees")[0]) == {"employees", "fit"}
