@@ -118,7 +118,7 @@ and `offset`. Each access key may make 120 requests a minute by default.
 
 ## Costs and safety
 
-- **You bring your own provider keys** (OpenAI or Anthropic, Serper, People Data Labs). They're stored encrypted per workspace and only ever shown masked.
+- **You bring your own provider keys** (OpenAI, Anthropic or Adaption, Serper, People Data Labs). They're stored encrypted per workspace and only ever shown masked.
 - **Every run has a budget.** A run stops at its total budget and at its per-cell budget, and every provider call is recorded as a receipt.
 - **Unchanged cells are never paid for twice.** Each cell keeps a hash of its inputs, and reruns skip cells whose inputs haven't changed.
 - **Scraped pages are untrusted data.** Prompts tell the model to ignore instructions found in pages, and every research answer must quote its source word for word.

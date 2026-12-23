@@ -15,6 +15,7 @@ from api.columns import Contacts, Reasoning, contact_spec, reasoning_spec, resea
 from api.recipe_files import Recipe, install
 from api.runs import Money
 from api.scenarios import PreviewMeter
+from shared.credentials import ModelProvider
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
 from shared.models import ProposalReceipt, Row, Table
@@ -33,7 +34,7 @@ class Goal(BaseModel):
 
 class Preview(Goal):
     use_model: bool = False
-    provider: Literal["openai", "anthropic"] = Field(
+    provider: ModelProvider = Field(
         default_factory=lambda: os.getenv("OPENCLAY_PROVIDER", "openai"),
         validate_default=True,
     )

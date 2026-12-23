@@ -44,6 +44,7 @@ def source(e):
                     "peopledatalabs",
                     "openai",
                     "anthropic",
+                    "adaption",
                     "serper",
                 )
             ):
