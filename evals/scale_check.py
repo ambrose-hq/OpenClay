@@ -17,8 +17,8 @@ os.environ["OPENCLAY_PRICES"] = json.dumps(
     {
         "serper": "0.001",
         "pdl": "0.01",
-        "openai/gpt-4o-mini/input": "0.15",
-        "openai/gpt-4o-mini/output": "0.6",
+        "openai/gpt-6-luna/input": "0.1",
+        "openai/gpt-6-luna/output": "0.5",
     }
 )
 os.environ["OPENCLAY_OPENAI_BASE_URL"] = "http://localhost:9/v1"

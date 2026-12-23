@@ -394,7 +394,12 @@ def check_quote(spec, value, quote, meter, subject, url, site):
             }
         )
     )
-    result = chat(spec, prompt, meter, step="checker")
+    provider = spec.get("checker_provider", spec["provider"])
+    model = spec.get("checker_model", spec["model"])
+    meter.provider = provider  # The charge belongs to the checker's provider.
+    result = chat(
+        {"provider": provider, "model": model}, prompt, meter, step="checker"
+    )
     reason = result.get("reason")
     valid = (
         type(result.get("supported")) is bool
@@ -405,8 +410,8 @@ def check_quote(spec, value, quote, meter, subject, url, site):
         "flagged": not (valid and result["supported"]),
         "reason": reason[:500] if valid else "Invalid checker verdict",
         "cost": str(meter.cost - start),
-        "provider": spec["provider"],
-        "model": spec["model"],
+        "provider": provider,
+        "model": model,
     }
 
 

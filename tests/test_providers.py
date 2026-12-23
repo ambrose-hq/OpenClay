@@ -103,6 +103,7 @@ def test_chat(db, provider):
         else:
             assert req.url.host == "api.openai.com"
             assert "reasoning_effort" not in sent
+            assert sent["max_completion_tokens"] == 1024 and "max_tokens" not in sent
         return httpx.Response(
             200,
             json={
@@ -123,6 +124,28 @@ def test_chat(db, provider):
     entry.fetched_at -= timedelta(days=2)
     assert not client.chat(provider, "demo", "Count").hit
     assert len(requests) == 2
+
+
+def test_request_limits_fit_the_server(db, monkeypatch):
+    sent = []
+
+    def handle(req):
+        sent.append(json.loads(req.content))
+        reply = {
+            "choices": [{"message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        }
+        return httpx.Response(200, json=reply)
+
+    monkeypatch.setenv(
+        "OPENCLAY_PRICES", '{"openai/gpt-6-luna/input":1,"openai/gpt-6-luna/output":1}'
+    )
+    client = fake(db, "openai", handle)
+    client.chat("openai", "gpt-6-luna", "Count")
+    assert sent[-1]["reasoning_effort"] == "none"
+    monkeypatch.setenv("OPENCLAY_OPENAI_BASE_URL", "http://localhost:11434/v1")
+    client.chat("openai", "gpt-6-luna", "Count")
+    assert sent[-1]["max_tokens"] == 1024 and "reasoning_effort" not in sent[-1]
 
 
 def test_adaption_never_uses_the_openai_address_or_key(db, monkeypatch):

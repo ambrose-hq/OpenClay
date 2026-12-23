@@ -2601,6 +2601,35 @@
             "title": "Checker",
             "type": "boolean"
           },
+          "checker_model": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Model"
+          },
+          "checker_provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai",
+                  "anthropic",
+                  "adaption"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Provider"
+          },
           "input_field": {
             "title": "Input Field",
             "type": "string"

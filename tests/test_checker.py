@@ -104,3 +104,58 @@ def test_contacts_estimate_before_refresh(client, db, monkeypatch):
         f"/v1/tables/{t}/simulate", json={"name": "sandbox", "criterion": criterion}
     )
     assert Decimal(sandbox.json()["summary"]["refresh_estimate"]) == 0
+
+
+def test_a_second_model_checks_the_answer(client, db, monkeypatch):
+    prices = '{"serper":0.01,"openai/writer/input":1,"openai/writer/output":1,"adaption/judge/input":1,"adaption/judge/output":1}'
+    monkeypatch.setenv("OPENCLAY_PRICES", prices)
+    monkeypatch.setenv("OPENCLAY_PROVIDER", "openai")
+    monkeypatch.setenv("OPENCLAY_MODEL", "writer")
+    monkeypatch.setenv("OPENCLAY_CHECKER_PROVIDER", "adaption")
+    monkeypatch.setenv("OPENCLAY_CHECKER_MODEL", "judge")
+    url = "https://example.org/facts"
+    monkeypatch.setattr(
+        Providers, "search", lambda *_: Result({"results": [{"url": url}]})
+    )
+    monkeypatch.setattr(Providers, "fetch", lambda *_: Result({"text": "430 staff."}))
+    calls = []
+
+    def chat(self, provider, model, prompt):
+        calls.append((provider, model))
+        answer = {"value": 430, "source_url": url, "quote": "430 staff."}
+        verdict = {"supported": True, "reason": "Checked."}
+        return Result({"json": verdict if model == "judge" else answer})
+
+    monkeypatch.setattr(Providers, "chat", chat)
+    charged = []
+    monkeypatch.setattr(
+        "worker.engine.reserve",
+        lambda db, column, provider, *_: charged.append(provider),
+    )
+    t = imported(client)
+    column = add(client, t, checker=True).json()
+    assert column["spec"]["checker_model"] == "judge"
+    assert run(client, db, t)["done"] == 1
+    assert calls == [("openai", "writer"), ("adaption", "judge")]
+    assert charged[-2:] == ["openai", "adaption"]
+    check = db.scalar(select(Evidence)).verification
+    assert (check["provider"], check["model"]) == ("adaption", "judge")
+    recipe = client.get(f"/v1/tables/{t}/recipe").text
+    assert "checker_model: judge" in recipe and "checker_provider: adaption" in recipe
+
+
+def test_checker_model_choice(client, monkeypatch):
+    monkeypatch.setenv("OPENCLAY_CHECKER_PROVIDER", "adaption")
+    monkeypatch.setenv("OPENCLAY_CHECKER_MODEL", "judge")
+    t = imported(client)
+    # A customer who picks a model may have no key for our default checker.
+    own = add(client, t, name="own", checker=True, provider="anthropic", model="x")
+    assert "checker_model" not in own.json()["spec"]
+    pair = {"checker_provider": "openai", "checker_model": "y"}
+    both = add(client, t, name="both", checker=True, model="x", **pair).json()
+    assert both["spec"].items() >= pair.items()
+    same = {"provider": "openai", "model": "y", **pair}
+    column = add(client, t, name="same", checker=True, **same)
+    assert "checker_model" not in column.json()["spec"]
+    half = add(client, t, name="half", checker=True, checker_model="y")
+    assert half.status_code == 422
