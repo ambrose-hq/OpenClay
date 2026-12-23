@@ -319,6 +319,11 @@
             "title": "Limit",
             "type": "integer"
           },
+          "mobile_numbers": {
+            "default": false,
+            "title": "Mobile Numbers",
+            "type": "boolean"
+          },
           "name": {
             "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,62}$",
             "title": "Name",
@@ -342,6 +347,11 @@
             "minLength": 1,
             "title": "Role",
             "type": "string"
+          },
+          "verify_emails": {
+            "default": false,
+            "title": "Verify Emails",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1412,6 +1422,8 @@
               "pdl",
               "apollo",
               "hunter",
+              "reoon",
+              "fullenrich",
               "firecrawl",
               "zenrows"
             ],
@@ -2135,7 +2147,8 @@
               "pdl",
               "input",
               "apollo",
-              "hunter"
+              "hunter",
+              "reoon"
             ],
             "title": "Source",
             "type": "string"

@@ -355,7 +355,7 @@ encryption key makes saved credentials unreadable.
 
 Open **Keys**, choose a provider, paste your key and select **Save key**. The list shows masked values. For the equivalent API call, send `POST /keys` with fields `provider` and `key`.
 Supported names are `openai`, `anthropic`, `adaption`, `serper`, `youcom`,
-`firecrawl`, `zenrows`, `pdl`, `apollo` and `hunter`. Use
+`firecrawl`, `zenrows`, `pdl`, `apollo`, `hunter`, `reoon` and `fullenrich`. Use
 `GET /keys` to see IDs and the last four characters, then `DELETE /keys/{key_id}`
 before replacing a key. Only a workspace owner can add or delete keys. Deleting a key does not revoke it at its provider.
 
@@ -390,7 +390,7 @@ requests before dispatch. These are local cost estimates, independent of provide
 
 Adaption allows 25 requests a minute, so its own setting,
 `OPENCLAY_ADAPTION_REQUESTS_PER_SECOND`, defaults to 0.4. Raise it if Adaption
-raises your limit. `OPENCLAY_REQUESTS_PER_SECOND` defaults to two per credential per worker
+raises your limit. FullEnrich is held to its limit of 60 a minute. `OPENCLAY_REQUESTS_PER_SECOND` defaults to two per credential per worker
 process. Cache entries are shared through PostgreSQL. Search results and
 robots rules expire after one hour, other results after 24 hours. Provider
 results can contain sensitive business data. Protect the database and backups.
@@ -428,6 +428,28 @@ in `OPENCLAY_PRICES`. Apollo search precedes each batch of matches. The
 result includes the provider's confidence score or verification status.
 Hunter's batch charge is attributed to the first result. Only selected work
 contact fields are kept in workspace results, receipts and the provider cache.
+
+Two options are off by default. Each uses your own key for that service.
+
+- `"verify_emails": true` checks each found email with Reoon and adds
+  `email_status`: `valid`, `invalid`, `risky` or `unknown`. A failed check, or
+  a missing key, keeps the contact as `unknown`. Set `reoon` to the USD price
+  per check. Unknown results are free.
+- `"mobile_numbers": true` looks up each contact with FullEnrich and adds
+  `mobile` and `mobile_status`: `found`, `not found` or `unknown`. Set
+  `fullenrich.mobile` to the USD price per number found, which is ten FullEnrich
+  credits. Nothing is charged when no number is found.
+
+FullEnrich takes a minute or more and asks for at least five minutes between
+checks, so these cells finish five minutes or more after they start. The run
+stays open and other cells continue. The full price for every contact is held
+until the answer arrives, so `cell_budget` must cover it. After an hour the numbers become `unknown` and the full price is
+counted. A scenario refresh can't wait that long, so run the column first.
+
+To check emails you already have, add a research column with `"source": "reoon"`
+and the email field as `input_field`. Disposable addresses and spam traps count
+as `invalid`. Catch-all domains, shared inboxes and full inboxes count as
+`risky`. Badly written addresses are marked `invalid` without a paid check.
 
 ### Company lists
 

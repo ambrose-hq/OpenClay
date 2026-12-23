@@ -22,7 +22,7 @@ def month_bounds(date):
 
 
 def provider_for(step, model_provider):
-    if step.startswith(("apollo.", "hunter.")):
+    if step.startswith(("apollo.", "hunter.", "reoon", "fullenrich")):
         return step.split(".")[0]
     if step.startswith("page-"):
         reader = step.rpartition("-")[2]

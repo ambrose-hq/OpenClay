@@ -8,6 +8,7 @@ from functools import cached_property
 
 from sqlalchemy import func, select
 
+from shared.contact_checks import options_price
 from shared.credentials import READERS, SEARCHERS
 from shared.formulas import formula_value
 from shared.models import ProviderKey, ResponseCache
@@ -154,6 +155,7 @@ class ResearchPrices:
                                 if provider == "hunter"
                                 else self.meter.price("apollo.contact") * spec["limit"]
                             )
+                        total += options_price(spec, self.meter)
                     elif source != "input":
                         total += self.meter.price(source)
         except (KeyError, ProviderError):

@@ -12,7 +12,17 @@ from shared.models import ProviderKey
 
 ModelProvider = Literal["openai", "anthropic", "adaption"]
 Reader = Literal["firecrawl", "zenrows"]
-Provider = Literal[ModelProvider, "serper", "youcom", "pdl", "apollo", "hunter", Reader]
+Provider = Literal[
+    ModelProvider,
+    "serper",
+    "youcom",
+    "pdl",
+    "apollo",
+    "hunter",
+    "reoon",
+    "fullenrich",
+    Reader,
+]
 
 SEARCHERS = ("serper", "youcom")
 READERS = get_args(Reader)  # Backup page readers, in the order to try them.

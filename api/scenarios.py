@@ -75,6 +75,10 @@ class PreviewMeter(ProviderMode):
         self.remaining = budget
         self.cost = Decimal(0)
 
+    @property
+    def start_cost(self):
+        return self.cost  # One meter covers many cells.
+
     def affords(self, step, ceiling):
         return ceiling <= self.remaining
 
@@ -328,6 +332,11 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 memory_hits += 1
                 reused += 1
             elif refresh is not None and row.id in refresh and item.kind == "research":
+                if source.get("mobile_numbers") and not meter.test_mode:
+                    raise HTTPException(
+                        409,
+                        f"Run {name} in the table first. Mobile numbers take minutes to find",
+                    )
                 start = meter.cost
                 try:
                     meter.column_name = item.name

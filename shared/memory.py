@@ -28,7 +28,11 @@ def question_hash(spec, params):
 
 
 def domain_for(spec, fields):
-    if spec.get("type") != "research" or spec.get("source") in {"contacts", "input"}:
+    if spec.get("type") != "research" or spec.get("source") in {
+        "contacts",
+        "input",
+        "reoon",
+    }:
         return None
     target = fields.get(spec["inputs"][0])
     if isinstance(target, str):

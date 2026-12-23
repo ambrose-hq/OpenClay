@@ -43,6 +43,8 @@ export default function Keys({ act, keys, refresh }) {
               "firecrawl",
               "zenrows",
               "pdl",
+              "reoon",
+              "fullenrich",
             ].map((k) => (
               <option key={k}>{k}</option>
             ))}

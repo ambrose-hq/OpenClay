@@ -94,6 +94,8 @@ def bucket(provider: str, identity: int | str):
         rate = os.getenv("OPENCLAY_REQUESTS_PER_SECOND", "2")
         if provider == "adaption":
             rate = os.getenv("OPENCLAY_ADAPTION_REQUESTS_PER_SECOND", "0.4")
+        if provider == "fullenrich":
+            rate = "0.9"  # It allows 60 requests a minute.
         return Bucket(float(rate))
     except ValueError:
         raise ProviderError("Invalid request rate") from None
