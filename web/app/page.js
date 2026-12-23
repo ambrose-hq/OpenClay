@@ -14,7 +14,6 @@ import { explain } from "./lib/errors";
 import { money } from "./lib/format";
 import { controlRun } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
-import "./style.css";
 
 async function loadTable(id) {
   const [table, answers] = await Promise.all([
@@ -138,9 +137,8 @@ export default function Home() {
   }
   return (
     <main>
-      <header>
+      <header className="top">
         <h1>Open Prospect</h1>
-        <Account />
         {!!tables.length && (
           <select
             aria-label="Table"
@@ -174,14 +172,23 @@ export default function Home() {
             </button>
           ))}
         </nav>
-        {id && <a href={"/api" + base + "/export"}>Export CSV</a>}
+        {id && (
+          <a className="export" href={"/api" + base + "/export"}>
+            Export CSV
+          </a>
+        )}
+        <Account />
       </header>
       {error && (
         <p role="alert" ref={reveal}>
           {error}
         </p>
       )}
-      {busy && <p role="status">Working…</p>}
+      {busy && (
+        <p className="working" role="status">
+          Working…
+        </p>
+      )}
       <fieldset disabled={busy}>
         {table && page !== "Keys" && page !== "Import" && (
           <div className="tools">
@@ -209,17 +216,13 @@ export default function Home() {
                 </label>
                 {/* Each keeps its place, so a second click on Stop cannot start a run. */}
                 <button
+                  className="primary"
                   disabled={running}
-                  style={{ opacity: running ? 0.5 : 1 }}
                   onClick={() => control("start")}
                 >
                   Start run
                 </button>
-                <button
-                  disabled={!running}
-                  style={{ opacity: running ? 1 : 0.5 }}
-                  onClick={() => control("stop")}
-                >
+                <button disabled={!running} onClick={() => control("stop")}>
                   Stop
                 </button>
                 {["paused", "stopped"].includes(run?.status) && (
@@ -334,6 +337,7 @@ export default function Home() {
           <>
             {!!table.scenarios.length && (
               <form
+                className="pick"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const ids = new FormData(e.currentTarget).getAll("ids");

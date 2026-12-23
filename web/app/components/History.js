@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
 import { changeText, parseAnswer } from "../lib/answers";
-import { money, show } from "../lib/format";
+import { money, show, verdict } from "../lib/format";
 import styles from "./History.module.css";
 
 const plain = (value) =>
@@ -123,7 +123,11 @@ export default function History({ base, row, column, title, changed, close }) {
       {!history && !error && <p role="status">Loading…</p>}
       {history && (
         <section className={styles.current}>
-          <p className={styles.value}>
+          <p
+            className={styles.value}
+            data-answer={verdict(column, current?.value)}
+            data-stale={row.outdated.includes(column.id) || undefined}
+          >
             {current ? plain(current.value) : "No answer yet"}
           </p>
           {current && (

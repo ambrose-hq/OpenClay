@@ -2,7 +2,7 @@ import api from "../lib/api";
 
 export default function Keys({ act, keys, refresh }) {
   return (
-    <section>
+    <section className="keys">
       <h2>Provider keys</h2>
       {keys.map((k) => (
         <p key={k.id}>

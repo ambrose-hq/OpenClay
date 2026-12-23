@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import { call } from "../../session";
-import "../../style.css";
 
 // The link carries its token in the fragment, which browsers never send to a
 // server. It is used only after an explicit click, so mail scanners that open
