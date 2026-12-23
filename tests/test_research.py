@@ -122,6 +122,6 @@ def test_failed_pages_are_replaced(client, db, monkeypatch):
     table = imported(client)
     add(client, table, model="demo")
     assert run(client, db, table)["done"] == 1
-    assert opened == urls[:5]
+    assert opened == ["https://example.org/"] + urls[:5]
     assert db.scalar(select(Evidence.source_url).filter_by(table_id=table)) == urls[2]
     assert all(f'"{key}" is' in prompts[0] for key in ("value", "source_url", "quote"))
