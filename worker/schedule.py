@@ -50,6 +50,11 @@ def tick(db, now=None):
     return True
 
 
+def defer(item, now):
+    item.next_run = now + timedelta(minutes=min(360, 5 * 2**item.retry_count))
+    item.retry_count = min(7, item.retry_count + 1)
+
+
 def dispatch(db, item, now):
     settings = item.settings
     table_id = item.table_id
@@ -59,12 +64,12 @@ def dispatch(db, item, now):
             Run.table_id == table_id, Run.status.in_(["running", "paused"])
         )
     ):
-        item.next_run = now + timedelta(minutes=5)
+        defer(item, now)
         return
     try:
         stages = plan(db, table_id, settings["column_ids"])
     except PlanError:
-        item.next_run = now + period
+        defer(item, now)
         return
     cutoff = now - period
     rows = stale_rows(db, table_id, {s["id"] for s in stages}, cutoff)
@@ -81,4 +86,6 @@ def dispatch(db, item, now):
             with db.begin_nested():
                 start(db, table_id, options)
         except PlanError:
-            pass  # Wait for the next period, so one table cannot block the rest.
+            defer(item, now)
+            return
+    item.retry_count = 0

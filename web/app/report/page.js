@@ -37,7 +37,7 @@ export default function AccountReport() {
   }, []);
   return (
     <main className={styles.report}>
-      <header>OpenClay <span>Read only</span></header>
+      <header><span>Read only</span></header>
       <h1>Selected accounts</h1>
       <section aria-live="polite">
         {report === null ? <p>Loading report…</p> : !report ?

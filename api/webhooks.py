@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from api.auth import Database
@@ -60,13 +60,22 @@ class Created(Endpoint):
 
 @router.post("/webhooks", status_code=201, response_model=Created)
 def subscribe(body: Subscription, db: Database, caller: Owner):
-    """Register a public HTTPS receiver. Save the signing secret from this response."""
+    """Register a public HTTPS receiver (up to ten per workspace). Save the signing secret from this response."""
     try:
         destination(body.url)
     except ValueError:
         raise HTTPException(422, "Choose a public HTTPS webhook URL") from None
     secret = secrets.token_urlsafe(32)
     wid = workspace_id(db)
+    # Serialize the count and insert for this workspace, including concurrent requests.
+    db.get(Workspace, wid, with_for_update={"key_share": True})
+    if (
+        db.scalar(
+            select(func.count()).select_from(Webhook).where(Webhook.workspace_id == wid)
+        )
+        >= 10
+    ):
+        raise HTTPException(409, "A workspace can have up to 10 webhooks")
     ciphertext = cipher().encrypt(json.dumps([[wid, body.url], secret]).encode())
     endpoint = db.scalar(
         insert(Webhook)

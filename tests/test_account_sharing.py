@@ -6,10 +6,17 @@ from test_workspaces import account
 from shared.models import Row
 
 
+def invite(client, owner):
+    response = client.post("/v1/account-shares/invites", headers=owner)
+    assert response.status_code == 201, response.text
+    assert response.headers["cache-control"] == "no-store"
+    return response.json()["invite_code"]
+
+
 def test_sharing_requires_two_owners_and_revokes(client, db, monkeypatch):
     monkeypatch.setenv("OPENCLAY_AUTH", "on")
     a, alice = account(db, "source")
-    b, bob = account(db, "target")
+    _, bob = account(db, "target")
     _, other = account(db, "outsider")
     _, member = account(db, "member", role="member")
     client.headers.update(alice)
@@ -26,7 +33,7 @@ def test_sharing_requires_two_owners_and_revokes(client, db, monkeypatch):
     root = "/v1/account-shares"
     body = {
         "table_id": t,
-        "target_workspace_id": b,
+        "invite_code": invite(client, bob),
         "row_ids": [row],
         "column_ids": [fact["id"], fit["id"]],
     }
@@ -34,7 +41,16 @@ def test_sharing_requires_two_owners_and_revokes(client, db, monkeypatch):
     assert client.post(root, json=body, headers=other).status_code == 404
     assert client.post(root, json={**body, "row_ids": [row + 1]}).status_code == 404
     assert client.post(root, json={**body, "target_workspace_id": a}).status_code == 422
+    assert client.post(root, json={**body, "invite_code": "unknown"}).status_code == 404
+    assert (
+        client.post(
+            root, json={**body, "invite_code": invite(client, alice)}
+        ).status_code
+        == 404
+    )
     result = client.post(root, json=body)
+    assert client.post(root, json=body).status_code == 404
+    assert result.json()["includes_contacts"] is False
     assert result.status_code == 201, result.text
     url = root + "/" + str(result.json()["id"])
     assert client.get(url, headers=bob).status_code == 404
@@ -79,7 +95,7 @@ def test_sharing_requires_two_owners_and_revokes(client, db, monkeypatch):
 def test_deleting_source_withdraws_accepted_share(client, db, monkeypatch):
     monkeypatch.setenv("OPENCLAY_AUTH", "on")
     _, alice = account(db, "origin")
-    b, bob = account(db, "recipient")
+    _, bob = account(db, "recipient")
     client.headers.update(alice)
     t, fact, *_ = setup(client)
     run(client, db, t)
@@ -89,7 +105,7 @@ def test_deleting_source_withdraws_accepted_share(client, db, monkeypatch):
         root,
         json={
             "table_id": t,
-            "target_workspace_id": b,
+            "invite_code": invite(client, bob),
             "row_ids": [row],
             "column_ids": [fact["id"]],
         },
@@ -111,7 +127,7 @@ def test_recipient_can_decline_and_contacts_are_projected(client, db, monkeypatc
 
     monkeypatch.setenv("OPENCLAY_AUTH", "on")
     a, alice = account(db, "origin")
-    b, bob = account(db, "recipient")
+    _, bob = account(db, "recipient")
     db.get(Workspace, a).test_mode = True
     db.commit()
     client.headers.update(alice)
@@ -122,11 +138,13 @@ def test_recipient_can_decline_and_contacts_are_projected(client, db, monkeypatc
     root = "/v1/account-shares"
     body = {
         "table_id": t,
-        "target_workspace_id": b,
+        "invite_code": invite(client, bob),
         "row_ids": [row],
         "column_ids": [col],
     }
     grant = client.post(root, json=body).json()
+    assert grant["includes_contacts"] is True
+    body["invite_code"] = invite(client, bob)
     url = root + "/" + str(grant["id"])
     assert client.delete(url, headers=bob).is_success
     assert client.post(url + "/accept", headers=bob).status_code == 404
@@ -143,3 +161,38 @@ def test_recipient_can_decline_and_contacts_are_projected(client, db, monkeypatc
     }
     assert client.delete(url, headers=bob).is_success
     assert client.get(url, headers=bob).status_code == 404
+
+
+def test_invites_expire_rotate_and_require_owner(client, db, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from shared.auth import digest
+    from shared.models import ShareInvite
+
+    monkeypatch.setenv("OPENCLAY_AUTH", "on")
+    _, alice = account(db, "source")
+    _, bob = account(db, "recipient")
+    _, member = account(db, "member", role="member")
+    client.headers.update(alice)
+    t, fact, *_ = setup(client)
+    run(client, db, t)
+    root = "/v1/account-shares"
+    assert client.post(root + "/invites", headers=member).status_code == 403
+    old = invite(client, bob)
+    code = invite(client, bob)
+    saved = db.scalar(select(ShareInvite))
+    assert saved.digest == digest(code) and code not in repr(vars(saved))
+    saved.expires_at = datetime.now(UTC) - timedelta(seconds=5)
+    db.commit()
+    row = db.scalar(select(Row.id).filter_by(table_id=t))
+    for invalid in (old, code):
+        result = client.post(
+            root,
+            json={
+                "table_id": t,
+                "column_ids": [fact["id"]],
+                "row_ids": [row],
+                "invite_code": invalid,
+            },
+        )
+        assert result.status_code == 404 and invalid not in result.text

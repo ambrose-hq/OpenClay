@@ -310,3 +310,21 @@ def test_work_in_progress_blocks_duplicate_write(client, access, db):
     db.commit()
     assert client.post(path, headers=headers, json=data).status_code == 409
     assert len(client.get(path).json()) == 1
+
+
+def test_webhook_limit_per_workspace(client, db, access):
+    def add(i, headers=None):
+        return client.post(
+            "/v1/webhooks",
+            headers=headers,
+            json={"url": f"https://partner.example/{i}", "events": ["run.finished"]},
+        )
+
+    for i in range(10):
+        assert add(i).is_success
+    assert add(10).status_code == 409
+    _, other = account(db, "other")
+    assert add(10, other).is_success
+    first = client.get("/v1/webhooks").json()[0]
+    assert client.delete("/v1/webhooks/" + str(first["id"])).is_success
+    assert add(10).is_success

@@ -590,6 +590,7 @@ class WebhookDelivery(WorkspaceOwned, Base):
 
 class Schedule(WorkspaceOwned, Base):
     __tablename__ = "schedules"
+    retry_count: Mapped[int] = mapped_column(server_default="0")
     table_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     settings: Mapped[dict] = mapped_column(JSONB)
     next_run: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
@@ -642,6 +643,15 @@ class AccountNote(WorkspaceOwned, Base):
     )
     domain: Mapped[str] = mapped_column(primary_key=True)
     text: Mapped[str]
+
+
+class ShareInvite(WorkspaceOwned, Base):
+    __tablename__ = "share_invites"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id"), primary_key=True
+    )
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class AccountShare(WorkspaceOwned, Base):
