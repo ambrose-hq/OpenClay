@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from api.auth import Database, Owner
 from api.columns import editable
 from shared.auth import digest
+from shared.credentials import SEARCHERS
 from shared.domains import normalize_domain
 from shared.models import Cell, CellRun, ClientReport, Column, Evidence, Row
 
@@ -33,7 +34,7 @@ def source(e):
         return "Sample data"
     if e.source_url.startswith("input:"):
         return "Imported records"
-    if e.provider == "serper":
+    if e.provider in SEARCHERS:
         try:
             host = normalize_domain(e.source_url)
             if not any(

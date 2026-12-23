@@ -34,6 +34,10 @@ class LostResponse(ProviderError):
     """Dispatch may have succeeded without a reply."""
 
 
+class Disallowed(ProviderError):
+    """The site asks automated readers to stay away. Never try another way in."""
+
+
 class Throttled(ProviderError):
     def __init__(self, retry_after=None):
         self.delay = (

@@ -14,6 +14,7 @@ from api.notes import row_domain
 from api.paging import Paging
 from api.reports import source
 from shared.auth import digest
+from shared.credentials import SEARCHERS
 from shared.models import (
     AccountShare,
     Cell,
@@ -125,7 +126,7 @@ def project(db, table, body):
         select(Evidence).where(Evidence.table_id == table.id, Evidence.id.in_(ids))
     ):
         ref = {"source": source(e), "date": e.fetched_at.isoformat()}
-        if e.provider == "serper":
+        if e.provider in SEARCHERS:
             ref["quote"] = e.quote
         evidence[e.id] = ref
     output = {}
