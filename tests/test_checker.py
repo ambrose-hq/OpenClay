@@ -26,7 +26,13 @@ def test_checker_verifies_the_quote_separately(
     monkeypatch.setattr(
         Providers,
         "fetch",
-        lambda *_: Result({"text": "430 employees. Unrelated details."}),
+        lambda _, link: Result(
+            {
+                "text": "430 employees. Unrelated details."
+                if link == url
+                else "Example makes maps."
+            }
+        ),
     )
     prompts = []
 
@@ -37,6 +43,7 @@ def test_checker_verifies_the_quote_separately(
                 {"json": {"value": 430, "source_url": url, "quote": "430 employees."}}
             )
         assert "430 employees." in prompt and "Unrelated details" not in prompt
+        assert "Example makes maps." in prompt
         return Result(
             {"json": {"supported": verdict, "reason": "Checked quote."}},
             Decimal("0.0001"),

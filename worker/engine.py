@@ -55,6 +55,9 @@ class Meter(ProviderMode):
     def cost(self):
         return sum((r.cost for r in self.entries.values()), Decimal(0))
 
+    def affords(self, step, ceiling):
+        return step in self.entries or self.cost + ceiling <= self.limit
+
     def call(self, step, ceiling, action):
         if step in self.entries:
             item = self.entries[step]
