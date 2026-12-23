@@ -210,6 +210,10 @@ class Providers(ContactProviders):
                         "results": [
                             {"url": item["link"], "snippet": item.get("snippet", "")}
                             for item in body["organic"]
+                            # Google hides some addresses behind links only it can open.
+                            if not item["link"].startswith(
+                                "https://www.google.com/goto?"
+                            )
                         ]
                     },
                     cost,
