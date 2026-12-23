@@ -55,12 +55,23 @@ class Apply(BaseModel):
     segment: str | None = None
 
 
+class PreviewFailed(HTTPException, ProviderError):
+    """Skipped where a source is optional. Anywhere else it ends the request."""
+
+    def __init__(self, message, cost):
+        HTTPException.__init__(self, 422, message)
+        self.cost = cost
+
+
 class PreviewMeter(ProviderMode):
     def __init__(self, db, budget):
         self.test_mode = enabled(db)
         self.db = db
         self.remaining = budget
         self.cost = Decimal(0)
+
+    def affords(self, step, ceiling):
+        return ceiling <= self.remaining
 
     def call(self, step, ceiling, action, *, receipt=None):
         if ceiling > self.remaining:
@@ -105,6 +116,8 @@ class PreviewMeter(ProviderMode):
                         else getattr(exc, "cost", 0)
                     )
                 ledger.commit()
+                if isinstance(exc, ProviderError):
+                    raise PreviewFailed(str(exc), exc.cost) from None
                 raise HTTPException(422, str(exc)) from None
             settle(charge, result.cost)
             if receipt is not None:
@@ -290,6 +303,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 for kind in source.get("waterfall", [source.get("source")]):
                     if kind == "web":
                         providers.extend(["serper", source.get("provider")])
+                        if "youcom" in rates:
+                            providers.append("youcom")
                     elif kind == "contacts":
                         try:
                             for company_provider in source["providers"]:

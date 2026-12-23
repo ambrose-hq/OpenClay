@@ -13,6 +13,7 @@ from shared.contacts import ContactProviders
 from shared.credentials import ModelProvider, credential, reveal
 from shared.pages import fetch_page
 from shared.provider_runtime import (
+    Disallowed,
     InvalidModelContent,
     LostResponse,
     ProviderError,
@@ -23,6 +24,7 @@ from shared.provider_runtime import (
 )
 
 
+YOUCOM_URL = "https://ydc-index.io/v1/"
 ADAPTION_URL = "https://api.prod.adaptionlabs.ai/api/v1/chat/completions"
 
 
@@ -65,6 +67,13 @@ def openai_url():
     ):
         raise ProviderError("Invalid OpenAI-compatible base URL")
     return base + "/chat/completions"
+
+
+def hidden(link: str) -> bool:
+    parts = urlsplit(link)
+    return parts.path == "/goto" and (
+        not parts.hostname or "google" in parts.hostname.split(".")
+    )
 
 
 class Providers(ContactProviders):
@@ -205,16 +214,19 @@ class Providers(ContactProviders):
             cost = price("serper")
 
             def decode(body):
+                # Google hides some addresses behind links only it can open.
                 return Result(
                     {
                         "results": [
                             {"url": item["link"], "snippet": item.get("snippet", "")}
                             for item in body["organic"]
-                            # Google hides some addresses behind links only it can open.
-                            if not item["link"].startswith(
-                                "https://www.google.com/goto?"
-                            )
-                        ]
+                            if not hidden(item["link"])
+                        ],
+                        "hidden": [
+                            item["link"]
+                            for item in body["organic"]
+                            if hidden(item["link"])
+                        ],
                     },
                     cost,
                 )
@@ -229,8 +241,88 @@ class Providers(ContactProviders):
             ttl=3600,
         )
 
+    def resolve(self, links: list[str]) -> Result:
+        """Ask Serper for the real addresses behind Google's links. It is free but slow."""
+        return self._call(
+            "serper",
+            "https://google.serper.dev/resolve",
+            {"organic": [{"link": link} for link in links]},
+            lambda: lambda body: Result(
+                {
+                    "results": [
+                        {"url": item["link"]}
+                        for item in body["organic"]
+                        if not hidden(item["link"])
+                    ]
+                }
+            ),
+            ttl=3600,
+        )
+
+    def search_youcom(self, query: str) -> Result:
+        def prepare():
+            cost = price("youcom")
+            return lambda body: Result(
+                {
+                    "results": [
+                        {
+                            "url": item["url"],
+                            "snippet": " ".join(item.get("snippets") or [])
+                            or item.get("description")
+                            or "",
+                        }
+                        for item in (body.get("results") or {}).get("web") or []
+                    ]
+                },
+                cost,
+            )
+
+        try:
+            return self._call(
+                "youcom",
+                YOUCOM_URL + "search",
+                {"query": " ".join(query.split()), "count": 10},
+                prepare,
+                ttl=3600,
+            )
+        except LostResponse:
+            # Serper can still answer. Assume we were charged and carry on.
+            raise ProviderError("No search response", price("youcom")) from None
+
     def fetch(self, url: str) -> Result:
-        return fetch_page(self.db, url)
+        """Read the page ourselves. Pay You.com to read it only when that fails."""
+        try:
+            return fetch_page(self.db, url)
+        except Disallowed:
+            raise
+        except ProviderError:
+            if not self.reads_pages():
+                raise
+
+        def prepare():
+            cost = price("youcom.page")
+
+            def decode(body):
+                text = body[0].get("markdown") or ""
+                if not text.strip():
+                    raise ProviderError("Page has no text", cost)
+                return Result({"text": text}, cost)
+
+            return decode
+
+        try:
+            return self._call(
+                "youcom",
+                YOUCOM_URL + "contents",
+                {"urls": [url], "formats": ["markdown"]},
+                prepare,
+            )
+        except LostResponse:
+            # One slow page must not pause a run. Assume we were charged for it.
+            raise ProviderError("Page unavailable", price("youcom.page")) from None
+
+    def reads_pages(self) -> bool:
+        return credential(self.db, "youcom") is not None
 
     def company(self, domain: str) -> Result:
         def prepare():
