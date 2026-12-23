@@ -4,6 +4,7 @@ import Account from "./account";
 import ColumnForm from "./components/ColumnForm";
 import Grid from "./components/Grid";
 import History from "./components/History";
+import ImportResult from "./components/ImportResult";
 import Keys from "./components/Keys";
 import Note from "./components/Note";
 import Scenario from "./components/Scenario";
@@ -34,7 +35,8 @@ export default function Home() {
   const [keys, setKeys] = useState([]),
     [cell, setCell] = useState(null),
     [noteRow, setNoteRow] = useState(null),
-    [results, setResults] = useState([]);
+    [results, setResults] = useState([]),
+    [report, setReport] = useState(null);
   const [budget, setBudget] = useState("0"),
     [each, setEach] = useState("0");
   const base = "/tables/" + id,
@@ -50,7 +52,7 @@ export default function Home() {
       setBusy(false);
     }
   }
-  async function open(next) {
+  async function open(next, imported = null) {
     const list = await api("/tables");
     const selected = next || list[0]?.id;
     const data = selected ? await loadTable(selected) : null;
@@ -58,6 +60,7 @@ export default function Home() {
     setId(selected || "");
     setTable(data);
     setPage(selected ? "Grid" : "Import");
+    setReport(imported);
     setResults([]);
     setBudget(String(Number(data?.run?.budget ?? 0)));
     setEach(String(Number(data?.run?.cell_budget ?? 0)));
@@ -215,6 +218,12 @@ export default function Home() {
             )}
           </div>
         )}
+        {/* Hidden, not removed, so coming back to the Grid does not move focus. */}
+        {report && (
+          <div hidden={page !== "Grid"}>
+            <ImportResult report={report} close={() => setReport(null)} />
+          </div>
+        )}
         {page === "Grid" && table && (
           <>
             <h2>
@@ -275,7 +284,14 @@ export default function Home() {
         {page === "Keys" && (
           <Keys act={act} keys={keys} refresh={refreshKeys} />
         )}
-        {page === "Import" && <Upload act={act} open={open} />}
+        {page === "Import" && (
+          <Upload
+            act={act}
+            table={table}
+            tableId={id}
+            imported={(result) => open(result.table_id, result)}
+          />
+        )}
         {table && ["Add column", "Simulate"].includes(page) && (
           <ColumnForm
             key={page}
