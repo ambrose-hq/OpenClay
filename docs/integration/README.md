@@ -78,6 +78,8 @@ or agent can push:
 | Salesforce | `push_salesforce` | `POST /v1/tables/{id}/push/salesforce` | Matches Accounts on Website, updates without renaming, creates the rest |
 | Slack | `notify_slack` | `POST /v1/tables/{id}/notify/slack` | Posts how many rows pass and lists the first 20 |
 
+A missing answer is never sent, so it cannot clear a value already in the CRM.
+
 A Slack connection can also post automatically when a run finishes or an alert
 is raised.
 

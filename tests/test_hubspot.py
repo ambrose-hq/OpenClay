@@ -94,6 +94,38 @@ def test_only_pushes_rows_that_pass_and_creates_missing_properties():
     assert all(c["openclay_fit"] == "true" for c in fake.companies.values())
 
 
+@pytest.mark.parametrize("blank", [{}, {"1": None}, {"1": ""}, {"1": []}])
+def test_a_missing_answer_never_clears_the_customers_value(blank):
+    fake = FakeHubSpot({"7": {"domain": "acme.com", "numberofemployees": 300}})
+    grid = {**GRID, "rows": [
+        {"inputs": {"domain": "acme.com"}, "values": {**blank, "2": False}},
+        {"inputs": {"domain": "new.com"}, "values": blank},
+    ]}
+    mapping = {"employees": "numberofemployees"}
+    result = push(client(fake), grid, {**mapping, "fit": "openclay_fit"})
+    assert (result["updated"], result["created"]) == (1, 1)
+    # A real "no" is still sent.
+    assert fake.companies["7"] == {
+        "domain": "acme.com", "numberofemployees": 300, "openclay_fit": "false"
+    }
+    # A company with nothing new to say is left alone.
+    assert push(client(fake), grid, mapping)["updated"] == 0
+
+
+def test_a_missing_answer_does_not_turn_a_number_property_into_text():
+    sent = []
+
+    def record(request):
+        if request.url.path == "/crm/v3/properties/companies":
+            sent.append(json.loads(request.content)["type"])
+        return fake(request)
+
+    fake = FakeHubSpot()
+    rows = [{"inputs": {"domain": "a.com"}, "values": {"1": 5}}, {"inputs": {"domain": "b.com"}, "values": {}}]
+    push(client(record), {**GRID, "rows": rows}, {"employees": "headcount"}, create_properties=True)
+    assert sent == ["number"]
+
+
 def test_large_tables_are_sent_in_batches_of_100():
     grid = {
         "columns": GRID["columns"],

@@ -87,6 +87,17 @@ def test_matches_websites_updates_without_renaming_and_creates_the_rest():
     assert push(org(fake), GRID, {"employees": "NumberOfEmployees"})["created"] == 0
 
 
+@pytest.mark.parametrize("blank", [{}, {"1": None}, {"1": ""}, {"1": []}])
+def test_a_missing_answer_never_clears_the_customers_value(blank):
+    fake = FakeOrg([{"Id": "001A", "Name": "Acme", "Website": "acme.com", "NumberOfEmployees": 300}])
+    grid = {**GRID, "rows": [{"inputs": {"domain": "acme.com"}, "values": {**blank, "2": False}}]}
+    mapping = {"employees": "NumberOfEmployees"}
+    assert push(org(fake), grid, {**mapping, "fit": "OpenClay_Fit__c"})["updated"] == 1
+    assert fake.accounts["001A"]["NumberOfEmployees"] == 300
+    assert fake.accounts["001A"]["OpenClay_Fit__c"] is False
+    assert push(org(fake), grid, mapping)["updated"] == 0
+
+
 def test_only_filter_and_pagination():
     accounts = [{"Id": f"001{i}", "Name": "n", "Website": "gamma.org"} for i in range(3)]
     fake = FakeOrg(accounts, page_size=1)

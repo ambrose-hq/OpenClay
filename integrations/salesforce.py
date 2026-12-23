@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from integrations.hubspot import clean
+from integrations.hubspot import answered, clean
 
 VERSION = "v61.0"
 BATCH = 200
@@ -88,7 +88,7 @@ def batches(items):
 
 
 def shape(value):
-    if value is None or isinstance(value, (bool, int, float, str)):
+    if isinstance(value, (bool, int, float, str)):
         return value
     return json.dumps(value)
 
@@ -108,7 +108,7 @@ def records(grid, mapping, domain_field, only=None):
         domain = clean(str(row["inputs"].get(domain_field) or ""))
         if DOMAIN.match(domain):
             result[domain] = {
-                field: shape(row["values"].get(ids[col])) for col, field in mapping.items()
+                field: shape(value) for field, value in answered(row, ids, mapping)
             }
     return result
 
@@ -120,7 +120,7 @@ def push(salesforce, grid, mapping, domain_field="domain", only=None):
     updates = [
         {"attributes": account, "Id": found[d], **fields}
         for d, fields in rows.items()
-        if d in found
+        if d in found and fields
     ]
     creates = [
         {"attributes": account, "Name": d, "Website": d, **fields}
