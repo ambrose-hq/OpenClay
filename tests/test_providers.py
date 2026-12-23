@@ -31,6 +31,8 @@ def settings(monkeypatch):
                 "openai/demo/output": 2,
                 "anthropic/demo/input": 1,
                 "anthropic/demo/output": 2,
+                "adaption/demo/input": 1,
+                "adaption/demo/output": 2,
                 "serper": 0.002,
                 "pdl": 0.10,
             }
@@ -76,7 +78,7 @@ def fake(db, provider, handler):
     return Providers(db, transport=httpx.MockTransport(handler))
 
 
-@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "adaption"])
 def test_chat(db, provider):
     requests = []
 
@@ -92,7 +94,14 @@ def test_chat(db, provider):
                 },
             )
         assert req.headers["authorization"] == "Bearer " + SECRET
-        assert json.loads(req.content)["response_format"]["type"] == "json_object"
+        sent = json.loads(req.content)
+        assert sent["response_format"]["type"] == "json_object"
+        if provider == "adaption":
+            assert req.url.host == "api.prod.adaptionlabs.ai"
+            assert sent["reasoning_effort"] == "none"
+        else:
+            assert req.url.host == "api.openai.com"
+            assert "reasoning_effort" not in sent
         return httpx.Response(
             200,
             json={
@@ -113,6 +122,13 @@ def test_chat(db, provider):
     entry.fetched_at -= timedelta(days=2)
     assert not client.chat(provider, "demo", "Count").hit
     assert len(requests) == 2
+
+
+def test_adaption_never_uses_the_openai_address_or_key(db, monkeypatch):
+    monkeypatch.setenv("OPENCLAY_OPENAI_BASE_URL", "http://localhost:11434/v1")
+    client = fake(db, "openai", lambda req: pytest.fail("No request may be sent"))
+    with pytest.raises(ProviderError, match="Missing provider credential"):
+        client.chat("adaption", "demo", "Count")
 
 
 def test_search_backoff_and_cache(db, monkeypatch):

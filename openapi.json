@@ -1348,6 +1348,7 @@
             "enum": [
               "openai",
               "anthropic",
+              "adaption",
               "serper",
               "pdl",
               "apollo",
@@ -1567,7 +1568,8 @@
           "provider": {
             "enum": [
               "openai",
-              "anthropic"
+              "anthropic",
+              "adaption"
             ],
             "title": "Provider",
             "type": "string"
@@ -1840,7 +1842,8 @@
           "provider": {
             "enum": [
               "openai",
-              "anthropic"
+              "anthropic",
+              "adaption"
             ],
             "title": "Provider",
             "type": "string"
@@ -2058,7 +2061,8 @@
           "provider": {
             "enum": [
               "openai",
-              "anthropic"
+              "anthropic",
+              "adaption"
             ],
             "title": "Provider",
             "type": "string"
