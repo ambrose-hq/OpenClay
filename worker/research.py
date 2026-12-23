@@ -336,7 +336,8 @@ def check_quote(spec, value, quote, meter, subject, url, site):
     prompt = (
         "Does the quoted text support this answer to the question, including units and scope? "
         "The quote comes from the page at source_url. Accept different wording, rounding, "
-        "abbreviations and common geography, such as a U.S. city standing for the United States. "
+        "abbreviations and common geography. A known city or a U.S. state is enough to show the "
+        "country, even when the quote does not name it. "
         "The quote need not repeat the company name when the page is about the subject. "
         "Use false when the quote is about another company, a subsidiary, a branch or a legal "
         "entity in one country, when it leaves out part of the answer, or when it only hints at it. "
