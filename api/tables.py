@@ -35,15 +35,17 @@ def create(body: NewTable, db: Database):
 
 @router.delete("/tables/{table_id}", status_code=204)
 def delete_table(table_id: int, confirm: str, db: Database):
-    from sqlalchemy import delete, select, text
+    from sqlalchemy import String, cast, delete, select, text, update
 
     from api.columns import editable
     from api.shares import withdraw_table
+    from shared.mail import cancel
     from shared.models import (
         Cell,
         CellRun,
         CellRunEvidence,
         Column,
+        Email,
         Evidence,
         Job,
         Receipt,
@@ -81,5 +83,12 @@ def delete_table(table_id: int, confirm: str, db: Database):
     for model in (CellRun, Evidence, Run, Scenario, Column, Row):
         db.execute(delete(model).filter_by(table_id=table_id))
     withdraw_table(db, table_id)
+    # Keep only the send times, which count toward the mailbox's daily limit.
+    cancel(db, "Table deleted", Email.table_id == table_id)
+    db.execute(
+        update(Email)
+        .where(Email.table_id == table_id)
+        .values(address=cast(Email.id, String), subject="", body="", unsubscribe_url="")
+    )
     db.delete(table)
     db.commit()

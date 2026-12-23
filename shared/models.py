@@ -15,6 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -713,4 +714,91 @@ class AccountShare(WorkspaceOwned, Base):
         workspace_ref("table_id", "tables"),
         CheckConstraint("workspace_id <> target_workspace_id"),
         CheckConstraint("revoked_at IS NULL OR accounts = '[]'::jsonb"),
+    )
+
+
+class Mailbox(WorkspaceOwned, Base):
+    __tablename__ = "mailboxes"
+    provider: ClassVar[str] = "smtp"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host: Mapped[str]
+    port: Mapped[int]
+    username: Mapped[str]
+    ciphertext: Mapped[bytes] = mapped_column(deferred=True)
+    from_address: Mapped[str]
+    from_name: Mapped[str]
+    postal_address: Mapped[str]
+    daily_limit: Mapped[int]
+    next_send: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    error: Mapped[str | None]
+    __table_args__ = (
+        UniqueConstraint("workspace_id"),
+        CheckConstraint("port IN (465, 587)"),
+        CheckConstraint("daily_limit BETWEEN 1 AND 200"),
+    )
+
+
+class Email(WorkspaceOwned, Base):
+    """No foreign key to the table: deleting one must not reset the daily limit."""
+
+    __tablename__ = "emails"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    table_id: Mapped[int]
+    row_id: Mapped[int]
+    message_hash: Mapped[str] = mapped_column(String(64))
+    test_mode: Mapped[bool]
+    address: Mapped[str]
+    subject: Mapped[str]
+    body: Mapped[str]
+    unsubscribe_url: Mapped[str]
+    status: Mapped[str]
+    reason: Mapped[str | None]
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    next_attempt: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued','sending','sent','unknown','failed','cancelled')"
+        ),
+        CheckConstraint("NOT test_mode OR status = 'sent'"),
+        Index("ix_emails_table", "workspace_id", "table_id", "id"),
+        Index("ix_emails_attempted", "workspace_id", "attempted_at"),
+        Index(
+            "ix_emails_pending",
+            "workspace_id",
+            "status",
+            "next_attempt",
+            postgresql_where=text("status IN ('queued','sending')"),
+        ),
+        Index(
+            "ix_emails_once",
+            "workspace_id",
+            "table_id",
+            "message_hash",
+            "address",
+            "test_mode",
+            unique=True,
+            postgresql_where=text("status NOT IN ('failed','cancelled')"),
+        ),
+    )
+
+
+class OptOut(WorkspaceOwned, Base):
+    __tablename__ = "email_opt_outs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    address: Mapped[str]
+    source: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "address"),
+        CheckConstraint("source IN ('unsubscribed','added')"),
     )
