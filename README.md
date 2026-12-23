@@ -374,7 +374,9 @@ named demo only, `{"openai/demo/input":0,"openai/demo/output":0}`. Supply the
 actual rates for every paid provider. Missing prices stop requests before
 dispatch. These are local cost estimates, independent of provider billing.
 
-`OPENCLAY_REQUESTS_PER_SECOND` defaults to two per credential per worker
+Adaption allows 25 requests a minute, so its own setting,
+`OPENCLAY_ADAPTION_REQUESTS_PER_SECOND`, defaults to 0.4. Raise it if Adaption
+raises your limit. `OPENCLAY_REQUESTS_PER_SECOND` defaults to two per credential per worker
 process. Cache entries are shared through PostgreSQL. Search results and
 robots rules expire after one hour, other results after 24 hours. Provider
 results can contain sensitive business data. Protect the database and backups.

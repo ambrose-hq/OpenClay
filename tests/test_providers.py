@@ -39,6 +39,7 @@ def settings(monkeypatch):
         ),
     )
     monkeypatch.setenv("OPENCLAY_REQUESTS_PER_SECOND", "100000")
+    monkeypatch.setenv("OPENCLAY_ADAPTION_REQUESTS_PER_SECOND", "100000")
     monkeypatch.setenv("OPENCLAY_OPENAI_BASE_URL", "https://api.openai.com/v1")
     provider_runtime.bucket.cache_clear()
     yield
@@ -140,7 +141,13 @@ def test_search_backoff_and_cache(db, monkeypatch):
         httpx.Response(429, headers={"Retry-After": "2"}),
         httpx.Response(429),
         httpx.Response(
-            200, json={"organic": [{"link": "https://example.org", "snippet": "hello"}]}
+            200,
+            json={
+                "organic": [
+                    {"link": "https://www.google.com/goto?url=CAES1Q"},
+                    {"link": "https://example.org", "snippet": "hello"},
+                ]
+            },
         ),
     ]
     client = fake(db, "serper", lambda req: replies.pop(0))
@@ -184,6 +191,12 @@ def test_failure_is_private(db, caplog, monkeypatch):
     with pytest.raises(ProviderError, match="price"):
         client.search("test")
     assert calls == [1]
+
+
+def test_adaption_has_its_own_rate(monkeypatch):
+    monkeypatch.delenv("OPENCLAY_ADAPTION_REQUESTS_PER_SECOND")
+    assert provider_runtime.bucket("adaption", 1).rate == 0.4
+    assert provider_runtime.bucket("openai", 1).rate == 100000
 
 
 def test_token_bucket(monkeypatch):
