@@ -7,6 +7,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 from shared.domains import normalize_domain
+from shared.memory import remember
 from shared.models import Evidence
 from shared.provider_runtime import ProviderError
 from shared.providers import COMPANY_URLS
@@ -220,6 +221,7 @@ def research(db, run, row, spec, fields, meter, params):
         cost=meter.cost - start_cost,
         research_run_id=run.id,
     )
+    remember(db, spec, params, fields, fact, meter.test_mode)
     db.add(fact)
     db.flush()
     return value, [fact.id]
