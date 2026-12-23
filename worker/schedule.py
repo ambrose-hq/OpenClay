@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import DateTime, select
 
 from shared.models import Cell, CellRun, Row, Run, Schedule, Table
 from shared.runs import PlanError, plan, start
@@ -18,7 +18,18 @@ def stale_rows(db, table_id, columns, cutoff):
         .where(
             CellRun.table_id == table_id,
             Cell.column_id.in_(columns),
-            (CellRun.created_at > cutoff)
+            (
+                (CellRun.created_at > cutoff)
+                & (
+                    CellRun.change["memory"].is_(None)
+                    | (
+                        CellRun.change["memory"]["fetched_at"].astext.cast(
+                            DateTime(timezone=True)
+                        )
+                        > cutoff
+                    )
+                )
+            )
             | (CellRun.change["kind"].astext == "user_correction"),
         )
     ):

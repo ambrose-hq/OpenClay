@@ -555,6 +555,13 @@
           "criterion": {
             "$ref": "#/components/schemas/Reasoning"
           },
+          "max_age_days": {
+            "default": 30,
+            "maximum": 36500.0,
+            "minimum": 0.0,
+            "title": "Max Age Days",
+            "type": "integer"
+          },
           "name": {
             "maxLength": 150,
             "minLength": 1,
@@ -2486,6 +2493,45 @@
         "title": "SearchResult",
         "type": "object"
       },
+      "Selection": {
+        "properties": {
+          "column_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Column Ids",
+            "type": "array"
+          },
+          "max_age_days": {
+            "default": 30,
+            "maximum": 36500.0,
+            "minimum": 0.0,
+            "title": "Max Age Days",
+            "type": "integer"
+          },
+          "refresh_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Before"
+          },
+          "row_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Row Ids",
+            "type": "array"
+          }
+        },
+        "title": "Selection",
+        "type": "object"
+      },
       "Settings-Output": {
         "properties": {
           "test_mode": {
@@ -2538,6 +2584,25 @@
             "minimum": 0.0,
             "title": "Failure Threshold",
             "type": "number"
+          },
+          "max_age_days": {
+            "default": 30,
+            "maximum": 36500.0,
+            "minimum": 0.0,
+            "title": "Max Age Days",
+            "type": "integer"
+          },
+          "refresh_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Before"
           },
           "row_ids": {
             "items": {
@@ -12953,6 +13018,133 @@
           }
         ],
         "summary": "Start run"
+      }
+    },
+    "/v1/tables/{table_id}/runs/estimate": {
+      "post": {
+        "description": "Estimate research costs using configured rates and average model charges. Local answers and memory hits are free. Unknown totals return null.",
+        "operationId": "estimate_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional for access keys. Retry an identical write within 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Selection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Estimate Run V1 Tables  Table Id  Runs Estimate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Estimate run"
       }
     },
     "/v1/tables/{table_id}/schedule": {

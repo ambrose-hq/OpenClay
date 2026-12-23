@@ -124,6 +124,48 @@ GOOD = {"value": 430, "source_url": "x", "quote": "430 staff"}
 BLANK = {"value": None, "source_url": None, "quote": None}
 
 
+@pytest.mark.parametrize(
+    ("keys", "expected"),
+    [
+        (["serper"], "0.021"),
+        (["serper", "youcom"], "0.026"),
+        (["youcom"], "0.025"),
+    ],
+)
+def test_run_and_preview_count_configured_search_keys(
+    client, db, monkeypatch, keys, expected
+):
+    from datetime import UTC, datetime
+
+    from shared.models import ResponseCache
+
+    monkeypatch.setenv("OPENCLAY_PRICES", PRICES)
+    t = imported(client)
+    assert add(client, t, model="demo").is_success
+    criterion = {"name": "fit", "formula": "employees >= 200"}
+    assert client.post(f"/tables/{t}/reasoning", json=criterion).is_success
+    db.add(
+        ResponseCache(
+            request_hash="a" * 64,
+            provider="openai",
+            cost=Decimal("0.02"),
+            response=b"",
+            ttl_seconds=60,
+            fetched_at=datetime.now(UTC),
+        )
+    )
+    for key in keys:
+        fake(db, key, None)
+    db.commit()
+    base = f"/v1/tables/{t}"
+    estimate = client.post(base + "/runs/estimate", json={}).json()
+    preview = client.post(
+        base + "/simulate", json={"name": "draft", "criterion": criterion}
+    ).json()
+    assert Decimal(estimate["estimated_cost"]) == Decimal(expected)
+    assert Decimal(preview["summary"]["refresh_estimate"]) == Decimal(expected)
+
+
 def test_second_look_and_provider(client, db, monkeypatch):
     urls = [f"https://s{i}.com/" for i in range(5)]
     opened = patch(monkeypatch, [BLANK, GOOD], serper=None, youcom=urls)

@@ -80,6 +80,20 @@ def test_monthly_cap_across_tables_pause_resume_and_csv(
         tables.append(t)
         assert add(client, t, source="pdl").is_success
     assert run(client, db, tables[0])["done"] == 1
+    # Identical questions on another table are free even at the monthly cap.
+    reused = run(client, db, tables[1])
+    assert reused["memory_hits"] == 1 and Decimal(reused["spent"]) == 0
+    assert (
+        client.post(
+            f"/tables/{tables[1]}/import",
+            json={
+                "csv_text": "Site,Count\nother.example,300",
+                "mapping": {"Site": "domain", "Count": "count"},
+                "row_key_field": "domain",
+            },
+        ).json()["inserted"]
+        == 1
+    )
     paused = run(client, db, tables[1])
     assert paused["status"] == "paused" and paused["reason"] == "monthly cap"
     assert len(calls) == 1
