@@ -84,6 +84,10 @@ def test_youcom_search_and_page(db, monkeypatch):
         raise ProviderError("Page unavailable")
 
     monkeypatch.setattr(module, "fetch_page", blocked)
+    with pytest.raises(ProviderError):
+        client.fetch("http://127.0.0.1/admin")
+    assert seen == ["/v1/search"]  # A private address never leaves our server.
+    monkeypatch.setattr(module, "public_address", lambda _: None)
     page = client.fetch("https://a.org")
     assert page.data["text"] == "Text" and page.cost == Decimal("0.001")
 
@@ -122,6 +126,48 @@ def patch(monkeypatch, answers, *, serper=None, youcom=None):
 
 GOOD = {"value": 430, "source_url": "x", "quote": "430 staff"}
 BLANK = {"value": None, "source_url": None, "quote": None}
+
+
+@pytest.mark.parametrize(
+    ("keys", "expected"),
+    [
+        (["serper"], "0.021"),
+        (["serper", "youcom"], "0.026"),
+        (["youcom"], "0.025"),
+    ],
+)
+def test_run_and_preview_count_configured_search_keys(
+    client, db, monkeypatch, keys, expected
+):
+    from datetime import UTC, datetime
+
+    from shared.models import ResponseCache
+
+    monkeypatch.setenv("OPENCLAY_PRICES", PRICES)
+    t = imported(client)
+    assert add(client, t, model="demo").is_success
+    criterion = {"name": "fit", "formula": "employees >= 200"}
+    assert client.post(f"/tables/{t}/reasoning", json=criterion).is_success
+    db.add(
+        ResponseCache(
+            request_hash="a" * 64,
+            provider="openai",
+            cost=Decimal("0.02"),
+            response=b"",
+            ttl_seconds=60,
+            fetched_at=datetime.now(UTC),
+        )
+    )
+    for key in keys:
+        fake(db, key, None)
+    db.commit()
+    base = f"/v1/tables/{t}"
+    estimate = client.post(base + "/runs/estimate", json={}).json()
+    preview = client.post(
+        base + "/simulate", json={"name": "draft", "criterion": criterion}
+    ).json()
+    assert Decimal(estimate["estimated_cost"]) == Decimal(expected)
+    assert Decimal(preview["summary"]["refresh_estimate"]) == Decimal(expected)
 
 
 def test_second_look_and_provider(client, db, monkeypatch):

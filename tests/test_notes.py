@@ -3,6 +3,24 @@ from test_research import imported
 from test_workspaces import account
 
 
+def test_large_grid_keeps_workspace_notes(client, db):
+    from types import SimpleNamespace
+
+    from api.notes import add_notes
+
+    table = SimpleNamespace(key_type="domain", row_key_field="domain")
+    rows = {i: {"inputs": {"domain": f"c{i}.example"}} for i in range(5001)}
+    add_notes(db, table, rows)
+    assert all(row["account_note"] is None for row in rows.values())
+    for i in (0, 5000):
+        assert client.put(
+            f"/v1/account-notes/c{i}.example", json={"text": str(i)}
+        ).is_success
+    add_notes(db, table, rows)
+    assert rows[0]["account_note"] == "0" and rows[5000]["account_note"] == "5000"
+    assert rows[100]["account_note"] is None
+
+
 def test_notes_are_explicit_and_workspace_scoped(client, db, monkeypatch):
     monkeypatch.setenv("OPENCLAY_AUTH", "on")
     _, alice = account(db, "alice")

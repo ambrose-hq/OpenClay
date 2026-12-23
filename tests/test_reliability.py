@@ -189,3 +189,79 @@ def test_a_worker_thread_survives_any_error(monkeypatch):
     monkeypatch.setattr(worker.stop, "wait", lambda seconds: None)
     worker.consume(process)
     assert len(calls) == 2
+
+
+def test_two_workers_same_company_one_charge(private, monkeypatch):
+    from shared.models import (
+        CompanyFact,
+        Evidence,
+        RecipeVersion,
+        ResearchColumn,
+        Table,
+    )
+
+    monkeypatch.setenv("OPENCLAY_PRICES", '{"pdl":0.1}')
+    calls = []
+
+    def company(self, domain):
+        calls.append(domain)
+        return Result({"match": True, "employee_count": 101}, Decimal("0.1"))
+
+    monkeypatch.setattr(Providers, "company", company)
+    with Session(private) as db, db.begin():
+        recipe = RecipeVersion(
+            {
+                "type": "research",
+                "source": "pdl",
+                "inputs": ["domain"],
+                "field": "employee_count",
+                "prompt": "Employee count",
+                "fact_key": "employees",
+                "value_type": "number",
+            }
+        )
+        db.add(recipe)
+        db.flush()
+        for name in ["First", "Second"]:
+            t = Table(
+                name=name,
+                row_key_field="domain",
+                key_type="domain",
+                input_fields=["domain"],
+            )
+            db.add(t)
+            db.flush()
+            db.add(
+                Row(
+                    table_id=t.id,
+                    row_key="company.example",
+                    inputs={"domain": "company.example"},
+                )
+            )
+            db.add(
+                ResearchColumn(
+                    table_id=t.id,
+                    name="employees",
+                    recipe_version_hash=recipe.content_hash,
+                )
+            )
+            db.flush()
+            start(db, t.id, OPTIONS)
+    barrier = Barrier(2, timeout=10)
+
+    def step(_):
+        with Session(private) as db, db.begin():
+            barrier.wait()
+            return work_one(db)
+
+    with ThreadPoolExecutor(2) as pool:
+        assert all(pool.map(step, range(2)))
+    with Session(private) as db:
+        assert calls == ["company.example"]
+        assert len(db.scalars(select(Receipt)).all()) == 1
+        assert len(db.scalars(select(CompanyFact)).all()) == 1
+        assert sorted(db.scalars(select(Evidence.from_memory))) == [False, True]
+        assert sorted(r.checkpoint["memory_hits"] for r in db.scalars(select(Run))) == [
+            0,
+            1,
+        ]

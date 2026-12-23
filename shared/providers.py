@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from shared.contacts import ContactProviders
 from shared.credentials import ModelProvider, credential, reveal
 from shared.page_readers import PageReaders
-from shared.pages import fetch_page
+from shared.pages import fetch_page, public_address
 from shared.provider_runtime import (
     Disallowed,
     InvalidModelContent,
@@ -299,6 +299,7 @@ class Providers(ContactProviders, PageReaders):
         except ProviderError:
             if not self.reads_pages():
                 raise
+        public_address(url)  # Never send a private address to an outside service.
 
         def prepare():
             cost = price("youcom.page")

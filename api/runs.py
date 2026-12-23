@@ -1,8 +1,9 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,9 +24,14 @@ class Limits(BaseModel):
     cell_budget: Money
 
 
-class Start(Limits):
+class Selection(BaseModel):
+    max_age_days: int = Field(30, ge=0, le=36500)
+    refresh_before: AwareDatetime | None = None
     column_ids: list[int] = Field(default_factory=list)
     row_ids: list[int] = Field(default_factory=list)
+
+
+class Start(Limits, Selection):
     sample_size: int = Field(default=10, ge=1)
     failure_threshold: float = Field(default=0.5, ge=0, le=1)
 
@@ -159,3 +165,93 @@ def control(
     result = summary(run)
     db.commit()
     return result
+
+
+@router.post("/tables/{table_id}/runs/estimate")
+def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
+    """Estimate research costs using configured rates and average model charges. Local answers and memory hits are free. Unknown totals return null."""
+    from shared.memory import matching, needs_update
+    from shared.models import Row
+    from shared.runs import inputs, latest, plan, reusable_results
+    from shared.sandbox import ProviderMode
+    from shared.targets import ResearchPrices
+    from shared.workspaces import recipe_spec
+
+    if not db.get(Table, table_id, populate_existing=True):
+        raise HTTPException(404, "Unknown table")
+    try:
+        stages = plan(db, table_id, body.column_ids)
+    except PlanError as exc:
+        raise HTTPException(422, str(exc)) from None
+    mode = ProviderMode()
+    mode.test_mode = enabled(db)
+    prices = ResearchPrices(db, mode)
+    query = select(Row).where(Row.table_id == table_id)
+    if body.row_ids:
+        query = query.where(Row.id.in_(body.row_ids))
+    rows = db.scalars(query.order_by(Row.id)).all()
+    if body.row_ids and len(rows) != len(set(body.row_ids)):
+        raise HTTPException(422, "Unknown row")
+    hits = unknown = 0
+    total = Decimal(0)
+    specs = {s["version"]: recipe_spec(db, s["version"]) for s in stages}
+    for offset in range(0, len(rows), 1000):
+        batch = rows[offset : offset + 1000]
+        history = latest(db, [r.id for r in batch], [s["id"] for s in stages])
+        for stage in stages:
+            spec = specs[stage["version"]]
+            stage["test_mode"] = mode.test_mode
+            if spec.get("type") != "research":
+                if not mode.test_mode and ("prompt" in spec or stage["segment_rules"]):
+                    unknown += len(batch)
+                continue
+            memory = (
+                matching(
+                    db, spec, stage["params"], batch, mode.test_mode, body.max_age_days
+                )
+                if not body.refresh_before
+                else {}
+            )
+            pending = {}
+            for row in batch:
+                current = history.get(row.id, {}).get(stage["id"])
+                if current and current.corrected:
+                    continue
+                digest = inputs(row, stage, spec, {})[0]
+                if (
+                    current
+                    and current.input_hash == digest
+                    and not needs_update(current, memory.get(row.id))
+                ):
+                    stamp = (current.change or {}).get("memory", {}).get("fetched_at")
+                    if (
+                        not body.refresh_before
+                        or (
+                            datetime.fromisoformat(stamp)
+                            if stamp
+                            else current.created_at
+                        )
+                        > body.refresh_before
+                    ):
+                        continue
+                pending[row.id] = digest
+            local = (
+                reusable_results(db, stage["id"], pending, memory)
+                if not body.refresh_before
+                else {}
+            )
+            for rid in pending.keys() - local.keys():
+                if rid in memory:
+                    hits += 1
+                    continue
+                amount = prices.estimate([spec])
+                if amount is None:
+                    unknown += 1
+                else:
+                    total += amount
+    return {
+        "memory_hits": hits,
+        "estimated_cost": None if unknown else str(total),
+        "unpriced_cells": unknown,
+        "rows": len(rows),
+    }

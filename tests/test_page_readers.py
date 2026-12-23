@@ -399,7 +399,12 @@ def test_preview_estimate_includes_services_in_use(client, db, web):
     web.save("serper", "openai", *READERS)
     web.replies["firecrawl"] = DOWN
     _, table = refreshed(client)
-    draft = preview(client, table, 300)
+    fresh = {
+        "name": "300",
+        "criterion": {"name": "fit", "formula": "employees >= 300"},
+        "max_age_days": 0,  # Without company memory, which would make this free.
+    }
+    draft = client.post(f"/tables/{table}/simulate", json=fresh).json()
     estimate = Decimal(draft["summary"]["refresh_estimate"])
     # Search and answer, plus the average ZenRows page. Firecrawl never read one.
     assert estimate == Decimal("0.004")
