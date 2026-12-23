@@ -10,12 +10,12 @@ from urllib.parse import urlsplit
 from email_validator import EmailNotValidError, validate_email
 
 from shared.contact_checks import REOON
-from shared.credentials import SEARCHERS
+from shared.credentials import SEARCHERS, credential
 from shared.domains import normalize_domain
 from shared.memory import copy_fact, lookup, provenance, remember
 from shared.models import Evidence
 from shared.page_readers import usable_readers
-from shared.provider_runtime import Disallowed, ProviderError
+from shared.provider_runtime import Disallowed, ProviderError, price
 from shared.providers import COMPANY_URLS
 from worker.contacts import find_contacts
 
@@ -415,6 +415,23 @@ def check_quote(spec, value, quote, meter, subject, url, site):
     }
 
 
+def usable_sources(db, sources, meter):
+    """Skip waterfall steps with no saved key or no price, unless that leaves nothing."""
+    if len(sources) == 1 or meter.test_mode:
+        return sources
+    usable = []
+    for source in sources:
+        if source in COMPANY_URLS:
+            try:
+                price(source)
+            except ProviderError:
+                continue
+            if credential(db, source) is None:
+                continue
+        usable.append(source)
+    return usable or sources
+
+
 def research(db, run, row, spec, fields, meter, params):
     if (
         not run.scope.get("refresh_before")
@@ -435,7 +452,7 @@ def research(db, run, row, spec, fields, meter, params):
         # Validate once before dispatch, including any web fallback. Keep imported text intact.
         key = spec["inputs"][0]
         fields = {**fields, key: company_domain(fields.get(key))}
-    for source in sources:
+    for source in usable_sources(db, sources, meter):
         try:
             raw, url, quote, provider = collect(
                 {**spec, "source": source}, params, fields, meter
