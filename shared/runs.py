@@ -1,6 +1,7 @@
 """Plan a batch at a time. A dependent column waits for its entire upstream stage."""
 
 from datetime import datetime
+from functools import lru_cache
 from graphlib import CycleError, TopologicalSorter
 
 from sqlalchemy import select, tuple_
@@ -103,6 +104,11 @@ def plan(db: Session, table_id: int, requested: list[int]):
     return [stages[key] for key in order if key in selected]
 
 
+@lru_cache(maxsize=256)
+def _test_version(version):
+    return content_hash(["test", version])
+
+
 def inputs(row, stage, spec, upstream):
     fields = spec.get("inputs", row.inputs.keys())
     values = {name: row.inputs.get(name) for name in fields}
@@ -117,7 +123,7 @@ def inputs(row, stage, spec, upstream):
     }
     return (
         input_hash(
-            content_hash(["test", stage["version"]])
+            _test_version(stage["version"])
             if stage.get("test_mode")
             else stage["version"],
             values,
@@ -131,13 +137,27 @@ def inputs(row, stage, spec, upstream):
 
 
 def latest(db, rows, columns):
+    """Read immutable live values without materializing entire ORM histories."""
     result = {}
     query = (
-        select(CellRun)
+        select(
+            CellRun.id,
+            CellRun.row_id,
+            CellRun.column_id,
+            CellRun.value,
+            CellRun.input_hash,
+            CellRun.change,
+            CellRun.evidence_ids,
+            CellRun.mode,
+            CellRun.created_at,
+            (CellRun.change["kind"].astext == "user_correction").label("corrected"),
+        )
         .join(Cell, Cell.latest_run_id == CellRun.id)
-        .where(Cell.row_id.in_(rows), Cell.column_id.in_(columns))
+        .where(Cell.column_id.in_(columns))
     )
-    for item in db.scalars(query):
+    if rows is not None:
+        query = query.where(Cell.row_id.in_(rows))
+    for item in db.execute(query):
         result.setdefault(item.row_id, {})[item.column_id] = item
     return result
 
@@ -252,30 +272,41 @@ def enqueue(db, run):
     state = run.checkpoint.copy()
     stages = run.scope["stages"]
     ids = run.scope["row_ids"]
+    specs = {}
+    window = BATCH
     while state["stage"] < len(stages):
         stage = stages[state["stage"]]
         start_at = state["offset"]
-        batch = ids[start_at : start_at + BATCH]
+        batch = ids[start_at : start_at + window]
         if not batch:
+            window = BATCH
             state.update(stage=state["stage"] + 1, offset=0, sampled=0, bad=0)
             continue
         deps = stage.get("all_deps", list(stage["deps"].values()))
-        specs = {}
         history = latest(db, batch, [stage["id"], *deps])
-        blocked = set(
-            db.execute(
-                select(Job.row_id, Job.column_id).where(
-                    Job.run_id == run.id,
-                    Job.row_id.in_(batch),
-                    Job.column_id.in_(deps),
-                    Job.status.in_(["failed", "unsupported"]),
+        blocked = (
+            set(
+                db.execute(
+                    select(Job.row_id, Job.column_id).where(
+                        Job.run_id == run.id,
+                        Job.row_id.in_(batch),
+                        Job.column_id.in_(deps),
+                        Job.status.in_(["failed", "unsupported"]),
+                    )
                 )
             )
+            if deps and (state["failed"] or state["unsupported"])
+            else set()
         )
         jobs = []
-        rows = db.scalars(select(Row).where(Row.id.in_(batch)).order_by(Row.id)).all()
-        base = recipe_spec(db, stage["version"])
-        specs[stage["version"]] = base
+        rows = db.execute(
+            select(Row.id, Row.inputs, Row.segment_tags)
+            .where(Row.id.in_(batch))
+            .order_by(Row.id)
+        ).all()
+        if stage["version"] not in specs:
+            specs[stage["version"]] = recipe_spec(db, stage["version"])
+        base = specs[stage["version"]]
         preferred = (
             matching(
                 db,
@@ -288,7 +319,13 @@ def enqueue(db, run):
             if history and not run.scope.get("refresh_before")
             else {}
         )
+        # Widen reads after a cache-only batch. Keep pending work bounded and
+        # advance only past rows actually processed, in the original id order.
+        consumed = len(batch)
         for row in rows:
+            if len(jobs) == BATCH:
+                consumed = batch.index(row.id)
+                break
             upstream = history.get(row.id, {})
             if stage["id"] in upstream and upstream[stage["id"]].corrected:
                 state["skipped"] += 1
@@ -386,7 +423,8 @@ def enqueue(db, run):
                 )
                 state["skipped"] += len(reusable)
                 jobs = [j for j in jobs if j.row_id not in reusable]
-        state["offset"] += len(batch)
+        state["offset"] += consumed
+        window = BATCH if jobs else 2000
         if jobs:
             db.add_all(jobs)
             break

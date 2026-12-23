@@ -28,7 +28,7 @@ from shared.models import (
     Scenario,
 )
 from shared.provider_runtime import LostResponse, ProviderError
-from shared.runs import SegmentConflict, inputs, segment_rule
+from shared.runs import SegmentConflict, inputs, latest, segment_rule
 from shared.sandbox import ProviderMode, enabled
 from shared.similar import examples
 from shared.targets import alternatives, tipping_points
@@ -118,20 +118,18 @@ class PreviewMeter(ProviderMode):
 
 
 def snapshot(db, table_id):
-    rows = db.scalars(select(Row).filter_by(table_id=table_id).order_by(Row.id)).all()
+    rows = db.execute(
+        select(Row.id, Row.table_id, Row.row_key, Row.inputs, Row.segment_tags)
+        .where(Row.table_id == table_id)
+        .order_by(Row.id)
+    ).all()
     cols = {
         c.name: c
         for c in db.scalars(
             select(Column).filter_by(table_id=table_id).order_by(Column.id)
         )
     }
-    live = {}
-    for result in db.scalars(
-        select(CellRun)
-        .join(Cell, Cell.latest_run_id == CellRun.id)
-        .where(CellRun.table_id == table_id)
-    ):
-        live.setdefault(result.row_id, {})[result.column_id] = result
+    live = latest(db, None, [c.id for c in cols.values()])
     stamp = content_hash(
         [
             [c.id, c.recipe_version_hash, c.params, *c.segment_rules]
@@ -493,8 +491,9 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         "replay_cost": str(replay_cost),
         "refresh_cost": str(refresh_cost),
     }
+    output = report(scenario)
     db.commit()
-    return report(scenario)
+    return output
 
 
 def report(s):
