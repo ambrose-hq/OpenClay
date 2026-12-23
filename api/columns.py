@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from api.contracts import ColumnInfo
+from shared.credentials import ModelProvider
 from shared.db import get_session
 from shared.formulas import parse
 from shared.models import (
@@ -43,7 +44,7 @@ class Research(BaseModel):
         min_length=1,
         max_length=150,
     )
-    provider: Literal["openai", "anthropic"] = Field(
+    provider: ModelProvider = Field(
         default_factory=lambda: os.getenv("OPENCLAY_PROVIDER", "openai"),
         validate_default=True,
     )
@@ -191,7 +192,7 @@ class Reasoning(BaseModel):
         min_length=1,
         max_length=150,
     )
-    provider: Literal["openai", "anthropic"] = Field(
+    provider: ModelProvider = Field(
         default_factory=lambda: os.getenv("OPENCLAY_PROVIDER", "openai"),
         validate_default=True,
     )

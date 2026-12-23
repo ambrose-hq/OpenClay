@@ -3,14 +3,14 @@
 import json
 import os
 from decimal import Decimal
-from typing import Literal, Protocol
+from typing import Protocol, get_args
 from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy.orm import Session
 
 from shared.contacts import ContactProviders
-from shared.credentials import credential, reveal
+from shared.credentials import ModelProvider, credential, reveal
 from shared.pages import fetch_page
 from shared.provider_runtime import (
     InvalidModelContent,
@@ -23,9 +23,12 @@ from shared.provider_runtime import (
 )
 
 
+ADAPTION_URL = "https://api.prod.adaptionlabs.ai/api/v1/chat/completions"
+
+
 class Chat(Protocol):
     def chat(
-        self, provider: Literal["openai", "anthropic"], model: str, prompt: str
+        self, provider: ModelProvider, model: str, prompt: str
     ) -> Result: ...
 
 
@@ -80,7 +83,7 @@ class Providers(ContactProviders):
             headers = {}
             secret = reveal(row) if row else None
             if secret:
-                if provider == "openai":
+                if provider in ("openai", "adaption"):
                     headers["Authorization"] = "Bearer " + secret
                 else:
                     headers["X-Api-Key"] = secret
@@ -122,12 +125,15 @@ class Providers(ContactProviders):
         )
 
     def chat(
-        self, provider: Literal["openai", "anthropic"], model: str, prompt: str
+        self, provider: ModelProvider, model: str, prompt: str
     ) -> Result:
-        if provider not in ("openai", "anthropic"):
+        if provider not in get_args(ModelProvider):
             raise ProviderError("Unsupported model provider")
         anthropic = provider == "anthropic"
-        url = "https://api.anthropic.com/v1/messages" if anthropic else openai_url()
+        url = {
+            "anthropic": "https://api.anthropic.com/v1/messages",
+            "adaption": ADAPTION_URL,
+        }.get(provider) or openai_url()
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
@@ -142,6 +148,9 @@ class Providers(ContactProviders):
             payload["messages"].insert(
                 0, {"role": "system", "content": "Return a JSON object."}
             )
+        if provider == "adaption":
+            # Thinking counts towards max_tokens and could cut the JSON short.
+            payload["reasoning_effort"] = "none"
 
         def prepare():
             rates = [
