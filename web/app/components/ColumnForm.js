@@ -125,6 +125,7 @@ export default function ColumnForm({ table, save, simulate, propose }) {
                   <option value="">Configured default</option>
                   <option>openai</option>
                   <option>anthropic</option>
+                  <option>adaption</option>
                 </select>
               </label>
               <label>
