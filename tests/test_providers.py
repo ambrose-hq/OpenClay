@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -13,9 +13,10 @@ from api.main import app
 from shared import pages, provider_runtime
 from shared.credentials import seal
 from shared.db import get_session
-from shared.models import ProviderKey, ResponseCache
-from shared.provider_runtime import Bucket, ProviderError, Result
+from shared.models import ProviderKey, ResponseCache, Table, Workspace
+from shared.provider_runtime import Bucket, ProviderError, Result, clear_expired
 from shared.providers import Providers
+from shared.targets import ResearchPrices
 
 SECRET = "example-secret-never-send-3401"
 
@@ -124,6 +125,73 @@ def test_chat(db, provider):
     entry.fetched_at -= timedelta(days=2)
     assert not client.chat(provider, "demo", "Count").hit
     assert len(requests) == 2
+
+
+def test_expired_copies_are_erased_but_still_price_estimates(db):
+    now = datetime.now(UTC)
+    other = Workspace(name="Other")
+    db.add(other)
+    db.flush()
+
+    def copy(name, age, ttl, wid=1):
+        entry = ResponseCache(
+            workspace_id=wid,
+            request_hash=name,
+            provider="openai",
+            response=b'{"private": 1}',
+            cost=Decimal("0.25"),
+            ttl_seconds=ttl,
+            fetched_at=now - timedelta(seconds=age),
+        )
+        db.add(entry)
+        return entry
+
+    old = [copy("a", 3601, 3600), copy("b", 90000, 86400, other.id), copy("c", 1, 0)]
+    fresh = copy("d", 3000, 3600)
+    db.flush()
+    assert clear_expired(db)
+    assert not clear_expired(db)
+    db.expire_all()
+    assert [entry.response for entry in old] == [b""] * 3
+    assert fresh.response == b'{"private": 1}'
+    assert ResearchPrices(db, None).model_rates == {"openai": Decimal("0.25")}
+
+
+def test_an_erased_copy_is_fetched_again(db):
+    sent = []
+
+    def handle(req):
+        sent.append(req)
+        reply = {
+            "choices": [{"message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        }
+        return httpx.Response(200, json=reply)
+
+    client = fake(db, "openai", handle)
+    client.chat("openai", "demo", "Count")
+    # Erasing can land while the same answer is being fetched again.
+    db.scalar(select(ResponseCache)).response = b""
+    assert not client.chat("openai", "demo", "Count").hit
+    assert client.chat("openai", "demo", "Count").hit
+    assert len(sent) == 2
+
+
+def test_copies_outlive_a_deleted_table_only_until_they_expire(db, client):
+    provider_runtime.cached(
+        db, "serper", "/search", {"q": "acme"}, 1, lambda: Result({"found": 1}, 0)
+    )
+    table = Table(name="Leads", row_key_field="domain")
+    db.add(table)
+    db.flush()
+    assert client.delete(f"/tables/{table.id}?confirm=Leads").status_code == 204
+    entry = db.scalar(select(ResponseCache))
+    assert not clear_expired(db) and entry.response
+    entry.fetched_at -= timedelta(days=2)
+    db.flush()
+    assert clear_expired(db)
+    db.refresh(entry)
+    assert entry.response == b""
 
 
 def test_request_limits_fit_the_server(db, monkeypatch):
