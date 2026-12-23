@@ -70,8 +70,12 @@ def grid(table_id: int, db: Database, page=None):
             .order_by(Column.id)
         )
     ]
-    query = select(Row).filter_by(table_id=table_id).order_by(Row.id)
-    items = db.scalars(page.query(query) if page else query).all()
+    query = (
+        select(Row.id, Row.inputs, Row.segment_tags)
+        .where(Row.table_id == table_id)
+        .order_by(Row.id)
+    )
+    items = db.execute(page.query(query) if page else query).all()
     if page:
         items = page.trim(items)
     rows = {
@@ -80,6 +84,13 @@ def grid(table_id: int, db: Database, page=None):
     }
     add_notes(db, table, rows)
     live = {}
+    # The selected column ids already belong to this table. Filtering the live
+    # pointers first also avoids a poor join plan just after a large import.
+    row_filter = True
+    if page and page.limit:
+        row_filter = Cell.row_id.in_(rows)
+    elif page and page.offset:
+        row_filter = Cell.row_id >= items[0].id if items else False
     for row, col, value, result, kind in db.execute(
         select(
             Cell.row_id,
@@ -90,8 +101,8 @@ def grid(table_id: int, db: Database, page=None):
         )
         .join(CellRun, Cell.latest_run_id == CellRun.id)
         .where(
-            CellRun.table_id == table_id,
-            Cell.row_id.in_(rows) if page and page.limit else True,
+            Cell.column_id.in_([c["id"] for c in columns]),
+            row_filter,
         )
     ):
         rows[row]["values"][col] = value

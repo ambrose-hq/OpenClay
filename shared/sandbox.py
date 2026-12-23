@@ -50,6 +50,17 @@ class Synthetic:
     def hunter_contacts(self, domain, role, limit):
         return Result({"contacts": [self.person(domain, role, "hunter")]})
 
+    def check_email(self, email):
+        statuses = ("valid", "invalid", "risky", "unknown")
+        return Result({"status": statuses[self.number(email) % 4], "detail": "test"})
+
+    def start_mobiles(self, names, domain):
+        found = {
+            key: f"+1 202-555-01{self.number(domain + name) % 100:02}"
+            for key, name in names.items()
+        }
+        return Result({"mobiles": found, "complete": True})
+
     def people(self, domain, role, limit):
         return Result({"ids": [role]})
 

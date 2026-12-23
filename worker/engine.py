@@ -1,6 +1,7 @@
 """One transaction per cell. Provider receipts survive a rollback of that transaction."""
 
 import logging
+import time
 from decimal import ROUND_UP, Decimal
 
 from sqlalchemy import select
@@ -10,8 +11,8 @@ from sqlalchemy.orm import Session
 from shared.changes import explain
 from shared.credentials import CredentialError
 from shared.events import changed, end_run
-from shared.models import CellRun, Column, Job, Receipt, Row, Run
-from shared.provider_runtime import LostResponse, ProviderError, Result
+from shared.models import CellRun, Column, Job, Receipt, Row, Run, UsageCharge
+from shared.provider_runtime import Disallowed, LostResponse, ProviderError, Result
 from shared.runs import (
     SegmentConflict,
     enqueue,
@@ -28,18 +29,29 @@ from shared.workspaces import recipe_spec, workspace_scope
 from worker.reasoning import judge
 from worker.research import Unsupported, company_domain, research
 
-
 log = logging.getLogger(__name__)
+
+
+# FullEnrich asks for at least five minutes between checks on a search.
+CHECK_AFTER = 300
+GIVE_UP_AFTER = 3600
 
 
 class Pause(Exception):
     pass
 
 
+class Wait(Exception):
+    """A provider is still working on this job. Leave it pending and do others."""
+
+
 class Meter(ProviderMode):
     """Reserve before dispatch. Never silently repeat an ambiguous paid request."""
 
+    start_cost = Decimal(0)  # Receipts from an earlier attempt belong to this cell too.
+
     def __init__(self, db, run, job):
+        self.memory = None
         self.refresh_before = run.scope.get("refresh_before")
         self.test_mode = run.scope.get("test_mode", False)
         self.bind = db.get_bind()
@@ -58,19 +70,9 @@ class Meter(ProviderMode):
     def affords(self, step, ceiling):
         return step in self.entries or self.cost + ceiling <= self.limit
 
-    def call(self, step, ceiling, action):
-        if step in self.entries:
-            item = self.entries[step]
-            if item.result is None:
-                raise Pause("unconfirmed provider charge")
-            if item.result.get("_failed"):
-                raise ProviderError("Previously failed")
-            return Result(item.result, item.cost)
-        if ceiling < 0:
-            raise ValueError("Invalid cost ceiling")
-        # The independent transaction records the provider result even if the worker
-        # dies before writing the cell. The job lock excludes other consumers.
-        with Session(
+    def ledger(self):
+        """A separate transaction, so receipts survive a rollback of the cell."""
+        return Session(
             self.bind,
             info={
                 "workspace_id": self.workspace_id,
@@ -78,7 +80,22 @@ class Meter(ProviderMode):
             },
             expire_on_commit=False,
             join_transaction_mode="create_savepoint",
-        ) as ledger:
+        )
+
+    def call(self, step, ceiling, action):
+        if step in self.entries:
+            item = self.entries[step]
+            if item.result is None:
+                raise Pause("unconfirmed provider charge")
+            if item.result.get("_failed"):
+                failed = Disallowed if item.result.get("_disallowed") else ProviderError
+                raise failed("Previously failed", item.cost)
+            return Result(item.result, item.cost)
+        if ceiling < 0:
+            raise ValueError("Invalid cost ceiling")
+        # The independent transaction records the provider result even if the worker
+        # dies before writing the cell. The job lock excludes other consumers.
+        with self.ledger() as ledger:
             ceiling = ceiling.quantize(Decimal("0.00000001"), rounding=ROUND_UP)
             receipt = Receipt(job_id=self.job_id, step=step, cost=ceiling)
             charge = None
@@ -126,6 +143,8 @@ class Meter(ProviderMode):
                 settle(charge, error.cost)
                 receipt.cost = error.cost
                 receipt.result = {"_failed": True}
+                if isinstance(error, Disallowed):
+                    receipt.result = {"_failed": True, "_disallowed": True}
                 ledger.add(receipt)
                 ledger.commit()
                 self.entries[step] = receipt
@@ -139,6 +158,44 @@ class Meter(ProviderMode):
             ledger.commit()
             self.entries[step] = receipt
             return result
+
+    def collect(self, step, action):
+        """Finish work that `call` started, which the provider does in its own time.
+
+        The receipt holds the provider's id and the full price, so a restart asks about
+        the same work and never pays for it again. Between checks no worker is held.
+        """
+        with self.ledger() as ledger:
+            receipt = ledger.get(Receipt, (self.job_id, step))
+            state, now = receipt.result, time.time()
+            give_up = state.get("_give_up_at", now + GIVE_UP_AFTER)
+            result = None
+            if "_check_at" in state:  # Otherwise the work has only just started.
+                try:
+                    result = action(ledger)
+                except (ProviderError, CredentialError):
+                    pass  # Not ready, or out of reach. Reading it again is free.
+            if result is None and now < give_up:
+                times = {"_check_at": now + CHECK_AFTER, "_give_up_at": give_up}
+                receipt.result = {**state, **times}
+                ledger.commit()
+                raise Wait
+            if result is None:  # Assume we were charged.
+                receipt.result = {"_failed": True}
+            else:
+                receipt.result = result.data
+                receipt.cost = min(receipt.cost, result.cost)
+            settle(
+                ledger.scalar(
+                    select(UsageCharge).filter_by(job_id=self.job_id, step=step)
+                ),
+                receipt.cost,
+            )
+            ledger.commit()
+            self.entries[step] = receipt
+            if result is None:
+                raise ProviderError("No result in time", receipt.cost)
+            return Result(receipt.result, receipt.cost)
 
 
 def evaluate(spec, params, fields, parents, meter):
@@ -160,11 +217,15 @@ def evaluate(spec, params, fields, parents, meter):
 
 
 def work_one(db: Session, execute=evaluate):
+    waiting = select(Receipt.job_id).where(
+        Receipt.job_id == Job.id,
+        Receipt.result["_check_at"].as_float() > time.time(),
+    )
     # NO KEY UPDATE permits FK checks by the independent receipt writer.
     job = db.scalar(
         select(Job)
         .join(Run)
-        .where(Run.status == "running", Job.status == "pending")
+        .where(Run.status == "running", Job.status == "pending", ~waiting.exists())
         .order_by(Job.run_id, Job.id)
         .with_for_update(of=Job, skip_locked=True, key_share=True)
         .limit(1)
@@ -215,7 +276,8 @@ def process_job(db, job, execute):
         if column.id in history and (
             history[column.id].corrected
             or (
-                history[column.id].input_hash == digest
+                spec.get("type") != "research"
+                and history[column.id].input_hash == digest
                 and not stale(run, history[column.id])
             )
         ):
@@ -242,9 +304,15 @@ def process_job(db, job, execute):
             else:
                 value, mode = execute(spec, stage["params"], fields, parents, meter)
             result = CellRun(
-                change=explain(
-                    db, history.get(column.id), citations, bool(meter.refresh_before)
-                ),
+                change={
+                    **explain(
+                        db,
+                        history.get(column.id),
+                        citations,
+                        bool(meter.refresh_before),
+                    ),
+                    **({"memory": meter.memory} if meter.memory else {}),
+                },
                 table_id=row.table_id,
                 row_id=row.id,
                 column_id=column.id,
@@ -262,6 +330,8 @@ def process_job(db, job, execute):
                 db.flush()
                 changed(db, run, history.get(column.id), result)
             job.status = "done"
+    except Wait:
+        return True
     except Pause as exc:
         pause = str(exc)
     except SegmentConflict as exc:
@@ -271,10 +341,10 @@ def process_job(db, job, execute):
         job.status = "unsupported"
     except (ProviderError, CredentialError, KeyError, TypeError, ValueError):
         job.status = "failed"
-    return finish(db, run, job, meter.cost, pause)
+    return finish(db, run, job, meter.cost, pause, meter.memory is not None)
 
 
-def finish(db, run, job, cost, pause=None):
+def finish(db, run, job, cost, pause=None, memory_hit=False):
     """Count one finished job towards its run, or pause the run."""
     db.flush()
     db.refresh(run, with_for_update={"key_share": True})
@@ -284,6 +354,8 @@ def finish(db, run, job, cost, pause=None):
         end_run(db, run, state, pause_reason=pause)
         run.checkpoint = state
         return True
+    if memory_hit and job.status == "done":
+        state["memory_hits"] = state.get("memory_hits", 0) + 1
     state[job.status] += 1
     state.update(spent=str(Decimal(state["spent"]) + cost))
     if run.status == "running" and state["sampled"] < run.scope["sample_size"]:
