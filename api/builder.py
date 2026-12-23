@@ -15,7 +15,7 @@ from api.columns import Contacts, Reasoning, contact_spec, reasoning_spec, resea
 from api.recipe_files import Recipe, install
 from api.runs import Money
 from api.scenarios import PreviewMeter
-from shared.credentials import ModelProvider
+from shared.credentials import DEFAULT_MODEL, ModelProvider
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
 from shared.models import ProposalReceipt, Row, Table
@@ -39,7 +39,7 @@ class Preview(Goal):
         validate_default=True,
     )
     model: str = Field(
-        default_factory=lambda: os.getenv("OPENCLAY_MODEL", "gpt-4o-mini"),
+        default_factory=lambda: os.getenv("OPENCLAY_MODEL", DEFAULT_MODEL),
         min_length=1,
         max_length=150,
         validate_default=True,

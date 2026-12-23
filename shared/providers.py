@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from shared.contact_checks import ContactChecks
 from shared.contacts import ContactProviders
-from shared.credentials import ModelProvider, credential, reveal
+from shared.credentials import DEFAULT_MODEL, ModelProvider, credential, reveal
 from shared.page_readers import PageReaders
 from shared.pages import fetch_page, public_address
 from shared.provider_runtime import (
@@ -174,8 +174,13 @@ class Providers(ContactProviders, ContactChecks, PageReaders):
             payload["messages"].insert(
                 0, {"role": "system", "content": "Return a JSON object."}
             )
+        if provider == "openai" and urlsplit(url).hostname == "api.openai.com":
+            # OpenAI's newer models reject max_tokens. Compatible servers may need it.
+            payload["max_completion_tokens"] = payload.pop("max_tokens")
+            if model == DEFAULT_MODEL:
+                payload["reasoning_effort"] = "none"
         if provider == "adaption":
-            # Thinking counts towards max_tokens and could cut the JSON short.
+            # Thinking counts towards the limit and could cut the JSON short.
             payload["reasoning_effort"] = "none"
 
         def prepare():

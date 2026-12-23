@@ -140,7 +140,8 @@ class ResearchPrices:
         try:
             for spec in sources:
                 if spec.get("checker"):
-                    total += self.model_rates[spec["provider"]]
+                    checker = spec.get("checker_provider", spec["provider"])
+                    total += self.model_rates[checker]
                 for source in spec.get("waterfall", [spec["source"]]):
                     if source == "web":
                         if self.search_cost is None:
