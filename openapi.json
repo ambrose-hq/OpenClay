@@ -801,6 +801,14 @@
             "title": "Column Ids",
             "type": "array"
           },
+          "invite_code": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Invite Code",
+            "type": "string",
+            "writeOnly": true
+          },
           "row_ids": {
             "items": {
               "type": "integer"
@@ -813,19 +821,43 @@
           "table_id": {
             "title": "Table Id",
             "type": "integer"
-          },
-          "target_workspace_id": {
-            "title": "Target Workspace Id",
-            "type": "integer"
           }
         },
         "required": [
           "table_id",
-          "target_workspace_id",
+          "invite_code",
           "row_ids",
           "column_ids"
         ],
         "title": "Grant",
+        "type": "object"
+      },
+      "GrantResult": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "includes_contacts": {
+            "title": "Includes Contacts",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "count",
+          "status",
+          "includes_contacts"
+        ],
+        "title": "GrantResult",
         "type": "object"
       },
       "Grid": {
@@ -1133,6 +1165,25 @@
           "inserted"
         ],
         "title": "Imported",
+        "type": "object"
+      },
+      "Invite": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "invite_code": {
+            "title": "Invite Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invite_code",
+          "expires_at"
+        ],
+        "title": "Invite",
         "type": "object"
       },
       "IssuedKey": {
@@ -3837,9 +3888,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Grant Accounts V1 Account Shares Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GrantResult"
                 }
               }
             },
@@ -3922,6 +3971,112 @@
           }
         ],
         "summary": "Grant accounts"
+      }
+    },
+    "/v1/account-shares/invites": {
+      "post": {
+        "description": "Issue a single-use code to a receiving owner. It replaces any earlier code and expires in 24 hours.",
+        "operationId": "create_share_invite",
+        "parameters": [
+          {
+            "description": "Optional for access keys. Retry an identical write within 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invite"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create share invite"
       }
     },
     "/v1/account-shares/{share_id}": {
@@ -13305,7 +13460,7 @@
         "summary": "Subscriptions"
       },
       "post": {
-        "description": "Register a public HTTPS receiver. Save the signing secret from this response.",
+        "description": "Register a public HTTPS receiver (up to ten per workspace). Save the signing secret from this response.",
         "operationId": "subscribe",
         "parameters": [
           {

@@ -129,3 +129,25 @@ def test_refresh_bypasses_stale_provider_cache(db):
     assert load().data["value"] == 1 and load().hit
     db.info["refresh_before"] = datetime.now(UTC).isoformat()
     assert load().data["value"] == 2 and load().hit
+
+
+def test_retry_backoff_resets_after_success(client, db):
+    from shared.models import Schedule
+    from worker.schedule import tick
+
+    t = imported(client)
+    assert add(client, t, source="apollo").is_success
+    url = f"/v1/tables/{t}/schedule"
+    due = datetime.fromisoformat(client.put(url, json=OPTIONS).json()["next_run"])
+    db.get(Workspace, 1).test_mode = True
+    db.commit()
+    for minutes in (5, 10, 20, 40, 80, 160, 320, 360, 360):
+        assert tick(db, due)
+        due += timedelta(minutes=minutes)
+        assert db.get(Schedule, t).next_run == due
+    db.get(Workspace, 1).test_mode = False
+    db.commit()
+    assert tick(db, due)
+    assert db.get(Schedule, t).next_run == due + timedelta(days=1)
+    assert tick(db, due + timedelta(days=1))
+    assert db.get(Schedule, t).next_run == due + timedelta(days=1, minutes=5)

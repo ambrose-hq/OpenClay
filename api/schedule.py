@@ -53,6 +53,7 @@ def schedule_refresh(table_id: int, body: Recurring, db: Database):
     row = db.get(Schedule, table_id, populate_existing=True)
     if not row:
         row = Schedule(table_id=table_id)
+    row.retry_count = 0
     row.settings = {**body.model_dump(mode="json"), "test_mode": enabled(db)}
     row.next_run = datetime.now(UTC) + timedelta(
         days=1 if body.frequency == "daily" else 7

@@ -1,15 +1,29 @@
 """Owners agree on a fixed set of answers. No grants on the underlying table."""
 
+import secrets
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, or_, select, update
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 
 from api.auth import Auth, Database, Owner
 from api.columns import editable
 from api.notes import row_domain
 from api.paging import Paging
 from api.reports import source
-from shared.models import AccountShare, Cell, CellRun, Column, Evidence, Row, Workspace
+from shared.auth import digest
+from shared.models import (
+    AccountShare,
+    Cell,
+    CellRun,
+    Column,
+    Evidence,
+    RecipeVersion,
+    Row,
+    ShareInvite,
+)
 from shared.workspaces import workspace_id
 
 router = APIRouter(prefix="/v1/account-shares")
@@ -22,9 +36,40 @@ c = shares.c
 class Grant(BaseModel):
     model_config = ConfigDict(extra="forbid")
     table_id: int
-    target_workspace_id: int
+    invite_code: SecretStr = Field(min_length=1, max_length=128)
     row_ids: list[int] = Field(min_length=1, max_length=500)
     column_ids: list[int] = Field(min_length=1, max_length=30)
+
+
+class GrantResult(BaseModel):
+    id: int
+    count: int
+    status: str
+    includes_contacts: bool
+
+
+class Invite(BaseModel):
+    invite_code: str
+    expires_at: datetime
+
+
+@router.post("/invites", status_code=201, response_model=Invite)
+def create_share_invite(db: Database, owner: Owner, response: Response):
+    """Issue a single-use code to a receiving owner. It replaces any earlier code and expires in 24 hours."""
+    code = secrets.token_urlsafe(32)
+    expires = datetime.now(UTC) + timedelta(days=1)
+    stmt = insert(ShareInvite).values(
+        workspace_id=workspace_id(db), digest=digest(code), expires_at=expires
+    )
+    db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["workspace_id"],
+            set_={"digest": stmt.excluded.digest, "expires_at": expires},
+        )
+    )
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"invite_code": code, "expires_at": expires}
 
 
 def unavailable():
@@ -97,26 +142,53 @@ def project(db, table, body):
         }
     if any(not row["answers"] for row in output.values()):
         raise HTTPException(422, "Select researched accounts")
-    return list(output.values())
+    versions = {cell.recipe_version_hash for cell in cells}
+    versions.update(
+        db.scalars(select(Column.recipe_version_hash).where(Column.id.in_(columns)))
+    )
+    contacts = db.scalar(
+        select(RecipeVersion.content_hash)
+        .where(
+            RecipeVersion.content_hash.in_(versions),
+            RecipeVersion.spec["source"].astext == "contacts",
+        )
+        .limit(1)
+    )
+    return list(output.values()), bool(contacts)
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, response_model=GrantResult)
 def grant_accounts(body: Grant, db: Database, owner: Owner) -> dict:
     """Offer selected row and column snapshots to one other workspace."""
     table = editable(db, body.table_id)
-    if workspace_id(db) == body.target_workspace_id:
-        raise HTTPException(422, "Choose a different workspace")
-    if not db.get(Workspace, body.target_workspace_id):
-        raise HTTPException(404, "Unknown workspace")
+    accounts, includes_contacts = project(db, table, body)
+    # A single conditional DELETE consumes the capability atomically with the grant.
+    invites = ShareInvite.__table__
+    target = db.scalar(
+        delete(invites)
+        .where(
+            invites.c.digest == digest(body.invite_code.get_secret_value()),
+            invites.c.expires_at > func.now(),
+            invites.c.workspace_id != workspace_id(db),
+        )
+        .returning(invites.c.workspace_id)
+    )
+    if target is None:
+        raise HTTPException(404, "Invalid or expired share invitation")
     grant = AccountShare(
         table_id=table.id,
-        target_workspace_id=body.target_workspace_id,
+        target_workspace_id=target,
         granted_by=owner["user"]["id"],
-        accounts=project(db, table, body),
+        accounts=accounts,
     )
     db.add(grant)
     db.flush()
-    result = {"id": grant.id, "count": len(grant.accounts), "status": "pending"}
+    result = {
+        "id": grant.id,
+        "count": len(grant.accounts),
+        "status": "pending",
+        "includes_contacts": includes_contacts,
+    }
     db.commit()
     return result
 
