@@ -10,6 +10,7 @@ import Note from "./components/Note";
 import Scenario from "./components/Scenario";
 import Upload from "./components/Upload";
 import api from "./lib/api";
+import { explain } from "./lib/errors";
 import { money } from "./lib/format";
 import { thresholdName, withThreshold } from "./lib/simulate";
 import "./style.css";
@@ -23,6 +24,11 @@ async function loadTable(id) {
     answers.map((a) => [a.column_id, a.corrected]),
   );
   return { ...table, corrected };
+}
+
+// Forms can be long, so bring a new error at the top of the page into view.
+function reveal(alert) {
+  alert?.scrollIntoView({ block: "nearest" });
 }
 
 export default function Home() {
@@ -41,13 +47,14 @@ export default function Home() {
     [each, setEach] = useState("0");
   const base = "/tables/" + id,
     run = table?.run;
-  async function act(fn) {
+  // `sent` is the column or criterion a form sent, so a refusal can name it.
+  async function act(fn, sent) {
     setError("");
     setBusy(true);
     try {
       await fn();
     } catch (e) {
-      setError(e.message);
+      setError(explain(e.message, table, sent));
     } finally {
       setBusy(false);
     }
@@ -128,7 +135,7 @@ export default function Home() {
         setPage("Grid");
       }
       await update();
-    });
+    }, data);
   }
   return (
     <main>
@@ -170,7 +177,11 @@ export default function Home() {
         </nav>
         {id && <a href={"/api" + base + "/export"}>Export CSV</a>}
       </header>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" ref={reveal}>
+          {error}
+        </p>
+      )}
       {busy && <p role="status">Working…</p>}
       <fieldset disabled={busy}>
         {table && page !== "Keys" && page !== "Import" && (
@@ -299,10 +310,13 @@ export default function Home() {
             save={save}
             simulate={page === "Simulate"}
             propose={(column, text, accept) =>
-              act(async () =>
-                accept(
-                  (await api(base + "/propose", { column, text })).formula,
-                ),
+              act(
+                async () =>
+                  accept(
+                    (await api(base + "/propose", { column, text })).formula,
+                  ),
+                // The phrase ends with the name of the column to use.
+                { name: column, depends_on: [text.trim().split(" ").pop()] },
               )
             }
           />
