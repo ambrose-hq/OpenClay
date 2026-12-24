@@ -136,3 +136,70 @@ def test_company_facts_fall_back_to_the_web():
     columns, _, _ = plan("Find companies and their industry, location, headcount and funding")
     assert set(columns) == {"employees", "funding", "industry", "location"}
     assert all(c.waterfall[-1] == "web" for c in columns.values())
+
+
+@pytest.mark.parametrize(
+    "goal,questions",
+    [
+        (
+            "Software companies with over 50 and under 5,000 employees hiring engineers using HubSpot",
+            {"software": "Software companies", "using_hubspot": "using HubSpot"},
+        ),
+        (
+            "Agencies, based in Berlin, using Webflow, with a public price list",
+            {
+                "agencies": "Agencies",
+                "based_berlin": "based in Berlin",
+                "using_webflow": "using Webflow",
+                "public_price_list": "with a public price list",
+            },
+        ),
+        (
+            "Companies that integrate with Slack and are based in Texas",
+            {"integrate_slack": "that integrate with Slack", "based_texas": "based in Texas"},
+        ),
+        (
+            "Fintech startups that have raised a Series A, founded after 2015",
+            {
+                "fintech": "Fintech startups",
+                "raised_series": "that have raised a Series A",
+                "founded_after_2015": "founded after 2015",
+            },
+        ),
+    ],
+)
+def test_each_condition_gets_its_own_question_and_proof(goal, questions):
+    columns, rule, _ = plan(goal)
+    assert "matches" not in columns
+    for name, words in questions.items():
+        # The question is also the web search, so it holds nothing but its own condition.
+        assert columns[name].prompt == f'Does this describe the company: "{words}"?'
+        assert columns[name].checker and columns[name].value_type == "bool"
+        assert name in rule.split(" and ")
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "Software companies in Germany or using HubSpot",
+        "Software companies in Germany not using HubSpot",
+        "Software companies whose clients are using Shopify, based in Spain",
+        "Software companies interested in AI",
+        "Software companies like Stripe, based in Spain",
+    ],
+)
+def test_a_goal_that_only_makes_sense_whole_is_one_question(goal):
+    columns, rule, _ = plan(goal)
+    assert rule == "matches" and goal in columns["matches"].prompt
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "Does this business offer custom solar panels?",
+        "Summarise the company in one line",
+        "What software do companies in Spain use?",
+    ],
+)
+def test_questions_are_not_split(goal):
+    assert len([c for c in plan(goal)[0].values() if goal in (getattr(c, "prompt", None) or "")]) == 1

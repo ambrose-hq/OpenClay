@@ -581,8 +581,11 @@ credentials, schedules and workspace IDs are excluded.
 POST `{"goal":"Find software companies with 50 to 200 employees hiring engineers and the head of sales"}`
 to `/v1/builder/preview` to inspect a proposal without creating anything.
 The local parser recognizes headcount ranges, funding, industry, headquarters,
-hiring and common leadership roles. It turns unfamiliar goals into a web
-research question. Check the proposed fields and formula before creating the
+hiring and common leadership roles. Each other condition it can separate, such
+as "using HubSpot" or "based in Berlin", gets its own yes or no web question
+with its own proof, so a goal with more conditions costs more to run. A goal
+that only makes sense whole, such as one with "or" or "not", stays one
+question. Check the proposed fields and formula before creating the
 table. The parser does not infer every qualification from free text.
 
 POST the same `goal`, returned `preview_id`, an optional `name` and a list of
