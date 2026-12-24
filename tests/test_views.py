@@ -1,11 +1,40 @@
 import json
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from test_reasoning import setup
 from test_research import add, imported, run
 from test_workspaces import account
 
 from shared.models import Job, Row, TableView, Workspace
+
+
+def test_unbounded_view_over_postgres_parameter_limit(client, db):
+    t, *_ = setup(client)
+    db.execute(
+        text("""
+        INSERT INTO rows (table_id, row_key, inputs, segment_tags)
+        SELECT :table_id, i::text,
+            jsonb_build_object('domain', i::text || '.org', 'count', ' '), '[]'::jsonb
+        FROM generate_series(1, 70000) AS i
+    """),
+        {"table_id": t},
+    )
+    db.commit()
+    query = {"filters": [{"field": "domain", "op": "contains", "value": ".org"}]}
+    item = client.post(
+        f"/v1/tables/{t}/views", json={"name": "All", "query": query}
+    ).json()
+    response = client.get(f"/tables/{t}", params={"view_id": item["id"]})
+    assert len(response.json()["rows"]) == 70001
+    query = {"filters": [{"field": "count", "op": "ne", "value": "100"}]}
+    assert (
+        len(
+            client.get(f"/tables/{t}", params={"query": json.dumps(query)}).json()[
+                "rows"
+            ]
+        )
+        == 1
+    )
 
 
 def test_view_order_precedes_paging(client, db):

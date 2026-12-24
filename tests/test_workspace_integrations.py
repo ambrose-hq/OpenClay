@@ -12,6 +12,7 @@ from test_workspaces import account
 
 from integrations import hubspot, salesforce, slack
 from shared.events import emit
+from shared.models import Evidence
 from shared.workspaces import workspace_scope
 
 
@@ -112,6 +113,20 @@ def test_push_and_notify(client, team, monkeypatch):
     )
     assert result.json() == {"posted": True}
     assert posted[0][0] == HOOK and "employees 430" in str(posted[0][1])
+
+    # Once the checker rejects the proof, the same company is not sent again.
+    monkeypatch.setattr(
+        "api.grid.rejected", lambda db, *_: set(db.scalars(select(Evidence.id)))
+    )
+    fake.companies.clear()
+    r = client.post(
+        path + "/push/hubspot",
+        json={"mapping": {"employees": "numberofemployees"}, "only": "fit"},
+    )
+    assert (r.json()["created"], r.json()["left_out"]) == (0, 1)
+    assert not fake.companies
+    client.post(path + "/notify/slack", json={"only": "fit"})
+    assert "1 more left out: weak proof" in posted[1][1]["text"]
 
 
 def test_secrets_never_echo(client, team, monkeypatch):

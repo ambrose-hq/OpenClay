@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from integrations.hubspot import answered, clean
+from integrations.hubspot import answered, clean, left_out, weak
 
 VERSION = "v61.0"
 BATCH = 200
@@ -149,7 +149,7 @@ def records(grid, mapping, domain_field, only=None):
         raise SalesforceError("Unknown columns: " + ", ".join(sorted(unknown)))
     result = {}
     for row in grid["rows"]:
-        if only and row["values"].get(ids[only]) is not True:
+        if only and (row["values"].get(ids[only]) is not True or weak(row, ids[only])):
             continue
         domain = clean(str(row["inputs"].get(domain_field) or ""))
         if DOMAIN.match(domain):
@@ -174,7 +174,12 @@ def push(salesforce, grid, mapping, domain_field="domain", only=None):
         if d not in found
     ]
     failed = salesforce.save("PATCH", updates) + salesforce.save("POST", creates)
-    return {"updated": len(updates), "created": len(creates), "failed": failed}
+    return {
+        "updated": len(updates),
+        "created": len(creates),
+        "failed": failed,
+        "left_out": left_out(grid, only),
+    }
 
 
 def main(argv=None):
