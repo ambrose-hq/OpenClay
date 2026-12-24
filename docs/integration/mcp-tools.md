@@ -9,7 +9,7 @@ it can only use stored facts and formulas.
 |---|---|---|
 | `create_table` | `name`, `row_key_field`, `key_type` (`domain` or `text`), `fields` | the new table's ID |
 | `import_csv` | `csv_text`, `mapping` (CSV header to field), `row_key_field`, optional `table_id`, `name`, `key_type` | `table_id`, `inserted`, `duplicate_lines`, `invalid_rows` |
-| `add_column` | `table_id`, `kind` (`research` or `reasoning`), `definition` | the column with its version |
+| `add_column` | `table_id`, `kind` (`research`, `reasoning` or [`ai`](ai-columns.md)), `definition` | the column with its version |
 | `ask_table` | `table_id`, `question`, optional `earlier`, `provider`, `model`, `budget` (default $0.05) | [Answer and query](ask.md), with cost and gaps |
 | `read_table` | `table_id`, optional `filters` and `sort` or `view_id`, `limit`, `offset` | Columns and matching rows |
 | `list_views` | `table_id`, optional `limit`, `offset` | [Saved filters and sort orders](table-views.md) |

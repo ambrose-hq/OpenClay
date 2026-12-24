@@ -27,6 +27,7 @@ from shared.sandbox import ProviderMode
 from shared.similar import examples
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
+from worker.ai import ai_cell
 from worker.http import http_cell
 from worker.reasoning import judge
 from worker.research import Unsupported, company_domain, research
@@ -297,6 +298,12 @@ def process_job(db, job, execute):
                 and history[column.id].input_hash == digest
                 and not stale(run, history[column.id])
             )
+            # Writing it again from the same facts would only cost money.
+            or (
+                "selected_rows" not in planned
+                and spec.get("source") == "ai"
+                and history[column.id].input_hash == digest
+            )
         ):
             job.status = "skipped"
         else:
@@ -306,6 +313,9 @@ def process_job(db, job, execute):
                     db, run, row, spec, fields, parents, meter
                 )
                 mode = "refresh"
+            elif spec.get("source") == "ai":
+                value, citations = ai_cell(spec, fields, parents, meter)
+                mode = "replay"
             elif spec.get("type") == "research":
                 value, citations = research(
                     db, run, row, spec, fields, meter, stage["params"]
