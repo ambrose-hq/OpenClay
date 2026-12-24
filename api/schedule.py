@@ -9,7 +9,7 @@ from api.auth import Database
 from api.paging import Paging
 from api.runs import Limits
 from shared.formulas import parse
-from shared.models import Event, Schedule, Table
+from shared.models import CellRun, Event, Schedule, Table
 from shared.runs import PlanError, plan
 from shared.sandbox import enabled
 
@@ -79,7 +79,7 @@ def cancel_schedule(table_id: int, db: Database):
 
 @router.get("/alerts")
 def change_alerts(table_id: int, db: Database, page: Paging) -> list[dict]:
-    """Read change alerts newest first with links to the row, column and run."""
+    """Read change alerts newest first with the old and new answers and links to the row, column and run."""
     table(db, table_id)
     query = (
         select(Event)
@@ -88,7 +88,26 @@ def change_alerts(table_id: int, db: Database, page: Paging) -> list[dict]:
         )
         .order_by(Event.id.desc())
     )
+    events = page.trim(db.scalars(page.query(query)).all())
+    values = dict(
+        db.execute(
+            select(CellRun.id, CellRun.value).where(
+                CellRun.table_id == table_id,
+                CellRun.id.in_(
+                    e.payload[key]
+                    for e in events
+                    for key in ("previous_result", "current_result")
+                ),
+            )
+        ).all()
+    )
     return [
-        {"id": e.id, "created_at": e.created_at, **e.payload}
-        for e in page.trim(db.scalars(page.query(query)).all())
+        {
+            "id": e.id,
+            "created_at": e.created_at,
+            **e.payload,
+            "old": values.get(e.payload["previous_result"]),
+            "new": values.get(e.payload["current_result"]),
+        }
+        for e in events
     ]

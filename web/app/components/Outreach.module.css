@@ -1,0 +1,254 @@
+/* Email, schedule and report screens */
+.views {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.views button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--wash);
+  color: var(--ink);
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--s7);
+  align-items: start;
+}
+.split > div {
+  padding-top: var(--s5);
+}
+.form {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 34rem;
+}
+.form small,
+.hint,
+.empty,
+.approve p,
+.rows small,
+.actions span {
+  color: var(--ink-2);
+  font-weight: var(--w-text);
+}
+.empty {
+  max-width: 48ch;
+  margin-top: var(--s3);
+}
+.hint {
+  margin-top: var(--s2);
+}
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s5);
+}
+.details,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.details span {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.details button {
+  font-size: var(--t-small);
+}
+
+/* the email, as its reader sees it */
+.preview {
+  display: grid;
+  gap: var(--s4);
+  justify-items: start;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+}
+.pager h3 {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+.letter {
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+.letter dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s1) var(--s4);
+  margin: 0;
+  padding: var(--s4);
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.letter dt {
+  color: var(--ink-2);
+}
+.letter dd {
+  margin: 0;
+}
+.letter > p,
+.body {
+  max-width: 65ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.letter > p {
+  max-height: 50vh;
+  padding: var(--s4);
+  overflow: auto;
+}
+.skipped {
+  width: 100%;
+}
+.skipped details {
+  margin-top: var(--s2);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--rule);
+}
+.skipped summary {
+  cursor: pointer;
+}
+.skipped summary span {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.skipped p {
+  margin: var(--s2) 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.approve {
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+  width: 100%;
+  padding-top: var(--s4);
+  border-top: 1px solid var(--rule-strong);
+}
+
+/* sent emails */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  min-height: var(--control-h);
+  margin-top: var(--s4);
+}
+.summary p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s5);
+  font-variant-numeric: tabular-nums;
+}
+.list {
+  margin-top: var(--s3);
+  border-top: 1px solid var(--rule);
+}
+.list li {
+  border-bottom: 1px solid var(--rule);
+}
+.list summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s1) var(--s4);
+  padding: var(--s3) 0;
+  list-style: none;
+  cursor: pointer;
+}
+.list summary::-webkit-details-marker {
+  display: none;
+}
+.list summary:hover {
+  background: var(--wash);
+}
+.list summary > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.list [data-status="failed"],
+.list [data-status="unknown"] {
+  color: var(--red);
+}
+.list time {
+  color: var(--ink-2);
+}
+.list details[open] {
+  padding-bottom: var(--s4);
+}
+.body {
+  margin: var(--s3) 0;
+  padding: var(--s4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+/* short lists with a button on each line */
+.block {
+  max-width: 34rem;
+  margin-top: var(--s6);
+}
+.add {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--s3) 0;
+}
+.rows {
+  margin-top: var(--s3);
+}
+.rows li {
+  display: flex;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--rule);
+}
+.rows li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rows small,
+.rows button {
+  flex: none;
+}
+.rows s {
+  color: var(--ink-2);
+}
+.link {
+  flex: 1 1 100%;
+}
+
+@media (max-width: 60rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+@media (max-width: 40rem) {
+  .add {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rows li {
+    flex-wrap: wrap;
+  }
+  .rows li > span {
+    flex-basis: 100%;
+  }
+  .rows small {
+    margin-right: auto;
+  }
+}

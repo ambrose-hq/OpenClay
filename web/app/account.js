@@ -213,7 +213,7 @@ function AccessKeys({ act }) {
 }
 
 const PROVIDERS = {
-  hubspot: { label: "HubSpot", fields: [["token", "Private app token"]] },
+  hubspot: { label: "HubSpot", fields: [["token", "Service key"]] },
   salesforce: {
     label: "Salesforce",
     fields: [

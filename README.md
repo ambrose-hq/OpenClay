@@ -314,8 +314,8 @@ Replacing or deleting a webhook discards its pending notifications.
 
 ### Send email from your own mailbox
 
-An owner connects one mailbox per workspace in a browser session with
-`PUT /v1/mailbox`. Set `OPENCLAY_ORIGIN` to the public HTTPS web origin first,
+The **Email** tab does everything below in the app. An owner connects one mailbox
+per workspace in a browser session with `PUT /v1/mailbox`. Set `OPENCLAY_ORIGIN` to the public HTTPS web origin first,
 because every email contains an unsubscribe link to it.
 
 ```json

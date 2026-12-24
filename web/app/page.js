@@ -2,18 +2,23 @@
 import { useEffect, useState } from "react";
 import Account from "./account";
 import ColumnForm from "./components/ColumnForm";
+import Email from "./components/Email";
 import Grid from "./components/Grid";
 import History from "./components/History";
 import ImportResult from "./components/ImportResult";
 import Keys from "./components/Keys";
 import Note from "./components/Note";
+import Reports from "./components/Reports";
 import Scenario from "./components/Scenario";
+import Schedule from "./components/Schedule";
 import Upload from "./components/Upload";
 import api from "./lib/api";
 import { explain } from "./lib/errors";
 import { money } from "./lib/format";
 import { controlRun } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
+
+const MORE = ["Email", "Schedule", "Reports"];
 
 async function loadTable(id) {
   const [table, answers] = await Promise.all([
@@ -154,7 +159,7 @@ export default function Home() {
         )}
         <nav>
           {[
-            ...(id ? ["Grid", "Add column", "Simulate"] : []),
+            ...(id ? ["Grid", "Add column", "Simulate", ...MORE] : []),
             "Import",
             "Keys",
           ].map((p) => (
@@ -190,7 +195,7 @@ export default function Home() {
         </p>
       )}
       <fieldset disabled={busy}>
-        {table && page !== "Keys" && page !== "Import" && (
+        {table && ["Grid", "Add column", "Simulate"].includes(page) && (
           <div className="tools">
             <label>
               Budget ($)
@@ -303,6 +308,21 @@ export default function Home() {
               }}
             />
           </>
+        )}
+        {table && page === "Email" && (
+          <Email key={id} table={table} tableId={id} act={act} />
+        )}
+        {table && page === "Schedule" && (
+          <Schedule
+            key={id}
+            table={table}
+            tableId={id}
+            act={act}
+            inspect={(row, column) => setCell({ row, column })}
+          />
+        )}
+        {table && page === "Reports" && (
+          <Reports key={id} table={table} tableId={id} act={act} />
         )}
         {page === "Keys" && (
           <Keys act={act} keys={keys} refresh={refreshKeys} />
