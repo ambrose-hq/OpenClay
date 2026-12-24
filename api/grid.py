@@ -3,7 +3,7 @@ import io
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import any_, select
 
 from api.columns import Database
 from api.contracts import Grid, Named, Observation
@@ -75,7 +75,7 @@ def rejected(db, table_id, rows=None):
         Evidence.table_id == table_id, Evidence.verification["flagged"].as_boolean()
     )
     if rows is not None:
-        query = query.where(Evidence.row_id.in_(rows))
+        query = query.where(Evidence.row_id == any_(rows))
     return set(db.scalars(query))
 
 
@@ -124,11 +124,14 @@ def grid(table_id: int, db: Database, page=None, definition=None):
     # The selected column ids already belong to this table. Filtering the live
     # pointers first also avoids a poor join plan just after a large import.
     row_filter = True
-    if definition or (page and page.limit):
-        row_filter = Cell.row_id.in_(rows)
+    # A filtered legacy grid may exceed the PostgreSQL bind parameter limit.
+    # Bind one array for exactly the rows read above, even on a concurrent edit.
+    selected_ids = list(rows) if definition or (page and page.limit) else None
+    if selected_ids is not None:
+        row_filter = Cell.row_id == any_(selected_ids)
     elif page and page.offset:
         row_filter = Cell.row_id >= items[0].id if items else False
-    weak = rejected(db, table_id, rows if definition or (page and page.limit) else None)
+    weak = rejected(db, table_id, selected_ids)
     for row, col, value, result, kind, proof in db.execute(
         select(
             Cell.row_id,

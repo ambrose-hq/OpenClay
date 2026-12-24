@@ -8,6 +8,11 @@ down_revision = "0026"
 
 
 def upgrade():
+    op.create_index(
+        "ix_cell_run_evidence_evidence",
+        "cell_run_evidence",
+        ["evidence_id", "workspace_id"],
+    )
     op.add_column(
         "columns",
         sa.Column("hidden", sa.Boolean, nullable=False, server_default="false"),
@@ -44,6 +49,9 @@ def upgrade():
 
 
 def downgrade():
+    op.drop_index(
+        "ix_cell_run_evidence_evidence", table_name="cell_run_evidence", if_exists=True
+    )
     op.execute("""
     CREATE OR REPLACE FUNCTION check_table_delete() RETURNS trigger LANGUAGE plpgsql AS $$
     DECLARE owner_id integer;

@@ -700,3 +700,16 @@ in text imports. Imports, lookups and runs never write notes.
    This clears the payload and preserves the consent timeline. Source table
    deletion also withdraws access. Revocation cannot erase copies a recipient
    has already saved.
+
+## Licence
+
+Copyright 2026 Arnab Das and Naman Tyagi.
+
+Open Prospect is licensed under the [GNU Affero General Public License, version 3](LICENSE).
+You can use, change and sell it. If you change it and let other people use your
+version, including over a network, you must offer them your source code under the
+same licence.
+
+The TypeScript client in [sdk](sdk) is licensed under [Apache 2.0](sdk/LICENSE), so
+you can put it inside software with any licence. The fonts in `web/app/fonts` keep
+their own [licence](web/app/fonts/OFL.txt).
