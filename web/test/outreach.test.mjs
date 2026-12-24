@@ -16,9 +16,14 @@ const table = {
     { id: 3, name: "products", value_type: "list" },
   ],
   rows: [
-    { id: 10, tags: ["EU"], values: { 1: true, 2: [], 3: ["a"] } },
-    { id: 11, tags: ["a:b"], values: { 1: false, 2: [{ email: "x@y.z" }] } },
-    { id: 12, tags: [], values: {} },
+    { id: 10, tags: ["EU"], weak: [], values: { 1: true, 2: [], 3: ["a"] } },
+    {
+      id: 11,
+      tags: ["a:b"],
+      weak: [1],
+      values: { 1: false, 2: [{ email: "x@y.z" }] },
+    },
+    { id: 12, tags: [], weak: [1], values: { 1: true } },
   ],
 };
 
@@ -26,6 +31,7 @@ test("chooses rows by answer or segment, without the ones left out", () => {
   assert.deepEqual(chooseRows(table, "all"), [10, 11, 12]);
   assert.deepEqual(chooseRows(table, "all", [11]), [10, 12]);
   assert.deepEqual(chooseRows(table, "yes:1"), [10]);
+  assert.deepEqual(chooseRows(table, "weak:1"), [12]);
   assert.deepEqual(chooseRows(table, "tag:EU"), [10]);
   assert.deepEqual(chooseRows(table, "tag:a:b"), [11]);
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import api from "../lib/api";
 import { when } from "../lib/format";
+import { chooseRows } from "../lib/outreach";
 import styles from "./Outreach.module.css";
 
 export default function Reports({ table, tableId, act }) {
@@ -23,8 +24,7 @@ export default function Reports({ table, tableId, act }) {
   useEffect(() => {
     act(load);
   }, []);
-  const qualify = (c) =>
-    table.rows.filter((row) => row.values[c.id] === true).length;
+  const qualify = (c) => chooseRows(table, "yes:" + c.id).length;
   return (
     <section>
       <h2>Client reports</h2>
@@ -100,7 +100,10 @@ export default function Reports({ table, tableId, act }) {
         <div className="notice" role="status">
           <span>
             A report with {fresh.count}{" "}
-            {fresh.count === 1 ? "company" : "companies"} is ready. Copy the
+            {fresh.count === 1 ? "company" : "companies"} is ready.{" "}
+            {fresh.left_out > 0 &&
+              `${fresh.left_out} left out, because the proof is weak. `}
+            Copy the
             link now, because it isn’t shown again. Anyone who has it can read
             the report.
           </span>

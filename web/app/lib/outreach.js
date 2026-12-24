@@ -10,7 +10,10 @@ export const contactColumns = (table) =>
 export const yesNoColumns = (table) =>
   table.columns.filter((c) => c.value_type === "bool");
 
-/** Row ids for a choice: "all", "tag:<segment>" or "yes:<column id>". */
+/**
+ * Row ids for a choice: "all", "tag:<segment>", "yes:<column id>", or
+ * "weak:<column id>" for a yes that rests on proof the checker rejected.
+ */
 export function chooseRows(table, choice, left = []) {
   const at = choice.indexOf(":");
   const [kind, value] = [choice.slice(0, at), choice.slice(at + 1)];
@@ -20,7 +23,8 @@ export function chooseRows(table, choice, left = []) {
         !left.includes(row.id) &&
         (choice === "all" ||
           (kind === "tag" && row.tags.includes(value)) ||
-          (kind === "yes" && row.values[value] === true)),
+          (kind === (row.weak.includes(Number(value)) ? "weak" : "yes") &&
+            row.values[value] === true)),
     )
     .map((row) => row.id);
 }
