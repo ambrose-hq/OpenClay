@@ -133,6 +133,9 @@ class ResearchPrices:
         except ProviderError:
             return None
 
+    def model_cost(self, provider, model):
+        return self.model_rates[provider]
+
     def estimate(self, sources):
         if self.meter.test_mode:
             return Decimal(0)
@@ -141,14 +144,16 @@ class ResearchPrices:
             for spec in sources:
                 if spec.get("checker"):
                     checker = spec.get("checker_provider", spec["provider"])
-                    total += self.model_rates[checker] * len(
-                        spec.get("answers", [None])
-                    )
+                    total += self.model_cost(
+                        checker, spec.get("checker_model", spec.get("model"))
+                    ) * len(spec.get("answers", [None]))
                 for source in spec.get("waterfall", [spec["source"]]):
                     if source == "web":
                         if self.search_cost is None:
                             return None
-                        total += self.search_cost + self.model_rates[spec["provider"]]
+                        total += self.search_cost + self.model_cost(
+                            spec["provider"], spec.get("model")
+                        )
                         # Backup readers count only once this workspace has used them.
                         total += sum(self.model_rates.get(r, 0) for r in READERS)
                     elif source == "contacts":
@@ -160,7 +165,7 @@ class ResearchPrices:
                             )
                         total += options_price(spec, self.meter)
                     elif source == "ai":
-                        total += self.model_rates[spec["provider"]]
+                        total += self.model_cost(spec["provider"], spec.get("model"))
                     elif source == "http":
                         total += Decimal(spec["cost"])
                     elif source not in ("input", "calculated", "answer", "lookup"):
@@ -168,6 +173,45 @@ class ResearchPrices:
         except (KeyError, ProviderError):
             return None
         return total
+
+
+class RunPrices(ResearchPrices):
+    """Use model-specific history or clearly signal a token-count assumption."""
+
+    rough = False
+
+    @cached_property
+    def observed(self):
+        return {
+            (provider, model): cost
+            for provider, model, cost in self.db.execute(
+                select(
+                    ResponseCache.provider,
+                    ResponseCache.model,
+                    func.avg(ResponseCache.cost),
+                )
+                .where(ResponseCache.model.is_not(None))
+                .group_by(ResponseCache.provider, ResponseCache.model)
+            )
+        }
+
+    def model_cost(self, provider, model):
+        if (provider, model) in self.observed:
+            return self.observed[provider, model]
+        price = self.meter.price
+        amount = (
+            1000 * price(f"{provider}/{model}/input")
+            + 250 * price(f"{provider}/{model}/output")
+        ) / 1_000_000
+        self.rough = True
+        return amount
+
+    def cell(self, spec):
+        if spec.get("type") == "reasoning":
+            if "prompt" not in spec:
+                return Decimal(0)
+            spec = {**spec, "source": "ai"}
+        return self.estimate([spec])
 
 
 def row_price(missing, specs, prices, criterion):

@@ -150,6 +150,7 @@ def test_run_and_preview_count_configured_search_keys(
     assert client.post(f"/tables/{t}/reasoning", json=criterion).is_success
     db.add(
         ResponseCache(
+            model="demo",
             request_hash="a" * 64,
             provider="openai",
             cost=Decimal("0.02"),

@@ -104,3 +104,60 @@ def test_filtered_cost_excludes_nonmatching_companies(client, db, calls):  # noq
     assert calls == []
     result = execute(client, db, t, **options)
     assert Decimal(result["spent"]) == Decimal("0.1") and calls == ["example.org"]
+
+
+def test_retry_failed_fact_runs_only_its_blank_rule(client, db):
+    t, fact, *_ = setup(client)
+    execute(client, db, t, column_ids=[fact["id"]])
+    db.scalar(select(Job).filter_by(column_id=fact["id"])).status = "failed"
+    db.commit()
+    assert estimate(client, t, only="failed")["cells"] == 2
+    result = execute(client, db, t, only="failed")
+    assert result["done"] == result["total"] == 2
+    db.scalar(
+        select(Job).filter_by(run_id=result["id"], column_id=fact["id"])
+    ).status = "failed"
+    db.commit()
+    assert estimate(client, t, only="failed")["cells"] == 1
+
+
+def test_cold_judgment_and_cached_answer(client, db, monkeypatch):
+    from datetime import UTC, datetime
+
+    from shared.models import ResponseCache
+    from shared.provider_runtime import Result
+    from shared.providers import Providers
+
+    t, *_ = setup(client)
+    assert client.post(
+        f"/tables/{t}/reasoning",
+        json={
+            "name": "judge",
+            "prompt": "Large?",
+            "depends_on": ["employees"],
+            "model": "demo",
+        },
+    ).is_success
+    db.add(
+        ResponseCache(
+            request_hash="h",
+            provider="openai",
+            model="other",
+            cost=1,
+            fetched_at=datetime.now(UTC),
+            ttl_seconds=10,
+            response=b"",
+        )
+    )
+    db.commit()
+    monkeypatch.setenv("OPENCLAY_PRICES", "{}")
+    assert estimate(client, t)["estimated_cost"] is None
+    monkeypatch.setenv(
+        "OPENCLAY_PRICES", '{"openai/demo/input":1,"openai/demo/output":2}'
+    )
+    preview = estimate(client, t)
+    assert preview["rough"] and Decimal(preview["estimated_cost"]) == Decimal("0.0015")
+    monkeypatch.setattr(Providers, "chat", lambda *_: Result({"json": {"value": True}}))
+    assert execute(client, db, t)["done"] == 3
+    preview = estimate(client, t)
+    assert not preview.get("rough") and Decimal(preview["estimated_cost"]) == 0
