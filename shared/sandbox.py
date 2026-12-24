@@ -131,6 +131,10 @@ class Synthetic:
 
     def chat(self, provider, model, prompt):
         context = json.loads(prompt[prompt.index("{") :])
+        if context.get("task") == "ask_table":
+            return Result({"json": {"answer": "count"}})
+        if context.get("task") == "read_rows":
+            return Result({"json": {"answer": "Test answer", "rows": [1]}})
         if context.get("task") == "propose_recipe":
             return Result(
                 {
