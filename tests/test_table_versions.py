@@ -1,5 +1,6 @@
 from sqlalchemy import func, select
 from test_incoming import receive
+from test_linked_tables import lookup
 from test_reasoning import setup
 from test_research import imported, run
 from test_rows import make
@@ -157,3 +158,26 @@ def test_copied_web_answers_keep_separate_proof(client, db, web):  # noqa: F811
             base(other) + f"/cells/{grid['rows'][0]['id']}/{c['id']}"
         ).json()
         assert len(history[0]["evidence"]) == (2 if c["name"] == "about" else 1)
+
+
+def test_copy_preserves_lookup_and_saved_condition(client, db):
+    source, _, _, _ = setup(client)
+    target, _, _, _ = setup(client)
+    run(client, db, source)
+    item = lookup(
+        client,
+        target,
+        source,
+        local_field="employees",
+        match_field="employees",
+        value_field="domain",
+    )
+    assert item.is_success, item.text
+    assert client.patch(
+        base(target) + f"/columns/{item.json()['id']}", json={"run_if": "{{fit}}"}
+    ).is_success
+    assert run(client, db, target)["done"] == 3
+    other = copy(client, target, include_rows=True, include_answers=True)
+    assert client.get(base(other) + "/columns").json()[-1]["run_if"] == "{{fit}}"
+    assert not client.get(base(other)).json()["rows"][0]["outdated"]
+    assert run(client, db, other)["skipped"] == 3

@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from api.columns import Database, Name, editable, save
 from api.contracts import ColumnInfo
+from api.versions import LARGE_IMPORT, snapshot
 from shared.domains import normalize_domain
 from shared.models import (
     Cell,
@@ -91,6 +92,8 @@ def send_items(table_id: int, body: SendItems, db: Database) -> dict:
     pending = []
 
     def flush():
+        if body.target_table_id and len(pending) >= LARGE_IMPORT:
+            snapshot(db, target.id, "Received a list from another table")
         stmt = (
             insert(Row)
             .on_conflict_do_nothing(index_elements=[Row.table_id, Row.row_key])

@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import any_, delete, event, insert, inspect, select
 from sqlalchemy.orm import Session
 
+from shared import lookups
 from shared.models import (
     Cell,
     CellRun,
@@ -198,6 +199,18 @@ def copied_hash(cell, row, stage, spec, old, new):
         effective = row_stage(stage, row)
     except SegmentConflict:
         return digest
+    if spec.get("source") == "lookup":
+        source = (cell["change"] or {}).get("lookup")
+        if not source:
+            return digest
+        match = None
+        if source["row_ids"]:
+            match = {
+                "value": cell["value"],
+                "rows": source["row_ids"],
+                "proof": source["source_evidence_ids"],
+            }
+        effective = lookups.bind(effective, match)
     for test in (False, True):
         selected = {**effective, "test_mode": test}
         if inputs(row, selected, spec, old)[0] == digest:
