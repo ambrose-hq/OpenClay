@@ -6,15 +6,23 @@ import styles from "./AiColumn.module.css";
 import TriedAnswers from "./TriedAnswers";
 
 /** Work out a column from the others: a score, a band, joined text. */
-export default function CalculatedColumn({ act, table, tableId, added }) {
+export default function CalculatedColumn({
+  act,
+  table,
+  tableId,
+  added,
+  editing,
+}) {
   const base = `/v1/tables/${tableId}/calculated`;
-  const names = [...table.fields, ...table.columns.map((c) => c.name)];
+  const names = [...table.fields, ...table.columns.map((c) => c.name)].filter(
+    (n) => n !== editing?.name,
+  );
   const rows = table.rows.slice(0, 3).map((r) => r.id);
   const [form, setForm] = useState({
     request: "",
-    formula: "",
-    value_type: "number",
-    name: "",
+    formula: editing?.definition.formula || "",
+    value_type: editing?.definition.value_type || "number",
+    name: editing?.name || "",
   });
   const [tried, setTried] = useState();
   const [wrote, setWrote] = useState("");
@@ -51,7 +59,9 @@ export default function CalculatedColumn({ act, table, tableId, added }) {
   function add(e) {
     e.preventDefault();
     act(async () => {
-      await api(base, named(buildCalculation(form, names), form.name));
+      const body = named(buildCalculation(form, names), form.name);
+      if (editing) await api(`${base}/${editing.id}`, body, "PUT");
+      else await api(base, body);
       await added();
     });
   }
@@ -59,7 +69,7 @@ export default function CalculatedColumn({ act, table, tableId, added }) {
   return (
     <div className={styles.split}>
       <form className={styles.form} onSubmit={add}>
-        <h2>Calculate a column</h2>
+        <h2>{editing ? "What it does" : "Calculate a column"}</h2>
         <p>
           For scores, size bands and joined text. It is free to run, and the
           same facts always give the same answer.
@@ -138,15 +148,17 @@ export default function CalculatedColumn({ act, table, tableId, added }) {
             ))}
           </dl>
         </details>
-        <label className={styles.whole}>
-          Column name
-          <input
-            required
-            maxLength={63}
-            placeholder="Lead score"
-            {...text("name")}
-          />
-        </label>
+        {!editing && (
+          <label className={styles.whole}>
+            Column name
+            <input
+              required
+              maxLength={63}
+              placeholder="Lead score"
+              {...text("name")}
+            />
+          </label>
+        )}
         <div className={styles.actions}>
           <button
             type="button"
@@ -156,7 +168,9 @@ export default function CalculatedColumn({ act, table, tableId, added }) {
           >
             Try it on {rows.length || "a"} {rows.length === 1 ? "row" : "rows"}
           </button>
-          <button className={tried ? "primary" : undefined}>Add column</button>
+          <button className={tried ? "primary" : undefined}>
+            {editing ? "Save changes" : "Add column"}
+          </button>
         </div>
       </form>
       {tried && (

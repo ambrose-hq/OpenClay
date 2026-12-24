@@ -174,6 +174,7 @@ def grid(table_id: int, db: Database, page=None, definition=None):
     return {
         "name": table.name,
         "fields": table.input_fields,
+        "key_field": table.row_key_field,
         "columns": columns,
         "rows": list(rows.values()),
         "run": summary(run) if run else None,

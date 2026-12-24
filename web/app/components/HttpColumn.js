@@ -6,6 +6,7 @@ import {
   keyName,
   kindOf,
   nameFor,
+  requestForm,
   show,
   values,
   website,
@@ -27,9 +28,11 @@ const KINDS = [
 ];
 const FEW = 12;
 
-export default function HttpColumn({ act, table, tableId, added }) {
+export default function HttpColumn({ act, table, tableId, added, editing }) {
   const base = `/v1/tables/${tableId}/http`;
-  const names = [...table.fields, ...table.columns.map((c) => c.name)];
+  const names = [...table.fields, ...table.columns.map((c) => c.name)].filter(
+    (n) => n !== editing?.name,
+  );
   const [form, setForm] = useState({
     url: "",
     method: "GET",
@@ -38,12 +41,20 @@ export default function HttpColumn({ act, table, tableId, added }) {
     key: "",
     headers: "",
     body: "",
+    ...(editing && requestForm(editing.definition)),
   });
   const [keys, setKeys] = useState([]);
   const [rowId, setRowId] = useState(table.rows[0]?.id || "");
   const [reply, setReply] = useState();
   const [find, setFind] = useState("");
-  const [choice, setChoice] = useState({ path: null });
+  const [choice, setChoice] = useState(
+    editing
+      ? {
+          path: editing.definition.path,
+          kind: editing.definition.value_type,
+        }
+      : { path: null },
+  );
   const cursor = useRef({ field: "url", at: 0 });
 
   useEffect(() => {
@@ -101,13 +112,15 @@ export default function HttpColumn({ act, table, tableId, added }) {
     const cost = new FormData(e.currentTarget).get("cost") || "0";
     act(async () => {
       const request = await prepare();
-      await api(base, {
+      const body = {
         ...request,
-        name: choice.name.trim(),
+        name: editing?.name || choice.name.trim(),
         path: choice.path,
         value_type: choice.kind,
         cost,
-      });
+      };
+      if (editing) await api(`${base}/${editing.id}`, body, "PUT");
+      else await api(base, body);
       await added();
     });
   }
@@ -121,7 +134,7 @@ export default function HttpColumn({ act, table, tableId, added }) {
   return (
     <div className={styles.split}>
       <form className={styles.form} onSubmit={attempt}>
-        <h2>Ask another web service</h2>
+        <h2>{editing ? "What it does" : "Ask another web service"}</h2>
         <p>
           The service is asked once for each row, and one value from its answer
           goes in the column.
@@ -214,7 +227,9 @@ export default function HttpColumn({ act, table, tableId, added }) {
               autoComplete="off"
               required={!saved}
               value={form.key}
-              placeholder={saved ? `Saved, ending ${saved.masked.slice(4)}` : ""}
+              placeholder={
+                saved ? `Saved, ending ${saved.masked.slice(4)}` : ""
+              }
               onChange={(e) => set("key", e.target.value)}
             />
             <small>
@@ -299,16 +314,18 @@ export default function HttpColumn({ act, table, tableId, added }) {
                 Keeps {picked.path || "the whole answer"}, which is{" "}
                 <b>{show(picked.value).slice(0, 200) || "empty"}</b> here.
               </p>
-              <label>
-                Column name
-                <input
-                  required
-                  value={choice.name}
-                  onChange={(e) =>
-                    setChoice({ ...choice, name: e.target.value })
-                  }
-                />
-              </label>
+              {!editing && (
+                <label>
+                  Column name
+                  <input
+                    required
+                    value={choice.name}
+                    onChange={(e) =>
+                      setChoice({ ...choice, name: e.target.value })
+                    }
+                  />
+                </label>
+              )}
               <label>
                 Kind of value
                 <select
@@ -333,10 +350,13 @@ export default function HttpColumn({ act, table, tableId, added }) {
                   max="100"
                   step="any"
                   placeholder="0"
+                  defaultValue={editing && Number(editing.definition.cost)}
                 />
-                <small>What the service charges you. Counts towards budgets.</small>
+                <small>
+                  What the service charges you. Counts towards budgets.
+                </small>
               </label>
-              <button>Add column</button>
+              <button>{editing ? "Save changes" : "Add column"}</button>
             </>
           )}
         </form>
