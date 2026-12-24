@@ -2307,7 +2307,8 @@
               "blank",
               "filled",
               "failed",
-              "weak"
+              "weak",
+              "proven"
             ],
             "title": "Op",
             "type": "string"

@@ -59,9 +59,9 @@ def test_filter_states(client, db, monkeypatch):
         query = {"filters": [{"column_id": cid, "op": op}]}
         return client.get(path, params={"query": json.dumps(query)}).json()["rows"]
 
-    assert rows("blank") and not rows("filled")
+    assert rows("blank") and not rows("filled") and not rows("proven")
     run(client, db, t)
-    assert rows("weak") and rows("filled") and not rows("failed")
+    assert rows("weak") and rows("filled") and not rows("failed") and not rows("proven")
     db.scalar(select(Job).filter_by(column_id=cid)).status = "failed"
     db.commit()
     assert rows("failed")
@@ -69,7 +69,7 @@ def test_filter_states(client, db, monkeypatch):
     assert client.put(
         f"{path}/cells/{rid}/{cid}/correction", json={"value": 22}
     ).is_success
-    assert not rows("weak") and not rows("failed")
+    assert not rows("weak") and not rows("failed") and rows("proven")
 
 
 def test_view_scope_and_validation(client, db, monkeypatch):

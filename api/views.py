@@ -54,15 +54,16 @@ class Predicate(Target):
         "filled",
         "failed",
         "weak",
+        "proven",
     ]
     value: str | float | bool | None = None
 
     @model_validator(mode="after")
     def check_operand(self):
-        unary = self.op in {"blank", "filled", "failed", "weak"}
+        unary = self.op in {"blank", "filled", "failed", "weak", "proven"}
         if unary != (self.value is None):
             raise ValueError("Check the filter value")
-        if self.op in {"failed", "weak"} and not self.column_id:
+        if self.op in {"failed", "weak", "proven"} and not self.column_id:
             raise ValueError("Only calculated cells have state")
         if isinstance(self.value, str) and (
             "\x00" in self.value or len(self.value) > 2000
@@ -108,8 +109,8 @@ def numeric(value):
 
 
 def condition(rule, value, result):
-    if rule.op == "weak":
-        return (
+    if rule.op in {"weak", "proven"}:
+        weak = (
             select(CellRunEvidence.cell_run_id)
             .join(Evidence, Evidence.id == CellRunEvidence.evidence_id)
             .where(
@@ -118,6 +119,9 @@ def condition(rule, value, result):
             )
             .exists()
         )
+        if rule.op == "weak":
+            return weak
+        return func.nullif(func.btrim(value), "").is_not(None) & ~weak
     if rule.op == "failed":
         latest = (
             select(Job.row_id, Job.status)
