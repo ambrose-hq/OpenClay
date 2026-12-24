@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from sqlalchemy import String, func, insert, select
 from test_reasoning import setup
-from test_research import run
+from test_research import add, imported, run
 
 from shared.models import Cell, CellRun, Evidence, Row
 from shared.provider_runtime import Result
@@ -190,3 +190,37 @@ def test_compare_requires_distinct_scenarios_from_same_snapshot(client, db):
         client.get("/scenarios/compare", params={"ids": [first, second]}).status_code
         == 409
     )
+
+
+def test_simulating_on_a_worked_out_column(client, db):
+    t = imported(client)
+    add(client, t, source="input", input_field="count")
+    made = client.post(
+        f"/v1/tables/{t}/calculated",
+        json={"name": "score", "formula": "{{employees}} * 2", "value_type": "number"},
+    )
+    assert made.status_code == 201, made.text
+    rule = {"name": "good", "formula": "score > 100"}
+    assert client.post(f"/tables/{t}/reasoning", json=rule).status_code == 201
+    draft = {
+        "name": "Higher",
+        "criterion": {"name": "good", "formula": "score > 900"},
+        "budget": 0,
+    }
+    early = client.post(f"/tables/{t}/simulate", json=draft).json()
+    assert early["summary"]["refresh"] == 1
+    refused = client.post(f"/scenarios/{early['id']}/refresh", json={"budget": 0})
+    assert refused.status_code == 409 and "Run score in the table" in refused.text
+    run(client, db, t)
+    # Its answer is current, so nothing has to be looked up again.
+    result = client.post(f"/tables/{t}/simulate", json=draft).json()
+    assert result["summary"]["refresh"] == 0
+    assert result["rows"][0]["facts"] == {"score": 860}
+    assert result["rows"][0]["after"] is False
+    # A new number underneath makes the score out of date, even before the next run.
+    row = db.scalar(select(Row).filter_by(table_id=t))
+    assert client.patch(
+        f"/tables/{t}/rows/{row.id}", json={"inputs": {"count": "900"}}
+    ).is_success
+    late = client.post(f"/tables/{t}/simulate", json=draft).json()
+    assert late["summary"]["refresh"] == 1

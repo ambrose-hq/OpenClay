@@ -199,6 +199,38 @@ def expected_hash(row, column, spec, test_mode):
     )[0]
 
 
+def is_current(db, row, column, cols, facts, test_mode, recipes):
+    """Whether a worked-out answer still matches its recipe and everything it was made from."""
+    fact = facts.get(column.id)
+    if fact is None:
+        return False
+    if fact.corrected:
+        return True
+    try:
+        rule = segment_rule(column.segment_rules, row.segment_tags)
+    except SegmentConflict:
+        return False
+    version = rule["recipe_version_hash"] if rule else column.recipe_version_hash
+    params = rule["params"] if rule else column.params
+    if version not in recipes:
+        recipes[version] = recipe_spec(db, version)
+    spec = recipes[version]
+    names = spec.get("depends_on", [])
+    if any(name not in cols for name in names):
+        return False
+    stage = {
+        "version": version,
+        "test_mode": test_mode,
+        "params": params,
+        "deps": {name: cols[name].id for name in names},
+    }
+    return fact.input_hash == inputs(row, stage, spec, facts)[0] and all(
+        is_current(db, row, cols[name], cols, facts, test_mode, recipes)
+        for name in names
+        if cols[name].id in facts
+    )
+
+
 def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     meta = scenario.versions
     rows, cols, live, stamp = snapshot_data
@@ -223,6 +255,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         for version in {target.recipe_version_hash}
         | {rule["recipe_version_hash"] for rule in target.segment_rules}
     }
+    recipes = {}
     details = []
     pending = []
     refresh_cost = Decimal(meta.get("refresh_cost", "0"))
@@ -283,8 +316,15 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                                 specs[name] = recipe_spec(
                                     db, column.recipe_version_hash
                                 )
-                            if fact.input_hash != expected_hash(
-                                row, column, specs[name], meter.test_mode
+                            if not (
+                                is_current(
+                                    db, row, column, cols, original, meter.test_mode, recipes
+                                )
+                                if specs[name].get("depends_on")
+                                else fact.input_hash
+                                == expected_hash(
+                                    row, column, specs[name], meter.test_mode
+                                )
                             ):
                                 continue
                         facts[name] = fact.value
@@ -302,10 +342,10 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             if (row.id, cid) in existing:
                 parents[cid] = existing[row.id, cid]
             expected = expected_hash(row, item, specs[name], meter.test_mode)
-            if (
-                cid in parents
-                and not parents[cid].corrected
-                and parents[cid].input_hash != expected
+            if cid in parents and not (
+                is_current(db, row, item, cols, original, meter.test_mode, recipes)
+                if specs[name].get("depends_on")
+                else parents[cid].corrected or parents[cid].input_hash == expected
             ):
                 del parents[cid]
             saved = memory[name].get(row.id)
@@ -352,6 +392,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 memory_hits += 1
                 reused += 1
             elif refresh is not None and row.id in refresh and item.kind == "research":
+                if source.get("source") in ("ai", "calculated", "http"):
+                    raise HTTPException(409, f"Run {name} in the table first")
                 if source.get("mobile_numbers") and not meter.test_mode:
                     raise HTTPException(
                         409,
