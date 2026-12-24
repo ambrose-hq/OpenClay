@@ -27,6 +27,7 @@ from api.recipe_files import router as recipe_files
 from api.reports import public as public_reports
 from api.reports import router as reports
 from api.requests import Replay, replay_response, replay_writes
+from api.rows import router as rows
 from api.runs import router as runs
 from api.scenarios import router as scenarios
 from api.schedule import router as schedule
@@ -62,6 +63,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
 for resource in (
     column_layout,
     companies,
+    rows,
     views,
     corrections,
     team,

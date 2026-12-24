@@ -11,6 +11,7 @@ from api.contracts import ColumnInfo
 from shared.contact_checks import OPTIONS
 from shared.credentials import DEFAULT_MODEL, ModelProvider
 from shared.db import get_session
+from shared.domains import normalize_domain
 from shared.formulas import parse
 from shared.models import (
     Column,
@@ -291,10 +292,26 @@ def edit_input(table_id: int, row_id: int, body: EditRow, db: Database):
     row = db.get(Row, row_id, populate_existing=True)
     if row is None or row.table_id != table.id:
         raise HTTPException(404, "Unknown row")
-    if table.row_key_field in body.inputs or not body.inputs.keys() <= set(
-        table.input_fields
+    if not body.inputs.keys() <= set(table.input_fields) or any(
+        "\x00" in value for value in [*body.inputs.values(), *(body.tags or [])]
     ):
-        raise HTTPException(422, "Only edit non-key input fields")
+        raise HTTPException(422, "Choose valid input fields and values")
+    if table.row_key_field in body.inputs:
+        key = body.inputs[table.row_key_field].strip()
+        if not key or len(key.encode()) > 1024:
+            raise HTTPException(422, "Missing or oversized row key")
+        if table.key_type == "domain":
+            try:
+                key = normalize_domain(key)
+            except ValueError:
+                raise HTTPException(422, "Invalid domain") from None
+        if db.scalar(
+            select(Row.id).where(
+                Row.table_id == table.id, Row.id != row.id, Row.row_key == key
+            )
+        ):
+            raise HTTPException(409, "Row key already in use")
+        row.row_key = key
     row.inputs = {**row.inputs, **body.inputs}
     if body.tags is not None:
         row.segment_tags = body.tags
