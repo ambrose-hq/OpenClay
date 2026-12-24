@@ -9,18 +9,27 @@ const REASONS = new Map([
 
 export const problemText = (reason) => REASONS.get(reason) || reason;
 
-/** Every row an import left out. Problems come first because they need fixing. */
-export const skippedRows = ({ duplicate_lines, invalid_rows }) => [
-  ...invalid_rows.map(({ line, reason }) => ({
-    line,
-    text: problemText(reason),
-  })),
-  // The API does not say whether a repeat was in the file or in the table.
-  ...duplicate_lines.map((line) => ({
-    line,
-    text: "Already in this file or table",
-  })),
-];
+/**
+ * Every row an import left out. Problems come first because they need fixing.
+ * `pasted` holds the websites someone typed, for an import that had no file.
+ */
+export function skippedRows({ duplicate_lines, invalid_rows, pasted }) {
+  // Line 1 is the header, so line 2 is the first website.
+  const typed = (line) => pasted && { typed: pasted[line - 2] };
+  return [
+    ...invalid_rows.map(({ line, reason }) => ({
+      line,
+      ...typed(line),
+      text: pasted ? problemText("invalid domain") : problemText(reason),
+    })),
+    // The API does not say whether a repeat was in the file or in the table.
+    ...duplicate_lines.map((line) => ({
+      line,
+      ...typed(line),
+      text: pasted ? "Already in this list" : "Already in this file or table",
+    })),
+  ];
+}
 
 const rows = (n) => n.toLocaleString("en-US") + (n === 1 ? " row" : " rows");
 
