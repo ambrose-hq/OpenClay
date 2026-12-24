@@ -54,7 +54,7 @@ def test_batches_and_skip(db):
             "Number": {"copy_input": "n"},
         },
     )
-    run = start(db, table_id, OPTIONS)
+    run = start(db, table_id, OPTIONS | {"sample_size": 300})
     assert run.scope["stages"][0]["deps"] == {}
     assert (
         db.scalar(select(func.count()).select_from(Job).filter_by(run_id=run.id)) == 250
@@ -82,7 +82,10 @@ def test_cached_prefix_keeps_pending_work_bounded(db, monkeypatch):
     start(db, table, OPTIONS | {"row_ids": ids[:2]})
     assert work_one(db) and work_one(db)
     run = start(db, table, OPTIONS)
-    assert run.checkpoint["skipped"] == 2 and run.checkpoint["offset"] == 4
+    assert (
+        run.checkpoint["skipped"] == 2
+        and next(iter(run.checkpoint["columns"].values()))["offset"] == 4
+    )
     assert (
         db.scalar(select(func.count()).select_from(Job).filter_by(run_id=run.id)) == 2
     )

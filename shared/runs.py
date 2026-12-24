@@ -1,8 +1,9 @@
-"""Plan a batch at a time. A dependent column waits for its entire upstream stage."""
+"""Queue independent columns together. Each column waits for all its dependencies."""
 
 from datetime import datetime
 from functools import lru_cache
 from graphlib import CycleError, TopologicalSorter
+from itertools import zip_longest
 
 from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert
@@ -236,14 +237,11 @@ def start(db, table_id, options, *, choose_rows=None):
     for stage in stages:
         stage["test_mode"] = mode
     state = {
-        "stage": 0,
-        "offset": 0,
+        "columns": {},
         "done": 0,
         "skipped": 0,
         "failed": 0,
         "unsupported": 0,
-        "sampled": 0,
-        "bad": 0,
         "spent": "0",
         "memory_hits": 0,
         "total": sum(len(s.get("selected_rows", ids)) for s in stages),
@@ -296,20 +294,62 @@ def reusable_results(db, column_id, candidates, preferred):
 
 
 def enqueue(db, run):
+    """Refill drained columns while holding the run lock. Stages are topologically sorted."""
     state = run.checkpoint.copy()
     stages = run.scope["stages"]
+    # Old workers queued one column at a time. Adopt the old position only
+    # after its outstanding batch drains, retaining its partial sample.
+    if "columns" not in state:
+        index = state.pop("stage")
+        state["columns"] = {str(s["id"]): None for s in stages[:index]}
+        if index < len(stages):
+            state["columns"][str(stages[index]["id"])] = {
+                "pending": 0,
+                **{k: state.pop(k) for k in ("offset", "sampled", "bad")},
+            }
+    positions = state["columns"] = dict(state["columns"])
+    completed = {int(key) for key, position in positions.items() if position is None}
+    batches = []
     specs = {}
-    window = BATCH
-    while state["stage"] < len(stages):
-        stage = stages[state["stage"]]
-        ids = stage.get("selected_rows", run.scope["row_ids"])
-        start_at = state["offset"]
-        batch = ids[start_at : start_at + window]
-        if not batch:
-            window = BATCH
-            state.update(stage=state["stage"] + 1, offset=0, sampled=0, bad=0)
-            continue
+    for stage in stages:
+        cid = stage["id"]
         deps = stage.get("all_deps", list(stage["deps"].values()))
+        if cid in completed or not completed.issuperset(deps):
+            continue
+        cursor = positions.get(str(cid))
+        if cursor and cursor["pending"]:
+            continue
+        cursor = dict(cursor) if cursor else {"offset": 0, "sampled": 0, "bad": 0}
+        jobs = column_batch(db, run, state, stage, cursor, deps, specs)
+        if jobs:
+            cursor["pending"] = len(jobs)
+            positions[str(cid)] = cursor
+            batches.append(jobs)
+        else:
+            positions[str(cid)] = None
+            completed.add(cid)
+    # Job IDs determine worker order. Give each ready column a turn even
+    # when there are fewer workers than rows in the first column.
+    if batches:
+        db.add_all(
+            job for group in zip_longest(*batches) for job in group if job is not None
+        )
+    if len(completed) == len(stages):
+        record_snapshot(db, run)
+        end_run(db, run, state)
+    run.checkpoint = state
+    db.flush()
+
+
+def column_batch(db, run, state, stage, cursor, deps, specs):
+    ids = stage.get("selected_rows", run.scope["row_ids"])
+    # Never make the rest of a column claimable until its sample passes.
+    remaining = run.scope["sample_size"] - cursor["sampled"]
+    limit = min(BATCH, remaining) if remaining > 0 else BATCH
+    window = limit
+    while cursor["offset"] < len(ids):
+        start_at = cursor["offset"]
+        batch = ids[start_at : start_at + window]
         history = latest(db, batch, [stage["id"], *deps])
         blocked = (
             set(
@@ -350,7 +390,7 @@ def enqueue(db, run):
         # advance only past rows actually processed, in the original id order.
         consumed = len(batch)
         for row in rows:
-            if len(jobs) == BATCH:
+            if len(jobs) == limit:
                 consumed = batch.index(row.id)
                 break
             upstream = history.get(row.id, {})
@@ -438,16 +478,11 @@ def enqueue(db, run):
                 )
                 state["skipped"] += len(reusable)
                 jobs = [j for j in jobs if j.row_id not in reusable]
-        state["offset"] += consumed
-        window = BATCH if jobs else 2000
+        cursor["offset"] += consumed
         if jobs:
-            db.add_all(jobs)
-            break
-    else:
-        record_snapshot(db, run)
-        end_run(db, run, state)
-    run.checkpoint = state
-    db.flush()
+            return jobs
+        window = 2000
+    return []
 
 
 def reserved(db, run_id):
