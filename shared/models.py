@@ -126,6 +126,22 @@ class Table(WorkspaceOwned, Base):
     )
 
 
+class TableView(WorkspaceOwned, Base):
+    __tablename__ = "table_views"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    table_id: Mapped[int]
+    name: Mapped[str]
+    query: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "table_id"],
+            ["tables.workspace_id", "tables.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("table_id", "name"),
+    )
+
+
 class Row(WorkspaceOwned, Base):
     __tablename__ = "rows"
     id: Mapped[int] = mapped_column(primary_key=True)
