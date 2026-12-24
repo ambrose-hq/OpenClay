@@ -124,6 +124,12 @@ ambiguous. For example, "What funding stage…" should be `string`.
 {"name": "saas", "prompt": "Is this a growth-stage software company?", "depends_on": ["industry", "stage"]}
 ```
 Formulas cost nothing to rerun, so tweak thresholds with `simulate` before you `apply`.
+A missing fact stays unknown, even under `not` or a comparison. For example,
+`founded_after_2015 and based_in_sf` is false for a company founded in 1999
+even when its location is unknown. If it was founded in 2022, the answer stays
+blank until its location is known. With `or`, a single true input settles the
+answer. Simulate includes only facts that can still affect the decision in
+`missing`.
 
 ## Errors
 
