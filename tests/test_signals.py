@@ -16,8 +16,8 @@ from worker.notifications import message
 from worker.schedule import tick
 
 
-@pytest.mark.parametrize("kind", ["funding", "news", "hiring"])
-def test_watched_change_queues_both_destinations(client, db, monkeypatch, kind):
+def test_watched_change_queues_both_destinations(client, db, monkeypatch):
+    kind = "funding"
     monkeypatch.setenv("OPENCLAY_AUTH", "on")
     wid, owner = account(db, "owner")
     _, other = account(db, "other")
@@ -206,3 +206,46 @@ def test_funding_round_with_gaps_and_multiple_publishers(client, db, monkeypatch
         assert len(alerts) == count, alerts
     assert [a["event_date"] for a in alerts] == ["2026-06-01", None, "2026-05-01"]
     assert alerts[-1]["old"] == "First $1m round"
+
+
+@pytest.mark.parametrize(
+    ("kind", "answers", "count"),
+    [
+        ("funding", ["$1M seed", "$5M A", "$1M seed"], 1),
+        (
+            "news",
+            [
+                "Acme opens London office",
+                "Acme has opened an office in London",
+                "New London office for Acme",
+            ],
+            0,
+        ),
+        ("hiring", ["Hiring Jane", "Jane hired", "Welcome Jane"], 0),
+    ],
+)
+def test_resurfacing_baseline_and_reworded_article(
+    client, db, monkeypatch, kind, answers, count
+):
+    from shared.models import Workspace
+
+    db.get(Workspace, 1).test_mode = True
+    db.commit()
+    t = imported(client)
+    col = add(client, t, value_type="string", prompt="Latest update").json()["id"]
+    results = iter(answers)
+    monkeypatch.setattr(
+        "worker.research.collect",
+        lambda *args: (next(results), "https://n.com/a", "Update", "serper"),
+    )
+    root = f"/v1/tables/{t}"
+    saved = client.put(
+        root + "/schedule",
+        json={**OPTIONS, "signals": [{"kind": kind, "column_id": col}]},
+    )
+    due = datetime.fromisoformat(saved.json()["next_run"])
+    for day in range(3):
+        assert tick(db, due + timedelta(days=day, seconds=1))
+        assert work_one(db)
+        db.commit()
+    assert len(client.get(root + "/alerts").json()) == count

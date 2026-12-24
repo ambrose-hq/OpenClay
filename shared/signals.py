@@ -82,20 +82,45 @@ def proof_for(db, result):
     return None
 
 
-def baseline(db, current, previous):
-    while previous and previous.input_hash == current.input_hash:
-        if proof := proof_for(db, previous):
-            return previous, proof
-        previous = db.scalar(
-            select(CellRun)
-            .filter_by(
-                row_id=current.row_id, column_id=current.column_id, scenario_id=None
-            )
-            .where(CellRun.id < previous.id)
-            .order_by(CellRun.id.desc())
-            .limit(1)
+def baseline(db, current, kind, proof, identity, month):
+    """The initial observation and suppressed changes count as seen too."""
+    history = (
+        select(
+            CellRun.id,
+            CellRun.value,
+            Evidence.source_url,
+            Evidence.quote,
+            Evidence.verification,
         )
-    return None, None
+        .join(Evidence, Evidence.id == CellRun.evidence_ids[0].as_integer())
+        .where(
+            CellRun.row_id == current.row_id,
+            CellRun.column_id == current.column_id,
+            CellRun.input_hash == current.input_hash,
+            CellRun.scenario_id.is_(None),
+            CellRun.id < current.id,
+        )
+        .order_by(CellRun.id.desc())
+    )
+    previous = None
+    for old in db.execute(history):
+        if (
+            old.value is None
+            or not normalized(old.value)
+            or not old.source_url.startswith(("https://", "http://"))
+            or (old.verification or {}).get("flagged")
+        ):
+            continue
+        if kind in {"news", "hiring"} and old.source_url == proof.source_url:
+            return None
+        if (
+            fact(kind, old.value) == identity
+            and (event_date(old.quote) or "")[:7] == month
+        ):
+            return None
+        if previous is None:
+            previous = old
+    return previous
 
 
 def qualifies(rule, old, new):
@@ -113,7 +138,11 @@ def watch(db, run, kind, previous, current):
     proof = proof_for(db, current)
     if not proof:
         return
-    previous, prior = baseline(db, current, previous)
+    if previous.input_hash != current.input_hash:
+        return
+    day = event_date(proof.quote)
+    identity = fact(kind, current.value)
+    previous = baseline(db, current, kind, proof, identity, (day or "")[:7])
     if not previous or not qualifies(
         run.scope.get("alert_if"), previous.value, current.value
     ):
@@ -126,13 +155,6 @@ def watch(db, run, kind, previous, current):
         fields.get(spec["inputs"][0]) or ""
     )
     if not company:
-        return
-    day = event_date(proof.quote)
-    identity = fact(kind, current.value)
-    if (
-        identity == fact(kind, previous.value)
-        and (day or "")[:7] == (event_date(prior.quote) or "")[:7]
-    ):
         return
     mode = run.scope.get("test_mode", False)
     key = content_hash([mode, company, kind, identity, (day or "")[:7]])
