@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from shared.db import engine, workers
 from shared.provider_runtime import clear_expired
+from worker.automatic import tick_automatic
 from worker.emails import send_one
 from worker.engine import work_one
 from worker.notifications import deliver_one
@@ -37,11 +38,12 @@ def consume(process, idle=1):
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(max_workers=workers + 6) as pool:
+    with ThreadPoolExecutor(max_workers=workers + 7) as pool:
         tasks = [pool.submit(consume, work_one) for _ in range(workers)]
         tasks.append(pool.submit(consume, deliver_one))
         tasks.append(pool.submit(consume, deliver_webhook))
         tasks.append(pool.submit(consume, tick))
+        tasks.append(pool.submit(consume, tick_automatic))
         tasks.append(pool.submit(consume, clear_expired, 300))
         # Two, so one slow mail server does not hold up every other workspace.
         tasks += [pool.submit(consume, send_one) for _ in range(2)]

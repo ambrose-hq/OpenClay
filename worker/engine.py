@@ -9,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from shared.changes import explain
 from shared.calculation import answer
+from shared.changes import explain
 from shared.credentials import CredentialError
 from shared.events import changed, end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run, UsageCharge
@@ -26,7 +26,7 @@ from shared.runs import (
 )
 from shared.sandbox import ProviderMode
 from shared.similar import examples
-from shared.usage import MonthlyLimit, provider_for, reserve, settle
+from shared.usage import DailyLimit, MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
 from worker.ai import ai_cell
 from worker.http import http_cell
@@ -123,7 +123,12 @@ class Meter(ProviderMode):
                         ceiling,
                         self.job_id,
                         step,
+                        auto_table_id=run.table_id
+                        if run.scope.get("automatic")
+                        else None,
                     )
+                except DailyLimit:
+                    raise Pause("daily budget") from None
                 except MonthlyLimit:
                     raise Pause("monthly cap") from None
                 ledger.add(receipt)
@@ -324,16 +329,16 @@ def process_job(db, job, execute):
         else:
             citations = []
             if spec.get("source") == "http":
-                value, citations = http_cell(
-                    db, run, row, spec, fields, parents, meter
-                )
+                value, citations = http_cell(db, run, row, spec, fields, parents, meter)
                 mode = "refresh"
             elif "calculation" in spec:
                 facts = {**fields, **{k: p.value for k, p in parents.items()}}
                 value, mode = answer(spec, facts), "formula"
                 if value is None:
                     raise Unsupported
-                citations = sorted({i for p in parents.values() for i in p.evidence_ids})
+                citations = sorted(
+                    {i for p in parents.values() for i in p.evidence_ids}
+                )
             elif spec.get("source") == "answer":
                 value, citations = one_answer(db, spec, parents)
                 mode = "formula"
