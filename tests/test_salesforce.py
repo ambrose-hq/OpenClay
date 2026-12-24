@@ -4,7 +4,13 @@ import re
 import httpx
 import pytest
 
-from integrations.salesforce import Salesforce, SalesforceError, push
+from integrations.salesforce import (
+    Salesforce,
+    SalesforceError,
+    SignInError,
+    push,
+    sign_in,
+)
 
 ORG = "https://acme-dev.my.salesforce.com"
 GRID = {
@@ -117,3 +123,49 @@ def test_rejects_bad_org_urls_fields_and_reports_errors():
     with pytest.raises(SalesforceError) as error:
         push(broken, GRID, {"employees": "NumberOfEmployees"})
     assert str(error.value).startswith("Salesforce 401") and len(str(error.value)) < 330
+
+
+@pytest.mark.parametrize(
+    "address,host",
+    [
+        (ORG, "acme-dev.my.salesforce.com"),
+        ("https://acme.lightning.force.com", "acme.my.salesforce.com"),
+        ("https://acme--qa.sandbox.my.salesforce-setup.com", "acme--qa.sandbox.my.salesforce.com"),
+    ],
+)
+def test_sign_in_finds_the_orgs_api_address(address, host):
+    def answer(request):
+        assert request.url == f"https://{host}/services/oauth2/token"
+        form = dict(httpx.QueryParams(request.content.decode()))
+        assert form == {
+            "grant_type": "client_credentials", "client_id": "key", "client_secret": "a&b",
+        }
+        return httpx.Response(200, json={"access_token": "new"})
+
+    assert sign_in(address, "key", "a&b", httpx.MockTransport(answer)) == ("https://" + host, "new")
+
+
+@pytest.mark.parametrize(
+    "response,message",
+    [
+        (httpx.Response(400, json={"error": "invalid_client_id"}), "consumer key"),
+        (httpx.Response(400, json={"error": "invalid_grant"}), "user it runs as"),
+        (httpx.Response(302, headers={"location": "https://evil.example"}), "can't read"),
+        (httpx.Response(200, json=["odd"]), "can't read"),
+    ],
+)
+def test_sign_in_explains_what_to_fix(response, message):
+    with pytest.raises(SignInError, match=message):
+        sign_in(ORG, "key", "secret", httpx.MockTransport(lambda r: response))
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["https://evil.example", "https://my.salesforce.com.evil.example", "https://login.salesforce.com", "acme"],
+)
+def test_sign_in_never_sends_the_secret_elsewhere(address):
+    def fail(request):
+        raise AssertionError("sent")
+
+    with pytest.raises(SignInError, match="Salesforce address"):
+        sign_in(address, "key", "secret", httpx.MockTransport(fail))

@@ -217,8 +217,16 @@ const PROVIDERS = {
   salesforce: {
     label: "Salesforce",
     fields: [
-      ["instance_url", "Instance URL (https://….my.salesforce.com)"],
-      ["token", "Access token"],
+      ["instance_url", "Salesforce address (https://….my.salesforce.com)"],
+      ["client_id", "Consumer key"],
+      ["client_secret", "Consumer secret"],
+    ],
+    steps: [
+      "In Salesforce Setup, open External Client App Manager and create an app.",
+      "Enable OAuth. Enter https://localhost as the callback URL, which isn’t used, and add the scope “Manage user data via APIs (api)”.",
+      "Turn on the Client Credentials Flow and create the app.",
+      "On the app’s Policies tab, turn on the same flow and choose the user it runs as. That user needs access to Accounts.",
+      "Copy the consumer key and secret from the app’s OAuth settings.",
     ],
   },
   slack: { label: "Slack", fields: [["webhook_url", "Incoming webhook URL"]] },
@@ -275,9 +283,10 @@ function Integrations({ act }) {
 }
 
 function Connect({ provider, act, done }) {
-  const { label, fields } = PROVIDERS[provider];
+  const { label, fields, steps } = PROVIDERS[provider];
   const [values, setValues] = useState({});
   const [events, setEvents] = useState([]);
+  const [error, setError] = useState("");
   const toggle = (e) =>
     setEvents(events.includes(e) ? events.filter((x) => x !== e) : [...events, e]);
 
@@ -287,16 +296,29 @@ function Connect({ provider, act, done }) {
         e.preventDefault();
         act(async () => {
           const body = provider === "slack" ? { ...values, events } : values;
-          await call("/integrations/" + provider, body, "PUT");
+          setError("");
+          try {
+            await call("/integrations/" + provider, body, "PUT");
+          } catch (e) {
+            // Next to the form, because the menu's own message can be off screen.
+            return setError(e.message);
+          }
           await done();
         });
       }}
     >
       <h2>Connect {label}</h2>
+      {steps && (
+        <ol>
+          {steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      )}
       {fields.map(([key, name]) => (
         <input
           key={key}
-          type="password"
+          type={key === "instance_url" ? "url" : "password"}
           autoComplete="off"
           required
           aria-label={name}
@@ -316,6 +338,7 @@ function Connect({ provider, act, done }) {
           </label>
         ))}
       <button>Save</button>
+      {error && <p role="alert">{error}</p>}
     </form>
   );
 }

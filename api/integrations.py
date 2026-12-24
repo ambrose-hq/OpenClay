@@ -33,6 +33,8 @@ class Connection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: SecretStr | None = None
     instance_url: SecretStr | None = None
+    client_id: SecretStr | None = None
+    client_secret: SecretStr | None = None
     webhook_url: SecretStr | None = None
     events: list[Literal["run.finished", "alert.raised"]] = Field(
         default_factory=list, max_length=2
@@ -42,12 +44,18 @@ class Connection(BaseModel):
 def validate(provider, body):
     fields = {
         key: getattr(body, key).get_secret_value()
-        for key in ("token", "instance_url", "webhook_url")
+        for key in (
+            "token",
+            "instance_url",
+            "client_id",
+            "client_secret",
+            "webhook_url",
+        )
         if getattr(body, key) is not None
     }
     expected = {
         "hubspot": {"token"},
-        "salesforce": {"instance_url", "token"},
+        "salesforce": {"instance_url", "client_id", "client_secret"},
         "slack": {"webhook_url"},
     }
     invalid = HTTPException(422, f"Invalid {provider} credential")
@@ -66,9 +74,6 @@ def validate(provider, body):
                 or url.fragment
             ):
                 raise invalid
-            salesforce.Salesforce(
-                fields["instance_url"], fields["token"]
-            ).client.close()
         elif provider == "slack":
             url = urlsplit(slack.check_url(fields["webhook_url"]))
             if (
@@ -80,7 +85,7 @@ def validate(provider, body):
                 )
             ):
                 raise invalid
-    except (salesforce.SalesforceError, slack.SlackError, ValueError, httpx.InvalidURL):
+    except (slack.SlackError, ValueError):
         raise invalid from None
     return fields
 
@@ -122,6 +127,12 @@ def connections(db: Database, page: Paging):
 )
 def save(provider: Provider, body: Connection, db: Database):
     fields = validate(provider, body)
+    # Test mode calls nothing outside.
+    if provider == "salesforce" and not enabled(db):
+        try:
+            salesforce.sign_in(**fields)
+        except salesforce.SignInError as exc:
+            raise HTTPException(422, str(exc)) from None
     wid = workspace_id(db)
     ciphertext = encrypt(wid, provider, fields)
     db.execute(
@@ -137,7 +148,9 @@ def save(provider: Provider, body: Connection, db: Database):
         workspace_id=wid,
         provider=provider,
         ciphertext=ciphertext,
-        suffix=(fields.get("token") or fields["webhook_url"])[-4:],
+        suffix=(
+            fields.get("token") or fields.get("client_id") or fields["webhook_url"]
+        )[-4:],
         events=sorted(set(body.events)),
     )
     db.add(row)
@@ -216,15 +229,19 @@ def push(db, table_id, provider, body):
         return {"test_mode": True, "rows": len(data["rows"])}
     library = hubspot if provider == "hubspot" else salesforce
     try:
-        crm = (
-            hubspot.HubSpot(fields["token"])
-            if provider == "hubspot"
-            else salesforce.Salesforce(fields["instance_url"], fields["token"])
-        )
+        if provider == "hubspot":
+            crm = hubspot.HubSpot(fields["token"])
+        else:
+            # Tokens expire within hours, so every push gets its own.
+            url, token = salesforce.sign_in(**fields)
+            fields = {**fields, "instance_url": url, "token": token}
+            crm = salesforce.Salesforce(url, token)
         try:
             result = library.push(crm, data, **body.model_dump())
         finally:
             crm.client.close()
+    except salesforce.SignInError as exc:
+        raise HTTPException(502, str(exc)) from None
     except (
         hubspot.HubSpotError,
         salesforce.SalesforceError,

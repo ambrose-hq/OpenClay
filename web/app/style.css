@@ -416,7 +416,7 @@ nav button:focus-visible {
   margin-top: var(--s2);
   border-top: 1px solid var(--rule);
 }
-.panel li {
+.panel ul > li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -439,6 +439,17 @@ nav button:focus-visible {
 }
 .panel form > input {
   flex: 1 1 10rem;
+}
+.panel form > :is(ol, p) {
+  flex-basis: 100%;
+}
+.panel form > ol {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding-left: var(--s5);
+  list-style: decimal;
+  overflow-wrap: anywhere;
 }
 
 /* run controls */

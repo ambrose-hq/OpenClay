@@ -25,8 +25,54 @@ DOMAIN = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*
 FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,79}$")
 
 
+# The address bar shows these hosts. Only my.salesforce.com serves the API.
+PAGES = re.compile(r"\.(lightning\.force|my\.salesforce-setup)\.com$")
+
+
 class SalesforceError(Exception):
     pass
+
+
+class SignInError(SalesforceError):
+    """Its message is ours, so it is safe to show."""
+
+
+def sign_in(instance_url, client_id, client_secret, transport=None):
+    """Return the org's API address and a new access token for the app's own user."""
+    host = urlsplit(instance_url).hostname or ""
+    host = PAGES.sub(".my.salesforce.com", host)
+    if not host.endswith(".my.salesforce.com"):
+        raise SignInError(
+            "Use your Salesforce address, like https://yourcompany.my.salesforce.com"
+        )
+    url = "https://" + host
+    try:
+        with httpx.Client(timeout=30, transport=transport) as client:
+            response = client.post(
+                url + "/services/oauth2/token",
+                data={
+                    "grant_type": "client_credentials",
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                },
+            )
+        body = response.json()
+        if response.is_success:
+            return url, body["access_token"]
+        code = body["error"]
+    except httpx.HTTPError:
+        raise SignInError("Salesforce didn't answer at that address") from None
+    except (ValueError, KeyError, TypeError):
+        raise SignInError("Salesforce gave an answer we can't read") from None
+    if code in ("invalid_client_id", "invalid_client"):
+        raise SignInError(
+            "Salesforce doesn't accept that consumer key and secret. "
+            "A new app can need 10 minutes before it works"
+        )
+    raise SignInError(
+        "Salesforce refused to sign in. In the app's policies, turn on the "
+        "Client Credentials Flow and choose the user it runs as"
+    )
 
 
 class Salesforce:

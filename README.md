@@ -290,7 +290,7 @@ default workspace. Save a destination with `PUT /v1/integrations/{provider}`.
 | Provider | JSON fields |
 |---|---|
 | `hubspot` | a HubSpot service key as `token`, with read and write access to companies (`crm.objects.companies` and `crm.schemas.companies`) |
-| `salesforce` | `instance_url` and `token` for the Salesforce org |
+| `salesforce` | the org's address as `instance_url`, and an app's consumer key and secret as `client_id` and `client_secret`. Turn on the app's Client Credentials Flow and choose the user it runs as. Saving checks the sign-in |
 | `slack` | `webhook_url` and an optional `events` array |
 
 List masked destinations with `GET /v1/integrations`. Remove one with
