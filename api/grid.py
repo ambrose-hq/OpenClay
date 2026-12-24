@@ -1,14 +1,16 @@
 import csv
 import io
 
-from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import ValidationError
+from sqlalchemy import any_, select
 
 from api.columns import Database
 from api.contracts import Grid, Named, Observation
 from api.notes import add_notes
 from api.paging import Paging
 from api.runs import summary
+from api.views import ViewQuery, apply_query, get_view
 from shared.models import (
     Cell,
     CellRun,
@@ -44,8 +46,26 @@ def tables(db: Database, page: Paging):
 
 
 @router.get("/tables/{table_id}", response_model=Grid)
-def read_grid(table_id: int, db: Database, page: Paging):
-    return grid(table_id, db, page)
+def read_grid(
+    table_id: int,
+    db: Database,
+    page: Paging,
+    view_id: int | None = Query(None, gt=0),
+    query: str | None = Query(
+        None,
+        max_length=12000,
+        description="JSON ViewQuery with filters and sort, instead of view_id",
+    ),
+):
+    if view_id and query is not None:
+        raise HTTPException(422, "Choose a saved view or query")
+    try:
+        definition = ViewQuery.model_validate_json(query) if query is not None else None
+    except ValidationError:
+        raise HTTPException(422, "Invalid view query") from None
+    if view_id:
+        definition = ViewQuery.model_validate(get_view(db, table_id, view_id).query)
+    return grid(table_id, db, page, definition)
 
 
 def rejected(db, table_id, rows=None):
@@ -55,11 +75,11 @@ def rejected(db, table_id, rows=None):
         Evidence.table_id == table_id, Evidence.verification["flagged"].as_boolean()
     )
     if rows is not None:
-        query = query.where(Evidence.row_id.in_(rows))
+        query = query.where(Evidence.row_id == any_(rows))
     return set(db.scalars(query))
 
 
-def grid(table_id: int, db: Database, page=None):
+def grid(table_id: int, db: Database, page=None, definition=None):
     table = db.get(Table, table_id, populate_existing=True)
     if not table:
         raise HTTPException(404, "Unknown table")
@@ -81,11 +101,10 @@ def grid(table_id: int, db: Database, page=None):
             .order_by(Column.id)
         )
     ]
-    query = (
-        select(Row.id, Row.inputs, Row.segment_tags)
-        .where(Row.table_id == table_id)
-        .order_by(Row.id)
-    )
+    query = select(Row.id, Row.inputs, Row.segment_tags).where(Row.table_id == table_id)
+    if definition:
+        query = apply_query(query, definition, table, columns)
+    query = query.order_by(Row.id)
     items = db.execute(page.query(query) if page else query).all()
     if page:
         items = page.trim(items)
@@ -98,11 +117,14 @@ def grid(table_id: int, db: Database, page=None):
     # The selected column ids already belong to this table. Filtering the live
     # pointers first also avoids a poor join plan just after a large import.
     row_filter = True
-    if page and page.limit:
-        row_filter = Cell.row_id.in_(rows)
+    # A filtered legacy grid may exceed the PostgreSQL bind parameter limit.
+    # Bind one array for exactly the rows read above, even on a concurrent edit.
+    selected_ids = list(rows) if definition or (page and page.limit) else None
+    if selected_ids is not None:
+        row_filter = Cell.row_id == any_(selected_ids)
     elif page and page.offset:
         row_filter = Cell.row_id >= items[0].id if items else False
-    weak = rejected(db, table_id, rows if page and page.limit else None)
+    weak = rejected(db, table_id, selected_ids)
     for row, col, value, result, kind, proof in db.execute(
         select(
             Cell.row_id,
