@@ -412,6 +412,7 @@ export default function Home() {
             tableId={id}
             imported={(result) => open(result.table_id, result)}
             clearError={() => setError("")}
+            account={{ menu, open: () => setMenu(true) }}
           />
         )}
         {table && page === "Add column" && (

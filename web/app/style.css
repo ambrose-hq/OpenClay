@@ -328,8 +328,10 @@ input[type="file"] {
   font-size: var(--t-h3);
   white-space: nowrap;
 }
+/* Narrow enough that a long table name leaves the bar on one line. */
 .top > select {
-  max-width: 16rem;
+  max-width: 10.5rem;
+  text-overflow: ellipsis;
 }
 nav {
   display: flex;
