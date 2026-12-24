@@ -211,7 +211,7 @@ def control(
             run.budget = limits.budget
             run.scope = {**run.scope, **limits.model_dump(mode="json")}
         run.status = "running"
-        if not db.scalar(
+        if "columns" in run.checkpoint or not db.scalar(
             select(Job.id).filter_by(run_id=run_id, status="pending").limit(1)
         ):
             enqueue(db, run)

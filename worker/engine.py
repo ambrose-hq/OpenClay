@@ -265,8 +265,9 @@ def work_one(db: Session, execute=evaluate):
 
 def process_job(db, job, execute):
     run = db.get(Run, job.run_id)
-    state = run.checkpoint.copy()
-    planned = run.scope["stages"][state["stage"]]
+    planned = next(
+        stage for stage in run.scope["stages"] if stage["id"] == job.column_id
+    )
     row = db.get(Row, job.row_id)
     column = db.get(Column, job.column_id)
     meter = Meter(db, run, job)
@@ -379,18 +380,28 @@ def finish(db, run, job, cost, pause=None, memory_hit=False):
         state["memory_hits"] = state.get("memory_hits", 0) + 1
     state[job.status] += 1
     state.update(spent=str(Decimal(state["spent"]) + cost))
-    if run.status == "running" and state["sampled"] < run.scope["sample_size"]:
-        state["sampled"] += 1
-        state["bad"] += int(job.status in ("failed", "unsupported"))
+    if "columns" in state:
+        key = str(job.column_id)
+        cursor = state["columns"][key].copy()
+        state["columns"] = {**state["columns"], key: cursor}
+        cursor["pending"] -= 1
+        drained = cursor["pending"] == 0
+    else:
+        # In-flight jobs created before per-column checkpoints.
+        cursor = state
+        drained = not db.scalar(
+            select(Job.id).filter_by(run_id=run.id, status="pending").limit(1)
+        )
+    if cursor["sampled"] < run.scope["sample_size"]:
+        cursor["sampled"] += 1
+        cursor["bad"] += int(job.status in ("failed", "unsupported"))
         if (
-            state["sampled"] == run.scope["sample_size"]
-            and state["bad"] / state["sampled"] > run.scope["failure_threshold"]
+            cursor["sampled"] == run.scope["sample_size"]
+            and cursor["bad"] / cursor["sampled"] > run.scope["failure_threshold"]
         ):
             end_run(db, run, state, pause_reason="early stop")
     run.checkpoint = state
-    db.flush()
-    if run.status == "running" and not db.scalar(
-        select(Job.id).filter_by(run_id=run.id, status="pending").limit(1)
-    ):
+    if run.status == "running" and drained:
         enqueue(db, run)
+    db.flush()
     return True
