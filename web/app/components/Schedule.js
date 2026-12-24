@@ -1,0 +1,236 @@
+import { useEffect, useState } from "react";
+import api from "../lib/api";
+import { money, show, when } from "../lib/format";
+import { alertRule, readRule } from "../lib/outreach";
+import styles from "./Outreach.module.css";
+
+const ALERTS = [
+  ["any", "Any answer changes"],
+  ["yes", "An answer becomes yes"],
+  ["no", "An answer becomes no"],
+  ["above", "A number goes above"],
+  ["below", "A number falls below"],
+  ["formula", "A formula is true"],
+];
+
+export default function Schedule({ table, tableId, act, inspect }) {
+  const base = "/v1/tables/" + tableId;
+  // undefined while loading, null when there is no schedule
+  const [schedule, setSchedule] = useState();
+  const [alerts, setAlerts] = useState([]);
+  async function load() {
+    setAlerts(await api(base + "/alerts?limit=100"));
+    setSchedule(
+      await api(base + "/schedule").catch((error) => {
+        if (error.message !== "Unknown schedule") throw error;
+        return null;
+      }),
+    );
+  }
+  useEffect(() => {
+    act(load);
+  }, []);
+  if (schedule === undefined) return null;
+  return (
+    <section>
+      <h2>Schedule and alerts</h2>
+      {schedule && (
+        <div className="notice">
+          <span>
+            Checks this table {schedule.frequency}. Next check{" "}
+            {when(schedule.next_run)}, up to{" "}
+            {money(schedule.budget)}.
+          </span>
+          <button
+            onClick={() =>
+              confirm("Stop checking this table?") &&
+              act(async () => {
+                await api(base + "/schedule", null, "DELETE");
+                await load();
+              })
+            }
+          >
+            Stop
+          </button>
+        </div>
+      )}
+      <div className={styles.split}>
+        <Plan
+          key={schedule?.next_run}
+          table={table}
+          tableId={tableId}
+          schedule={schedule}
+          save={(body) =>
+            act(async () => {
+              await api(base + "/schedule", body, "PUT");
+              await load();
+            })
+          }
+        />
+        <div>
+          <h3>What changed</h3>
+          {!alerts.length && (
+            <p className={styles.empty}>
+              Changes found by a scheduled check appear here. Owners can also
+              get them in Slack, under Integrations in the account menu.
+            </p>
+          )}
+          <ul className={styles.rows}>
+            {alerts.map((a) => {
+              const row = table.rows.find((r) => r.id === a.row_id);
+              const column = table.columns.find((c) => c.id === a.column_id);
+              if (!row || !column) return null;
+              return (
+                <li key={a.id}>
+                  <span>
+                    <strong>{row.inputs[table.fields[0]]}</strong> {column.name}
+                    <br />
+                    <s>{show(a.old)}</s> {show(a.new)}
+                  </span>
+                  <small>{new Date(a.created_at).toLocaleDateString()}</small>
+                  <button onClick={() => inspect(row, column)}>
+                    See proof
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Plan({ table, tableId, schedule, save }) {
+  const [chosen, setChosen] = useState(schedule?.column_ids ?? []);
+  const [rule, setRule] = useState(readRule(schedule?.alert_if));
+  const [cost, setCost] = useState(null);
+  const run = table.run;
+  useEffect(() => {
+    let current = true;
+    setCost(null);
+    api("/tables/" + tableId + "/runs/estimate", {
+      column_ids: chosen,
+      refresh_before: new Date().toISOString(),
+    })
+      .then((result) => current && setCost(result))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [chosen]);
+  const number = rule.kind === "above" || rule.kind === "below";
+  return (
+    <form
+      className={styles.form}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const { frequency, budget, cell_budget } = Object.fromEntries(
+          new FormData(e.currentTarget),
+        );
+        save({
+          frequency,
+          budget,
+          cell_budget,
+          column_ids: chosen,
+          alert_if: alertRule(rule.kind, rule.text),
+        });
+      }}
+    >
+      <label>
+        Check for changes
+        <select
+          name="frequency"
+          defaultValue={schedule?.frequency ?? "weekly"}
+        >
+          <option value="daily">Every day</option>
+          <option value="weekly">Every week</option>
+        </select>
+      </label>
+      <fieldset className={styles.choice}>
+        <legend>Columns to check</legend>
+        <label>
+          <input
+            type="checkbox"
+            checked={!chosen.length}
+            onChange={() => setChosen([])}
+          />
+          All of them
+        </label>
+        {table.columns.map((c) => (
+          <label key={c.id}>
+            <input
+              type="checkbox"
+              checked={chosen.includes(c.id)}
+              onChange={(e) =>
+                setChosen(
+                  e.target.checked
+                    ? [...chosen, c.id]
+                    : chosen.filter((id) => id !== c.id),
+                )
+              }
+            />
+            {c.name}
+          </label>
+        ))}
+      </fieldset>
+      <label>
+        Most to spend each time ($)
+        <input
+          type="number"
+          name="budget"
+          min="0"
+          step="any"
+          required
+          defaultValue={Number(schedule?.budget ?? run?.budget ?? 0)}
+        />
+        {cost && (
+          <small>
+            {cost.estimated_cost === null
+              ? "The cost can’t be estimated, because some columns have no set price."
+              : `Checking every answer again costs about ${money(cost.estimated_cost)}.`}
+          </small>
+        )}
+      </label>
+      <label>
+        Most to spend on one answer ($)
+        <input
+          type="number"
+          name="cell_budget"
+          min="0"
+          step="any"
+          required
+          defaultValue={Number(schedule?.cell_budget ?? run?.cell_budget ?? 0)}
+        />
+      </label>
+      <label>
+        Tell me when
+        <select
+          value={rule.kind}
+          onChange={(e) => setRule({ kind: e.target.value, text: "" })}
+        >
+          {ALERTS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {(number || rule.kind === "formula") && (
+        <label>
+          {number ? "Number" : "Formula, using old and new"}
+          <input
+            type={number ? "number" : "text"}
+            step="any"
+            required
+            maxLength={900}
+            placeholder={number ? "200" : "old < 100 and new >= 100"}
+            value={rule.text}
+            onChange={(e) => setRule({ ...rule, text: e.target.value })}
+          />
+        </label>
+      )}
+      <button>{schedule ? "Save changes" : "Start checking"}</button>
+    </form>
+  );
+}

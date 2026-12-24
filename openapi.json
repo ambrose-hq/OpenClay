@@ -11904,7 +11904,7 @@
     },
     "/v1/tables/{table_id}/alerts": {
       "get": {
-        "description": "Read change alerts newest first with links to the row, column and run.",
+        "description": "Read change alerts newest first with the old and new answers and links to the row, column and run.",
         "operationId": "change_alerts",
         "parameters": [
           {

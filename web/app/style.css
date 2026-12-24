@@ -854,7 +854,6 @@ dialog[open]::backdrop {
   }
   nav {
     flex-wrap: wrap;
-    justify-content: space-between;
     width: calc(100% + var(--s4));
     margin-inline: calc(var(--s2) * -1);
   }

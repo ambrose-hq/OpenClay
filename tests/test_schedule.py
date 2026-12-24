@@ -50,7 +50,8 @@ def test_paid_refresh_only_when_stale_and_notify(client, db, monkeypatch):
     assert len(seen) == 2
     event = db.scalar(select(Event).filter_by(type="alert.raised"))
     assert event.payload["column_id"] == col and event.payload["table_id"] == t
-    assert len(client.get(f"/v1/tables/{t}/alerts").json()) == 1
+    (alert,) = client.get(f"/v1/tables/{t}/alerts").json()
+    assert (alert["old"], alert["new"]) == (1, 2)
     assert client.delete(path).status_code == 204
     assert not tick(db, due + timedelta(days=2))
 
