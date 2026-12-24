@@ -24,3 +24,8 @@ Run the column to update it. A change to the matching result or proof marks
 the previous answer outdated. History includes `change.lookup.source_evidence_ids`
 and row-local copies of the supporting evidence at zero cost. These links
 stay in one workspace and cannot be exported in portable recipes.
+
+GET `/v1/tables/{id}/columns/{column_id}/dependencies` lists each consuming
+lookup under `lookups` with `table_id`, `table_name`, `column_id` and
+`column_name`. Remove these lookups before deleting a match or value column.
+A blocked deletion returns 409.
