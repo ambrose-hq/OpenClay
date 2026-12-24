@@ -79,7 +79,7 @@ def crossings(spec, params, details):
                 return formula_value(trial, {**context, name: n})
 
             left, right = at(-math.inf), at(math.inf)
-            if left == right:
+            if left is None or right is None or left == right:
                 continue
             exact = at(observed)
             direction = 1 if row["after"] == left else -1

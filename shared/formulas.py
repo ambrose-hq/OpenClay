@@ -43,31 +43,57 @@ def parse(formula):
     return tree.body, {n.id for n in nodes if isinstance(n, ast.Name)}
 
 
-def formula_value(formula, values):
+def formula_value(formula, values) -> bool | None:
+    """Return None if missing facts can still change the answer."""
+
     def read(node):
         match node:
             case ast.Name(id=name):
-                return values[name]
+                return values.get(name)
             case ast.List(elts=items):
-                return [read(item) for item in items]
+                parts = [read(item) for item in items]
+                return None if any(item is None for item in parts) else parts
             case ast.Constant(value=v):
                 return v
             case ast.UnaryOp(op=ast.Not(), operand=item):
-                return not read(item)
+                value = read(item)
+                return None if value is None else not value
             case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=v)) if type(
                 v
             ) in (int, float):
                 return -v
             case ast.BoolOp(op=op, values=items):
-                return (all if isinstance(op, ast.And) else any)(read(x) for x in items)
+                decisive = isinstance(op, ast.Or)
+                unknown = False
+                for item in items:
+                    value = read(item)
+                    if value is None:
+                        unknown = True
+                    elif bool(value) == decisive:
+                        return decisive
+                return None if unknown else not decisive
             case ast.Compare(left=first, ops=ops, comparators=others):
                 previous = read(first)
+                unknown = False
                 for op, other in zip(ops, others, strict=True):
                     value = read(other)
-                    if not OPS[type(op)](previous, value):
+                    if previous is None or value is None:
+                        unknown = True
+                    elif not OPS[type(op)](previous, value):
                         return False
                     previous = value
-                return True
+                return None if unknown else True
         raise ValueError("Unsupported formula")
 
-    return bool(read(parse(formula)[0]))
+    result = read(parse(formula)[0])
+    return None if result is None else bool(result)
+
+
+def partial_answer(spec, params, facts):
+    """Only a deterministic formula can settle a row with absent dependencies."""
+    if "formula" in spec:
+        try:
+            return formula_value(spec["formula"], {**facts, **params})
+        except (ValueError, TypeError):
+            pass
+    return None
