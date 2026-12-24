@@ -104,11 +104,26 @@ def batches(items):
     return [items[i : i + BATCH] for i in range(0, len(items), BATCH)]
 
 
+def weak(row, column):
+    """True when the checker rejected the proof behind this answer. Never send those on."""
+    return int(column) in row.get("weak", ())
+
+
+def left_out(grid, only):
+    """Count the rows that pass `only` on nothing but rejected proof."""
+    ids = {c["name"]: str(c["id"]) for c in grid["columns"]}
+    return sum(
+        row["values"].get(ids[only]) is True and weak(row, ids[only])
+        for row in grid["rows"]
+    ) if only else 0
+
+
 def answered(row, ids, mapping):
-    """Yield each mapped field that has an answer. Sending a blank would clear the CRM's own value."""
+    """Yield each mapped field that has an answer we can stand behind. Sending a
+    blank would clear the CRM's own value."""
     for column, field in mapping.items():
         value = row["values"].get(ids[column])
-        if value is not None and value != "" and value != []:
+        if value is not None and value != "" and value != [] and not weak(row, ids[column]):
             yield field, value
 
 
@@ -128,7 +143,7 @@ def records(grid, mapping, domain_field, only=None):
         raise HubSpotError("Unknown columns: " + ", ".join(sorted(unknown)))
     result = {}
     for row in grid["rows"]:
-        if only and row["values"].get(ids[only]) is not True:
+        if only and (row["values"].get(ids[only]) is not True or weak(row, ids[only])):
             continue
         domain = clean(str(row["inputs"].get(domain_field) or ""))
         if not domain:
@@ -169,6 +184,7 @@ def push(hubspot, grid, mapping, domain_field="domain", only=None, create_proper
         "updated": len(updates),
         "created": len(creates),
         "created_properties": created_properties,
+        "left_out": left_out(grid, only),
     }
 
 
