@@ -60,6 +60,38 @@ export function buildRequest(form) {
   return request;
 }
 
+/** What the form shows for a saved request. The reverse of buildRequest. */
+export function requestForm({ url, method = "GET", headers = {}, body }) {
+  const form = { method, auth: "none", authName: "", key: "" };
+  const key = `{{secret.${keyName(website(url))}}}`;
+  const others = [];
+  for (const [name, value] of Object.entries(headers))
+    if (form.auth === "none" && value === "Bearer " + key)
+      Object.assign(form, { auth: "bearer" });
+    else if (form.auth === "none" && value === key)
+      Object.assign(form, { auth: "header", authName: name });
+    else others.push(`${name}: ${value}`);
+  const [address, hash] = url.split("#");
+  const [path, query = ""] = address.split(/\?(.*)/s);
+  const parts = query.split("&");
+  const at = parts.findIndex((part) => part.endsWith("=" + key));
+  form.url = url;
+  if (form.auth === "none" && at >= 0) {
+    form.auth = "address";
+    form.authName = decodeURIComponent(
+      parts[at].slice(0, -key.length - 1).replace(/\+/g, " "),
+    );
+    parts.splice(at, 1);
+    form.url =
+      path +
+      (parts.length ? "?" + parts.join("&") : "") +
+      (hash ? "#" + hash : "");
+  }
+  form.headers = others.join("\n");
+  form.body = body == null ? "" : JSON.stringify(body, null, 2);
+  return form;
+}
+
 /** Put a column's placeholder where the cursor was. */
 export const insertAt = (text, at, name) =>
   text.slice(0, at) + `{{${name}}}` + text.slice(at);

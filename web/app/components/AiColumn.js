@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { buildAi, columnName, example, KINDS } from "../lib/ai";
+import { aiForm, buildAi, columnName, example, KINDS } from "../lib/ai";
 import api from "../lib/api";
 import { insertAt } from "../lib/http";
 import styles from "./AiColumn.module.css";
@@ -8,9 +8,11 @@ import TriedAnswers from "./TriedAnswers";
 const TRIED = 3;
 
 /** Let a model write a column from what the table already holds. */
-export default function AiColumn({ act, table, tableId, added }) {
+export default function AiColumn({ act, table, tableId, added, editing }) {
   const base = `/v1/tables/${tableId}/ai`;
-  const names = [...table.fields, ...table.columns.map((c) => c.name)];
+  const names = [...table.fields, ...table.columns.map((c) => c.name)].filter(
+    (n) => n !== editing?.name,
+  );
   const [form, setForm] = useState({
     name: "",
     kind: "text",
@@ -20,6 +22,7 @@ export default function AiColumn({ act, table, tableId, added }) {
     highest: "100",
     provider: "",
     model: "",
+    ...(editing && aiForm(editing.definition)),
   });
   const [tried, setTried] = useState();
   const cursor = useRef(0);
@@ -44,17 +47,26 @@ export default function AiColumn({ act, table, tableId, added }) {
   function add(e) {
     e.preventDefault();
     act(async () => {
-      const name = columnName(form.name);
+      const name = editing?.name || columnName(form.name);
       if (!name) throw new Error("Start the column name with a letter.");
-      await api(base, { ...buildAi(form, names), name });
+      const body = { ...buildAi(form, names), name };
+      if (editing) await api(`${base}/${editing.id}`, body, "PUT");
+      else await api(base, body);
       await added();
     });
   }
 
+  if (editing && !aiForm(editing.definition))
+    return (
+      <p>
+        This column was set up in a way this form cannot show, so change it
+        where it was made.
+      </p>
+    );
   return (
     <div className={styles.split}>
       <form className={styles.form} onSubmit={add}>
-        <h2>Let AI write a column</h2>
+        <h2>{editing ? "What it does" : "Let AI write a column"}</h2>
         <p>
           It works only from the columns you insert. To look something up on the
           web, add a research column first.
@@ -130,15 +142,17 @@ export default function AiColumn({ act, table, tableId, added }) {
             </label>
           </>
         )}
-        <label className={styles.whole}>
-          Column name
-          <input
-            required
-            maxLength={63}
-            placeholder="Opening line"
-            {...text("name")}
-          />
-        </label>
+        {!editing && (
+          <label className={styles.whole}>
+            Column name
+            <input
+              required
+              maxLength={63}
+              placeholder="Opening line"
+              {...text("name")}
+            />
+          </label>
+        )}
         <details className={styles.whole}>
           <summary>Choose the AI model</summary>
           <div>
@@ -167,7 +181,9 @@ export default function AiColumn({ act, table, tableId, added }) {
             Try it on {Math.min(TRIED, table.rows.length) || "a"}{" "}
             {table.rows.length === 1 ? "row" : "rows"}
           </button>
-          <button className={tried ? "primary" : undefined}>Add column</button>
+          <button className={tried ? "primary" : undefined}>
+            {editing ? "Save changes" : "Add column"}
+          </button>
         </div>
       </form>
       {tried && (

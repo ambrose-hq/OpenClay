@@ -81,3 +81,31 @@ def test_delete_keeps_memory_and_scopes_history(client, db, monkeypatch):
     with pytest.raises(DBAPIError), db.begin_nested():
         db.execute(delete(CellRunEvidence))
     assert run(client, db, sheet(client, db)[0])["memory_hits"] == 1
+
+
+def test_list_shows_what_each_column_does(client, db):
+    table, fact, fit, _ = setup(client)
+    path = f"/v1/tables/{table}"
+    text = {"name": "size", "formula": 'IF({{employees}} > 100, "Big", "Small")'}
+    made = client.post(path + "/calculated", json={**text, "value_type": "string"})
+    assert made.status_code == 201, made.text
+    client.patch(f"{path}/columns/{made.json()['id']}", json={"position": 0})
+    client.patch(f"{path}/columns/{fact['id']}", json={"hidden": True})
+    size, staff, rule = client.get(path + "/columns").json()
+    assert size["source"] == "calculated" and size["definition"]["name"] == "size"
+    assert staff["hidden"] and staff["definition"]["prompt"]
+    assert rule["kind"] == "reasoning" and rule["segments"] == []
+    # What is listed can be sent straight back to change the column.
+    for column, where in (
+        (staff, "columns"),
+        (rule, "columns"),
+        (size, "calculated"),
+    ):
+        url = f"{path}/{where}/{column['id']}"
+        saved = client.put(url, json=column["definition"])
+        assert saved.status_code == 200, saved.text
+    assert client.get(path + "/columns").json() == [size, staff, rule]
+    first = client.get(path + "/columns?limit=1")
+    assert len(first.json()) == 1 and first.headers["X-Next-Offset"] == "1"
+    assert client.get("/v1/tables/999999/columns").status_code == 404
+    assert client.get(path).json()["key_field"] in client.get(path).json()["fields"]

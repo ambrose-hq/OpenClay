@@ -9,9 +9,12 @@ from sqlalchemy import select
 
 from api.auth import Database
 from api.columns import Name, editable, version
+from api.contracts import ColumnSettings
+from api.paging import Paging
+from api.recipe_files import portable
 from api.table_history import clear_history
 from shared.http_column import renamed
-from shared.models import Column, Schedule, TableView
+from shared.models import Column, Schedule, Table, TableView
 from shared.workspaces import recipe_spec
 
 router = APIRouter(prefix="/v1/tables/{table_id}/columns")
@@ -34,6 +37,39 @@ def columns(db, table_id, column_id):
     if target is None:
         raise HTTPException(404, "Unknown column")
     return items, target
+
+
+@router.get("", response_model=list[ColumnSettings])
+def list_columns(table_id: int, db: Database, page: Paging):
+    """List a table's columns in order, with what each one does. Keys are never included."""
+    if not db.get(Table, table_id, populate_existing=True):
+        raise HTTPException(404, "Unknown table")
+    items = db.scalars(
+        page.query(
+            select(Column)
+            .filter_by(table_id=table_id)
+            .order_by(Column.position.asc().nulls_last(), Column.id)
+        )
+    ).all()
+    return [
+        {
+            "id": c.id,
+            "name": c.name,
+            "kind": c.kind,
+            "hidden": c.hidden,
+            "segments": [r["segment"] for r in c.segment_rules],
+            "source": recipe_spec(db, c.recipe_version_hash).get("source"),
+            "definition": definition(db, c),
+        }
+        for c in page.trim(items)
+    ]
+
+
+def definition(db, column):
+    try:
+        return portable(db, column.name, column.recipe_version_hash, column.params)
+    except HTTPException:  # An early kind of column that recipes cannot hold.
+        return None
 
 
 def references(db, items, target):
