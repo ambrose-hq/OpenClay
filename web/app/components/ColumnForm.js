@@ -9,6 +9,8 @@ export default function ColumnForm({ table, save, simulate, propose }) {
     table.columns.find((c) => c.kind === "reasoning")?.name || "",
   );
   const [source, setSource] = useState("input");
+  const [check, setCheck] = useState(true);
+  const web = research && source === "web";
   return (
     <form
       className={simulate ? "wide" : undefined}
@@ -19,6 +21,7 @@ export default function ColumnForm({ table, save, simulate, propose }) {
           data.depends_on = data.depends_on.split(",").map((v) => v.trim());
         if (!data.model) delete data.model;
         if (!data.provider) delete data.provider;
+        if (web) data.checker = check;
         save(research ? "research" : "reasoning", data);
       }}
     >
@@ -118,7 +121,7 @@ export default function ColumnForm({ table, save, simulate, propose }) {
               <input name="depends_on" required placeholder="employees" />
             </label>
           )}
-          {(!research || source === "web") && (
+          {(!research || web) && (
             <>
               <label>
                 Provider
@@ -135,6 +138,25 @@ export default function ColumnForm({ table, save, simulate, propose }) {
               </label>
             </>
           )}
+        </>
+      )}
+      {web && (
+        <>
+          <fieldset>
+            <label>
+              <input
+                type="checkbox"
+                checked={check}
+                onChange={(e) => setCheck(e.target.checked)}
+                aria-describedby="check-help"
+              />
+              Check the proof
+            </label>
+          </fieldset>
+          <p id="check-help">
+            A second model call judges whether each quote supports the answer.
+            It adds a small cost for each row.
+          </p>
         </>
       )}
       {simulate && (

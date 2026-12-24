@@ -545,8 +545,14 @@ and quote to a separate model call. This uses the selected model and the
 same run, cell and workspace limits. Test mode uses a synthetic verdict.
 Read `evidence[].check` in cell history for the flag, reason, provider, model
 and checker cost. A negative or malformed verdict flags the answer for review.
-The original result and quote stay visible. A check evaluates support in
-the supplied quote and does not establish that the source is correct.
+The table then labels it “weak proof”, along with any rule that uses it, and does
+not highlight it as a match. Open the answer to read the checker's reason. The
+original result and quote stay visible.
+
+In **Add column**, web research has a **Check the proof** box. It starts ticked.
+Untick it to save the cost. An answer without the label may never have been
+checked. A check evaluates support in the supplied quote and does not establish
+that the source is correct.
 
 ### Scheduled refreshes
 

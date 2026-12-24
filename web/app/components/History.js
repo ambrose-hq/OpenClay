@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
 import { changeText, parseAnswer } from "../lib/answers";
-import { money, show, verdict } from "../lib/format";
+import { checkText, money, rejected, show, verdict } from "../lib/format";
 import styles from "./History.module.css";
 
 const plain = (value) =>
   value === true ? "Yes" : value === false ? "No" : show(value);
+
+const Weak = () => (
+  <p className={styles.notice}>
+    Weak proof: the checker did not accept a quote behind this answer.
+  </p>
+);
 
 function Evidence({ items }) {
   return items.map((e, i) => (
@@ -17,6 +23,11 @@ function Evidence({ items }) {
         </a>
       ) : (
         <span>{e.url.replace(/^input:/, "Imported field: ")}</span>
+      )}
+      {checkText(e) && (
+        <span className={e.check?.flagged ? styles.rejected : undefined}>
+          {checkText(e)}
+        </span>
       )}
     </blockquote>
   ));
@@ -110,6 +121,7 @@ export default function History({ base, row, column, title, changed, close }) {
   const current = history?.find((h) => h.current);
   const past = history?.filter((h) => !h.current) || [];
   const corrected = current?.change?.kind === "user_correction";
+  const weak = !!current && rejected(current.evidence);
   return (
     <dialog ref={ref} onClose={close} className={styles.drawer}>
       <header className={styles.head}>
@@ -125,7 +137,7 @@ export default function History({ base, row, column, title, changed, close }) {
         <section className={styles.current}>
           <p
             className={styles.value}
-            data-answer={verdict(column, current?.value)}
+            data-answer={verdict(column, current?.value, weak)}
             data-stale={row.outdated.includes(column.id) || undefined}
           >
             {current ? plain(current.value) : "No answer yet"}
@@ -140,11 +152,12 @@ export default function History({ base, row, column, title, changed, close }) {
             </p>
           )}
           {row.outdated.includes(column.id) && (
-            <p className={styles.outdated}>
+            <p className={styles.notice}>
               Out of date: a fact behind this answer changed. Update it from the
               table.
             </p>
           )}
+          {weak && <Weak />}
           {current && <Evidence items={current.evidence} />}
           {editing ? (
             <CorrectionForm
@@ -211,6 +224,7 @@ export default function History({ base, row, column, title, changed, close }) {
                 {h.model || "No model used"} · {money(h.cost)}
                 {h.rule !== "default" && ` · Rule: ${h.rule}`}
               </p>
+              {rejected(h.evidence) && <Weak />}
               <Evidence items={h.evidence} />
             </details>
           ))}
