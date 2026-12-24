@@ -8,11 +8,13 @@ from api.auth import router as auth
 from api.blame import router as blame
 from api.builder import router as builder
 from api.clay import router as clay
+from api.column_groups import router as column_groups
 from api.column_layout import router as column_layout
 from api.columns import router as columns
 from api.companies import router as companies
 from api.company_search import router as company_search
 from api.corrections import router as corrections
+from api.crm_import import router as crm_import
 from api.csv_io import router
 from api.emails import mailbox, unsubscribe
 from api.emails import router as emails
@@ -65,6 +67,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
 for resource in (
     ask,
+    column_groups,
     column_layout,
     http_columns,
     http_keys,
@@ -72,6 +75,7 @@ for resource in (
     rows,
     views,
     corrections,
+    crm_import,
     team,
     similar,
     reports,

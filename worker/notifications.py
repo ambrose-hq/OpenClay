@@ -19,7 +19,10 @@ def message(event):
         text = f"Run {data.get('run_id')} finished. {data.get('done', 0)} completed, {data.get('failed', 0)} failed."
     else:
         text = "Alert raised."
-        if isinstance(data.get("alert_id"), int):
+        if data.get("signal") in ("funding", "hiring", "news", "job_change"):
+            kind = data["signal"].replace("_", " ").capitalize()
+            text = f"{kind} signal on row {data['row_id']}, column {data['column_id']}. Observed {data['observed_at'][:10]}."
+        elif isinstance(data.get("alert_id"), int):
             text = f"Alert {data['alert_id']} raised."
     if isinstance(data.get("table_id"), int):
         text += f" Table {data['table_id']}."
