@@ -32,9 +32,18 @@ def team(client, db, monkeypatch):
 ROOT = "/v1/integrations"
 CREDS = {
     "hubspot": {"token": "pat-test"},
-    "salesforce": {"instance_url": ORG, "token": "sf-test"},
+    "salesforce": {
+        "instance_url": ORG,
+        "client_id": "sf-app-key",
+        "client_secret": "sf-app-secret",
+    },
     "slack": {"webhook_url": HOOK},
 }
+
+
+@pytest.fixture(autouse=True)
+def salesforce_sign_in(monkeypatch):
+    monkeypatch.setattr(salesforce, "sign_in", lambda **_: (ORG, "sf-test"))
 
 
 def save(client, provider, **extra):
@@ -109,7 +118,11 @@ def test_secrets_never_echo(client, team, monkeypatch):
     _, t, *_ = team
     for provider, body in [
         ("slack", {"webhook_url": "https://other.example/secret-path"}),
-        ("salesforce", {"token": "sensitive", "instance_url": "https://bad.example"}),
+        (
+            "salesforce",
+            CREDS["salesforce"]
+            | {"client_secret": "sensitive", "instance_url": "https://a.b/secret-path"},
+        ),
         ("hubspot", {"token": {"raw": "sensitive"}}),
     ]:
         r = client.put(ROOT + "/" + provider, json=body)
@@ -221,3 +234,44 @@ def test_partial_salesforce_failures_hide_credentials(client, team, monkeypatch)
     )
     assert result.is_success and "[redacted]" in result.text
     assert "sf-test" not in result.text and ORG not in result.text
+
+
+def test_salesforce_sign_in_is_checked_and_renewed(client, team, monkeypatch):
+    _, t, *_ = team
+    calls = []
+
+    def sign_in(**fields):
+        calls.append(fields)
+        if fields["client_secret"] == "wrong-one":
+            raise salesforce.SignInError("Not accepted")
+        return ORG, f"token-{len(calls)}"
+
+    monkeypatch.setattr(salesforce, "sign_in", sign_in)
+    refused = client.put(
+        ROOT + "/salesforce", json=CREDS["salesforce"] | {"client_secret": "wrong-one"}
+    )
+    assert refused.status_code == 422 and refused.json()["detail"] == "Not accepted"
+    assert client.get(ROOT).json() == []
+    save(client, "salesforce")
+    used = []
+    fake = FakeOrg([])
+    crm = org(fake)
+
+    def connect(url, token):
+        used.append(token)
+        return crm
+
+    monkeypatch.setattr(salesforce, "Salesforce", connect)
+    # The first push closes its client, so later ones only need the new token.
+    monkeypatch.setattr(crm.client, "close", lambda: None)
+    path = f"/v1/tables/{t}/push/salesforce"
+    for _ in range(2):
+        assert client.post(path, json={"mapping": {"fit": "Fit__c"}}).is_success
+    assert used == ["token-3", "token-4"]
+
+    def refuse(**_):
+        raise salesforce.SignInError("Not accepted")
+
+    monkeypatch.setattr(salesforce, "sign_in", refuse)
+    failed = client.post(path, json={"mapping": {"fit": "Fit__c"}})
+    assert failed.status_code == 502 and failed.json()["detail"] == "Not accepted"
