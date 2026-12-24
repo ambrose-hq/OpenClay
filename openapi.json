@@ -24,6 +24,111 @@
         "title": "AccessKeyInfo",
         "type": "object"
       },
+      "Answer": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/Gap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "partial": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Partial",
+            "type": "array"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "query": {
+            "$ref": "#/components/schemas/ViewQuery"
+          },
+          "read": {
+            "default": 0,
+            "title": "Read",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "test_mode": {
+            "title": "Test Mode",
+            "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "weak": {
+            "default": 0,
+            "title": "Weak",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan",
+          "query",
+          "total",
+          "matched",
+          "cost",
+          "test_mode"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
       "ApiError": {
         "properties": {
           "code": {
@@ -218,6 +323,31 @@
           "budget"
         ],
         "title": "BuildList",
+        "type": "object"
+      },
+      "By": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "direction": {
+            "default": "asc",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "title": "Direction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "title": "By",
         "type": "object"
       },
       "CancelEmails": {
@@ -1272,6 +1402,24 @@
           "body"
         ],
         "title": "FollowUp",
+        "type": "object"
+      },
+      "Gap": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "column",
+          "rows"
+        ],
+        "title": "Gap",
         "type": "object"
       },
       "Grant": {
@@ -2500,6 +2648,104 @@
         "title": "PendingInvite",
         "type": "object"
       },
+      "Plan": {
+        "additionalProperties": false,
+        "description": "All that a model may decide. It never sees or states a total.",
+        "properties": {
+          "answer": {
+            "enum": [
+              "count",
+              "sum",
+              "average",
+              "min",
+              "max",
+              "list",
+              "read",
+              "missing",
+              "unclear"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "maxItems": 12,
+            "title": "Filters",
+            "type": "array"
+          },
+          "follow_up": {
+            "default": false,
+            "title": "Follow Up",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "show": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Show",
+            "type": "array"
+          },
+          "sort": {
+            "items": {
+              "$ref": "#/components/schemas/By"
+            },
+            "maxItems": 4,
+            "title": "Sort",
+            "type": "array"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "Plan",
+        "type": "object"
+      },
       "Predicate": {
         "additionalProperties": false,
         "properties": {
@@ -2538,6 +2784,7 @@
               "gte",
               "lt",
               "lte",
+              "in",
               "blank",
               "filled",
               "failed",
@@ -2557,6 +2804,19 @@
               },
               {
                 "type": "boolean"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "array"
               },
               {
                 "type": "null"
@@ -2791,6 +3051,59 @@
           "mapping"
         ],
         "title": "Push",
+        "type": "object"
+      },
+      "Question": {
+        "additionalProperties": false,
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0.05",
+            "title": "Budget"
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            },
+            "maxItems": 6,
+            "title": "Earlier",
+            "type": "array"
+          },
+          "model": {
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "openai",
+              "anthropic",
+              "adaption"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 1000,
+            "minLength": 2,
+            "pattern": "^[^\\x00]+$",
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "Question",
         "type": "object"
       },
       "Read": {
@@ -3273,6 +3586,69 @@
           "outcome"
         ],
         "title": "Resolution",
+        "type": "object"
+      },
+      "Rule": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "eq",
+              "ne",
+              "contains",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "in",
+              "blank",
+              "filled"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "column",
+          "op"
+        ],
+        "title": "Rule",
         "type": "object"
       },
       "RunInfo": {
@@ -4004,6 +4380,26 @@
           "row_id"
         ],
         "title": "Trial",
+        "type": "object"
+      },
+      "Turn": {
+        "additionalProperties": false,
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/Plan"
+          },
+          "question": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "plan"
+        ],
+        "title": "Turn",
         "type": "object"
       },
       "Upload": {
@@ -13220,6 +13616,131 @@
           }
         ],
         "summary": "Change alerts"
+      }
+    },
+    "/v1/tables/{table_id}/ask": {
+      "post": {
+        "description": "Answer a question with a query over the whole table. Totals are always counted, never written by a model.",
+        "operationId": "ask_table",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional for access keys. Retry an identical write within 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Question"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ask table"
       }
     },
     "/v1/tables/{table_id}/blame": {

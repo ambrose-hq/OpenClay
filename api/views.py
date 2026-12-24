@@ -50,23 +50,27 @@ class Predicate(Target):
         "gte",
         "lt",
         "lte",
+        "in",
         "blank",
         "filled",
         "failed",
         "weak",
         "proven",
     ]
-    value: str | float | bool | None = None
+    value: str | float | bool | list[str | float] | None = None
 
     @model_validator(mode="after")
     def check_operand(self):
+        if (self.op == "in") != isinstance(self.value, list):
+            raise ValueError("Give a list of values to match any of them")
         unary = self.op in {"blank", "filled", "failed", "weak", "proven"}
         if unary != (self.value is None):
             raise ValueError("Check the filter value")
         if self.op in {"failed", "weak", "proven"} and not self.column_id:
             raise ValueError("Only calculated cells have state")
-        if isinstance(self.value, str) and (
-            "\x00" in self.value or len(self.value) > 2000
+        choices = self.value if isinstance(self.value, list) else [self.value]
+        if not 1 <= len(choices) <= 50 or any(
+            isinstance(v, str) and ("\x00" in v or len(v) > 2000) for v in choices
         ):
             raise ValueError("Invalid text filter")
         return self
@@ -138,6 +142,10 @@ def condition(rule, value, result):
         return blank if rule.op == "blank" else ~blank
     if rule.op == "contains":
         return func.strpos(func.lower(value), func.lower(str(rule.value))) > 0
+    if rule.op == "in":
+        words = [v.strip().lower() for v in rule.value if isinstance(v, str)]
+        numbers = [v for v in rule.value if isinstance(v, float)]
+        return func.lower(func.btrim(value)).in_(words) | numeric(value).in_(numbers)
     if isinstance(rule.value, float):
         left, right = numeric(value), rule.value
     else:

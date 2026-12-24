@@ -2,6 +2,7 @@ from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 
+from api.ask import router as ask
 from api.auth import authenticate
 from api.auth import router as auth
 from api.blame import router as blame
@@ -63,6 +64,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
     )
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
 for resource in (
+    ask,
     column_layout,
     http_columns,
     http_keys,

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Account from "./account";
 import AddColumn from "./components/AddColumn";
+import Ask from "./components/Ask";
 import ColumnForm from "./components/ColumnForm";
 import Email from "./components/Email";
 import Grid from "./components/Grid";
@@ -160,7 +161,7 @@ export default function Home() {
         )}
         <nav>
           {[
-            ...(id ? ["Grid", "Add column", "Simulate", ...MORE] : []),
+            ...(id ? ["Grid", "Ask", "Add column", "Simulate", ...MORE] : []),
             "Start a list",
             "Keys",
           ].map((p) => (
@@ -309,6 +310,21 @@ export default function Home() {
               }}
             />
           </>
+        )}
+        {/* Hidden, not removed, so the answers stay while you look at the Grid. */}
+        {table && (
+          <Ask
+            key={id}
+            hidden={page !== "Ask"}
+            act={act}
+            table={table}
+            tableId={id}
+            inspect={(row, column) => setCell({ row, column })}
+            added={async () => {
+              setPage("Grid");
+              await update();
+            }}
+          />
         )}
         {table && page === "Email" && (
           <Email key={id} table={table} tableId={id} act={act} />

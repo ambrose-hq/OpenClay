@@ -78,6 +78,8 @@ export function explain(message, table, sent) {
     return "This preview is out of date or already applied. Preview the change again.";
   if (message === "Empty selection or missing facts. Refresh first")
     return "No rows match that segment, or some facts are missing. Capital letters matter in segment names.";
+  if (message === "Missing provider credential")
+    return "A service this needs has no key yet. Save one on the Keys page first.";
   if (!table || !sent) return message;
   if (message.startsWith("String should match pattern '^[a-zA-Z]")) {
     if (!NAME.test(sent.name)) return badName(sent.name, table);
