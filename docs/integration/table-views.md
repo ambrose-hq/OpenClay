@@ -25,7 +25,9 @@ sort key. Text comparisons ignore case. Numeric operands compare numbers.
 - `failed` selects a column whose last job failed unless the current cell
   was manually corrected. Pending work is excluded.
 - `weak` matches a calculated result backed by flagged evidence, including
-  a dependent formula. Both state filters require a column ID.
+  a dependent formula. Use `proven` for a filled answer without flagged
+  evidence, including a manual correction. Combine it with `eq` and
+  `"value": true` for confirmed matches. All state filters need a column ID.
 
 Save with `POST /v1/tables/{id}/views` using a unique `name` and the `query`
 object. List definitions with GET at the same path. Use PUT with both fields
