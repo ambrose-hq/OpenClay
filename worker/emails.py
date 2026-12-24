@@ -6,13 +6,16 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from shared.credentials import CredentialError
+from shared.inbox import UNREADABLE, answered
 from shared.integrations import decrypt
-from shared.mail import SPACING, UNSURE, build, clock, transmit
+from shared.mail import SPACING, UNSURE, build, cancel, clock, end_threads, transmit
 from shared.models import Email, Mailbox, OptOut, Workspace
 from shared.sandbox import enabled
 from shared.workspaces import workspace_scope
 
 ATTEMPTS = 4
+REPLIED = "They replied, or the email bounced"
+WAITING = "Your mailbox could not be opened to look for a reply. Trying again soon."
 
 
 def ready(now):
@@ -65,6 +68,7 @@ def claim(db):
         .values(status="unknown", reason=UNSURE)
         .execution_options(synchronize_session=False)
     )
+    end_threads(db)
     mailbox = db.scalar(ready(now))
     if mailbox is None:
         return False, None
@@ -99,11 +103,33 @@ def claim(db):
             "mailbox_id": mailbox.id,
             "host": mailbox.host,
             "port": mailbox.port,
+            "imap_host": mailbox.imap_host,
             "username": mailbox.username,
             "password": password,
             "from_name": mailbox.from_name,
             "from_address": mailbox.from_address,
         }
+
+
+def hold(db, job, email, earlier):
+    """Stop a follow-up after an answer. Without a way to know, keep it waiting."""
+    try:
+        stop = answered(
+            job,
+            email.address,
+            earlier[0].attempted_at,
+            [e.message_id for e in earlier],
+        )
+    except UNREADABLE:
+        email.status, email.reason = "queued", WAITING
+        email.next_attempt = clock(db) + timedelta(minutes=30)
+        db.flush()
+        return True
+    if stop:
+        email.status, email.reason = "cancelled", REPLIED
+        db.flush()
+        cancel(db, REPLIED, Email.address == email.address)
+    return stop
 
 
 def attempt(db, job):
@@ -112,20 +138,36 @@ def attempt(db, job):
     )
     if email is None:
         return None
-    status, reason = transmit(
-        job,
+    earlier = []
+    if email.step:
+        earlier = db.scalars(
+            select(Email)
+            .where(Email.thread_id == email.thread_id, Email.step < email.step)
+            .order_by(Email.step)
+        ).all()
+        if hold(db, job, email, earlier):
+            return None
+    message = build(
+        job["from_name"],
+        job["from_address"],
         email.address,
-        build(
-            job["from_name"],
-            job["from_address"],
-            email.address,
-            email.subject,
-            email.body,
-            email.unsubscribe_url,
-        ),
+        email.subject,
+        email.body,
+        email.unsubscribe_url,
+        [e.message_id for e in earlier],
     )
+    status, reason = transmit(job, email.address, message)
     now = clock(db)
     email.status, email.reason, email.attempted_at = status, reason, now
+    email.message_id = message["Message-ID"]
+    if status == "sent" and email.thread_id:
+        following = db.scalar(
+            select(Email).filter_by(
+                thread_id=email.thread_id, step=email.step + 1, status="queued"
+            )
+        )
+        if following:
+            following.next_attempt = now + timedelta(days=following.wait_days)
     if status == "blocked":
         email.status = "queued"
     elif status == "retry":

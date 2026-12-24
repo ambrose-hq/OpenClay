@@ -124,10 +124,21 @@ def server(monkeypatch):
     real = socket.getaddrinfo
 
     def lookup(host, *args, **kwargs):
-        if str(host).endswith(".example.org") or host == "smtp.gmail.com":
+        if str(host).endswith(".example.org") or str(host).endswith(".gmail.com"):
             return [(socket.AF_INET, 1, 6, "", (fake.address, 0))]
         return real(host, *args, **kwargs)
 
+    class Inbox:
+        def __init__(self, host, port, **options):
+            fake.log.append(("imap", host, port))
+
+        def login(self, user, password):
+            fake.log.append(("login", user, password))
+
+        def logout(self):
+            pass
+
+    monkeypatch.setattr("shared.inbox.Inbox", Inbox)
     monkeypatch.setattr(smtplib, "SMTP", SMTP)
     monkeypatch.setattr(smtplib, "SMTP_SSL", SMTPS)
     monkeypatch.setattr(socket, "getaddrinfo", lookup)
@@ -234,6 +245,7 @@ def test_mailbox_is_owner_only_and_hides_the_password(client, db, teams):
     saved = connect(client)
     assert saved.json() == {k: v for k, v in MAILBOX.items() if k != "password"} | {
         "daily_limit": 40,
+        "imap_host": None,
         "error": None,
     }
     assert PASSWORD not in saved.text + client.get("/v1/mailbox").text

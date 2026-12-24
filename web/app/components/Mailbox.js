@@ -28,6 +28,7 @@ export default function Mailbox({ act, mailbox, changed }) {
               "/v1/mailbox",
               {
                 ...rest,
+                imap_host: rest.imap_host || null,
                 ...(gmail && { ...GMAIL, username: rest.from_address }),
                 port: gmail ? GMAIL.port : Number(rest.port),
                 daily_limit: Number(rest.daily_limit),
@@ -107,6 +108,18 @@ export default function Mailbox({ act, mailbox, changed }) {
                 autoComplete="off"
                 defaultValue={mailbox?.username}
               />
+            </label>
+            <label>
+              Incoming mail server, for follow-ups
+              <input
+                name="imap_host"
+                placeholder="imap.example.com"
+                defaultValue={mailbox?.imap_host}
+              />
+              <small>
+                Follow-up emails need it, to stop when someone replies. It uses
+                the same username and password.
+              </small>
             </label>
           </>
         )}

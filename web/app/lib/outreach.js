@@ -65,3 +65,5 @@ export function readRule(formula) {
     ? { kind: rule[0], text: number }
     : { kind: "formula", text: formula };
 }
+
+export const days = (n) => (n === 1 ? "1 day" : n + " days");

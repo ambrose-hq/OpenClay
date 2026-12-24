@@ -13,7 +13,7 @@ from pydantic import (
     Field,
     SecretStr,
 )
-from sqlalchemy import select, text
+from sqlalchemy import null, select, text
 
 from api.auth import Auth, Database, origin
 from api.columns import editable
@@ -22,6 +22,7 @@ from api.keys import KeyRoute
 from api.paging import Paging
 from api.signin import address
 from shared.hashing import content_hash
+from shared.inbox import UNREADABLE, leave, sign_in
 from shared.integrations import decrypt, encrypt
 from shared.mail import (
     SPACING,
@@ -67,17 +68,25 @@ Line = Annotated[str, AfterValidator(one_line)]
 Text = Annotated[str, AfterValidator(plain)]
 
 
-class MailboxSettings(BaseModel):
-    host: str = Field(
+Host = Annotated[
+    str,
+    Field(
         max_length=253,
         pattern=r"(?i)^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$",
-    )
+    ),
+]
+
+
+class MailboxSettings(BaseModel):
+    host: Host
     port: Literal[465, 587]
     username: str = Field(pattern=r"^[!-~]{1,254}$")
     from_address: Annotated[str, Field(max_length=254), AfterValidator(address)]
     from_name: Line = Field(min_length=1, max_length=100)
     postal_address: Text = Field(min_length=1, max_length=500)
     daily_limit: int = Field(40, ge=1, le=200)
+    # Where replies arrive, read over TLS on port 993. Follow-ups need it.
+    imap_host: Host | None = None
 
 
 class NewMailbox(MailboxSettings):
@@ -93,6 +102,7 @@ class MailboxInfo(BaseModel):
     from_name: str
     postal_address: str
     daily_limit: int
+    imap_host: str | None
     error: str | None
 
 
@@ -113,8 +123,14 @@ def read_mailbox(db: Database):
 def save_mailbox(body: NewMailbox, db: Database):
     fields = body.model_dump(exclude={"password"})
     fields["host"] = body.host.lower()
+    if body.imap_host:
+        fields["imap_host"] = body.imap_host.lower()
+    elif fields["host"] == "smtp.gmail.com":
+        fields["imap_host"] = "imap.gmail.com"
     try:
         resolve(fields["host"])
+        if fields["imap_host"]:
+            resolve(fields["imap_host"])
     except (OSError, ValueError):
         raise HTTPException(422, "Choose a public mail server") from None
     wid = workspace_id(db)
@@ -131,8 +147,10 @@ def save_mailbox(body: NewMailbox, db: Database):
         if not re.fullmatch(r"[ -~]{1,1024}", password):
             raise HTTPException(422, "Invalid mailbox password")
         fields["ciphertext"] = encrypt(wid, "smtp", password)
-    elif row is None or any(
-        getattr(row, key) != fields[key] for key in ("host", "port", "username")
+    elif (
+        row is None
+        or any(getattr(row, key) != fields[key] for key in ("host", "port", "username"))
+        or fields["imap_host"] not in (None, row.imap_host)
     ):
         # Never send a saved password to a different server.
         raise HTTPException(422, "Enter the mailbox password")
@@ -170,6 +188,7 @@ def test_mailbox(db: Database) -> dict:
     login = {
         "host": row.host,
         "port": row.port,
+        "imap_host": row.imap_host,
         "username": row.username,
         "password": decrypt(row),
         "from_address": row.from_address,
@@ -191,12 +210,27 @@ def test_mailbox(db: Database) -> dict:
         db.commit()
     if status != "sent":
         raise HTTPException(502, reason)
+    if row.imap_host:
+        try:
+            leave(sign_in(login))
+        except UNREADABLE:
+            raise HTTPException(
+                502,
+                "The test email was sent, but the incoming mail server could not be "
+                "opened. Follow-ups wait until it works",
+            ) from None
     return {"sent": True, "test_mode": False}
 
 
 def person(auth: Auth):
     if auth and auth[1] != "session":
         raise HTTPException(403, "Only a signed-in person can approve emails")
+
+
+class FollowUp(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    wait_days: int = Field(ge=1, le=60)
+    body: Text = Field(min_length=1, max_length=20000)
 
 
 class EmailDraft(BaseModel):
@@ -206,10 +240,17 @@ class EmailDraft(BaseModel):
     subject: Line = Field(min_length=1, max_length=300)
     body: Text = Field(min_length=1, max_length=20000)
     row_ids: list[int] = Field(min_length=1, max_length=500)
+    # Sent in the same thread, each only if nobody replied to the ones before.
+    follow_ups: list[FollowUp] = Field(default_factory=list, max_length=4)
 
 
 class ApprovedEmails(EmailDraft):
     approval: str = Field(min_length=64, max_length=64)
+
+
+class RenderedFollowUp(BaseModel):
+    wait_days: int
+    body: str
 
 
 class RenderedEmail(BaseModel):
@@ -217,6 +258,7 @@ class RenderedEmail(BaseModel):
     to: str
     subject: str
     body: str
+    follow_ups: list[RenderedFollowUp]
 
 
 class SkippedRow(BaseModel):
@@ -260,7 +302,7 @@ def sources(db, table, body):
         allowed |= {"contact.name", "contact.first_name", "contact.title"}
     elif body.recipient_field not in table.input_fields:
         raise HTTPException(422, "Choose an existing recipient field")
-    template = body.subject + "\n" + body.body
+    template = "\n".join([body.subject, body.body, *(f.body for f in body.follow_ups)])
     names = {name.strip() for name in PLACEHOLDER.findall(template)}
     if unknown := sorted(names - allowed):
         raise HTTPException(422, "Unknown placeholder: " + unknown[0])
@@ -274,6 +316,12 @@ def render(db, table, box, body):
     test_mode = enabled(db, lock=True)
     if not test_mode:
         origin()  # Without a public address, unsubscribe links cannot work.
+    if body.follow_ups and not box.imap_host:
+        raise HTTPException(
+            422,
+            "Add your incoming mail server to the mailbox first, "
+            "so follow-ups stop when someone replies",
+        )
     columns, names = sources(db, table, body)
     rows = db.scalars(
         select(Row)
@@ -332,25 +380,30 @@ def render(db, table, box, body):
         shown = {name: words(data.get(name)) for name in names}
         if missing := sorted(name for name in names if not shown[name]):
             return "Missing value for " + ", ".join(missing)
-        subject, message = (
+        subject, *messages = (
             PLACEHOLDER.sub(lambda match: shown[match[1].strip()], part)
-            for part in (body.subject, body.body)
+            for part in (body.subject, body.body, *(f.body for f in body.follow_ups))
         )
-        if "{{" in subject + message:
+        if any("{{" in part for part in (subject, *messages)):
             return "A value contains an unfilled {{placeholder}}"
         if LINE_BREAK.search(subject):
             return "A value in the subject contains a line break"
-        if CONTROL.search(message):
+        if any(CONTROL.search(message) for message in messages):
             return "A value contains characters that are not plain text"
-        if len(subject) > 300 or len(message) > 20000:
+        if len(subject) > 300 or any(len(message) > 20000 for message in messages):
             return "The email is too long"
         chosen.add(to)
+        end = footer(box.postal_address, LINK)
         emails.append(
             {
                 "row_id": row.id,
                 "to": to,
                 "subject": subject,
-                "body": message + footer(box.postal_address, LINK),
+                "body": messages[0] + end,
+                "follow_ups": [
+                    {"wait_days": follow_up.wait_days, "body": message + end}
+                    for follow_up, message in zip(body.follow_ups, messages[1:])
+                ],
             }
         )
         return None
@@ -395,28 +448,44 @@ def send_emails(table_id: int, body: ApprovedEmails, db: Database) -> dict:
     if not result["emails"]:
         raise HTTPException(422, "There are no emails to send")
     test_mode, wid = result["test_mode"], workspace_id(db)
+    now = clock(db) if test_mode else None
+    first_emails, following, count = [], [], 0
     for item in result["emails"]:
         link = LINK if test_mode else unsubscribe_link(origin(), wid, item["to"])
-        # The link is always the last thing in the body.
-        message = item["body"].rsplit(LINK, 1)[0] + link + "\n"
-        db.add(
-            Email(
+        steps = [{"wait_days": None, "body": item["body"]}, *item["follow_ups"]]
+        for step, part in enumerate(steps):
+            identity = [body.subject, body.body] + ([step] if step else [])
+            again = step and not item["subject"].lower().startswith("re:")
+            email = Email(
                 table_id=table_id,
                 row_id=item["row_id"],
-                message_hash=content_hash([body.subject, body.body]),
+                message_hash=content_hash(identity),
                 test_mode=test_mode,
                 address=item["to"],
-                subject=item["subject"],
-                body=message,
+                subject="Re: " + item["subject"] if again else item["subject"],
+                # The link is always the last thing in the body.
+                body=part["body"].rsplit(LINK, 1)[0] + link + "\n",
                 unsubscribe_url=link,
                 status="sent" if test_mode else "queued",
-                attempted_at=clock(db) if test_mode else None,
+                attempted_at=now,
+                step=step,
+                wait_days=part["wait_days"],
             )
-        )
+            if step:
+                email.next_attempt = null()  # None would mean the default, now.
+                following.append((first_emails[-1], email))
+            else:
+                first_emails.append(email)
+            count += 1
+    db.add_all(first_emails)
+    db.flush()
+    for first, email in following:
+        first.thread_id = email.thread_id = first.id
+        db.add(email)
     db.commit()
     return {
-        "queued": 0 if test_mode else len(result["emails"]),
-        "test_sent": len(result["emails"]) if test_mode else 0,
+        "queued": 0 if test_mode else count,
+        "test_sent": count if test_mode else 0,
     }
 
 
@@ -436,6 +505,9 @@ class EmailInfo(BaseModel):
     attempts: int
     created_at: datetime
     attempted_at: datetime | None
+    next_attempt: datetime | None
+    step: int
+    wait_days: int | None
 
 
 @router.get("/tables/{table_id}/emails", response_model=list[EmailInfo])

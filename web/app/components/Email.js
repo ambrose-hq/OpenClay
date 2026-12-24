@@ -4,6 +4,7 @@ import {
   byReason,
   chooseRows,
   contactColumns,
+  days,
   pace,
   yesNoColumns,
 } from "../lib/outreach";
@@ -12,6 +13,7 @@ import styles from "./Outreach.module.css";
 import Sent from "./Sent";
 
 const MOST = 500;
+const MOST_FOLLOW_UPS = 4;
 
 export default function Email({ table, tableId, act }) {
   // undefined while loading, null when no mailbox is connected
@@ -95,16 +97,19 @@ function Write({ table, tableId, act, limit, sent }) {
       left: [],
       subject: "",
       body: "",
+      later: [],
     };
     // Keep an unsent email when someone looks at another page.
     const kept = JSON.parse(sessionStorage.getItem(saved) || "null");
     return kept && recipients.some(([value]) => value === kept.to)
-      ? kept
+      ? { ...empty, ...kept }
       : empty;
   });
   const [preview, setPreview] = useState(null);
   const [at, setAt] = useState(0);
-  const text = useRef();
+  // The message box used last, where a detail is added: -1 is the first email.
+  const writing = useRef(-1);
+  const boxes = useRef({});
   const beside = useRef();
   function change(part) {
     const next = { ...draft, ...part };
@@ -149,6 +154,10 @@ function Write({ table, tableId, act, limit, sent }) {
       : { recipient_field: draft.to.slice(6) }),
     subject: draft.subject,
     body: draft.body,
+    follow_ups: draft.later.map(({ wait_days, body }) => ({
+      wait_days: Number(wait_days),
+      body,
+    })),
     row_ids: chooseRows(table, draft.rows, without),
   });
   function show(without, start = 0) {
@@ -164,15 +173,33 @@ function Write({ table, tableId, act, limit, sent }) {
       setAt(Math.min(start, Math.max(0, result.emails.length - 1)));
     });
   }
+  const changeLater = (i, part) =>
+    change({
+      later: draft.later.map((f, n) => (n === i ? { ...f, ...part } : f)),
+    });
   function insert(name) {
-    const { selectionStart: start, selectionEnd: end } = text.current;
+    const i = draft.later[writing.current] ? writing.current : -1;
+    const box = boxes.current[i];
+    const { selectionStart: start, selectionEnd: end, value } = box;
     const added = `{{${name}}}`;
-    change({ body: draft.body.slice(0, start) + added + draft.body.slice(end) });
+    const body = value.slice(0, start) + added + value.slice(end);
+    if (i < 0) change({ body });
+    else changeLater(i, { body });
     requestAnimationFrame(() => {
-      text.current.focus();
-      text.current.setSelectionRange(start + added.length, start + added.length);
+      box.focus();
+      box.setSelectionRange(start + added.length, start + added.length);
     });
   }
+  const message = (i) => ({
+    ref: (box) => {
+      boxes.current[i] = box;
+    },
+    onFocus: () => {
+      writing.current = i;
+    },
+    required: true,
+    maxLength: 20000,
+  });
   const nameOf = (id) => {
     const row = table.rows.find((r) => r.id === id);
     return row?.inputs[table.fields[0]] || "Row " + id;
@@ -226,14 +253,58 @@ function Write({ table, tableId, act, limit, sent }) {
         <label>
           Message
           <textarea
-            ref={text}
-            required
+            {...message(-1)}
             rows={11}
-            maxLength={20000}
             value={draft.body}
             onChange={(e) => change({ body: e.target.value })}
           />
         </label>
+        {draft.later.map((f, i) => (
+          <fieldset key={i} className={styles.later}>
+            <legend>Follow-up {i + 1}</legend>
+            <label>
+              Days to wait
+              <input
+                type="number"
+                required
+                min="1"
+                max="60"
+                value={f.wait_days}
+                onChange={(e) => changeLater(i, { wait_days: e.target.value })}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                change({ later: draft.later.filter((_, n) => n !== i) })
+              }
+            >
+              Remove
+            </button>
+            <label>
+              Message
+              <textarea
+                {...message(i)}
+                rows={5}
+                value={f.body}
+                onChange={(e) => changeLater(i, { body: e.target.value })}
+              />
+            </label>
+          </fieldset>
+        ))}
+        {draft.later.length < MOST_FOLLOW_UPS && (
+          <div className={styles.actions}>
+            <button
+              type="button"
+              onClick={() =>
+                change({ later: [...draft.later, { wait_days: 3, body: "" }] })
+              }
+            >
+              Add a follow-up
+            </button>
+            {!draft.later.length && <span>Stops when someone replies.</span>}
+          </div>
+        )}
         <div className={styles.details} role="group" aria-label="Add a detail">
           <span>Add a detail from the table</span>
           {details.map((name) => (
@@ -284,6 +355,14 @@ function Write({ table, tableId, act, limit, sent }) {
                 </dd>
               </dl>
               <p>{letter.body}</p>
+              {letter.follow_ups.map((f, i) => (
+                <div key={i}>
+                  <h4>
+                    {days(f.wait_days)} later, if they haven’t replied
+                  </h4>
+                  <p>{f.body}</p>
+                </div>
+              ))}
             </article>
             <button onClick={() => show([...draft.left, letter.row_id], at)}>
               Leave out {nameOf(letter.row_id)}
@@ -326,6 +405,7 @@ function Write({ table, tableId, act, limit, sent }) {
               }
             >
               Approve and send {count} {count === 1 ? "email" : "emails"}
+              {draft.later.length > 0 && " with follow-ups"}
             </button>
             <p>
               {preview.test_mode
@@ -335,6 +415,8 @@ function Write({ table, tableId, act, limit, sent }) {
                     ? `, up to ${limit} a day. This takes ${pace(count, limit)}.`
                     : ".") +
                   " You can cancel the ones still waiting."}
+              {draft.later.length > 0 &&
+                " Follow-ups go out later, in the same conversation. They stop when someone replies or unsubscribes."}
             </p>
           </div>
         )}

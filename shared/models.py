@@ -729,6 +729,7 @@ class Mailbox(WorkspaceOwned, Base):
     from_name: Mapped[str]
     postal_address: Mapped[str]
     daily_limit: Mapped[int]
+    imap_host: Mapped[str | None]
     next_send: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -759,10 +760,16 @@ class Email(WorkspaceOwned, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    next_attempt: Mapped[datetime] = mapped_column(
+    # Empty for a follow-up until the email before it is sent.
+    next_attempt: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
     attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The id of the first email, on every email of a thread with follow-ups.
+    thread_id: Mapped[int | None]
+    step: Mapped[int] = mapped_column(server_default="0")
+    wait_days: Mapped[int | None]
+    message_id: Mapped[str | None]
     __table_args__ = (
         CheckConstraint(
             "status IN ('queued','sending','sent','unknown','failed','cancelled')"
@@ -770,6 +777,13 @@ class Email(WorkspaceOwned, Base):
         CheckConstraint("NOT test_mode OR status = 'sent'"),
         Index("ix_emails_table", "workspace_id", "table_id", "id"),
         Index("ix_emails_attempted", "workspace_id", "attempted_at"),
+        Index(
+            "ix_emails_thread",
+            "workspace_id",
+            "thread_id",
+            "step",
+            postgresql_where=text("thread_id IS NOT NULL"),
+        ),
         Index(
             "ix_emails_pending",
             "workspace_id",

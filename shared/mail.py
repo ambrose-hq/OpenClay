@@ -14,6 +14,7 @@ from email.utils import make_msgid
 from cryptography.fernet import InvalidToken
 from sqlalchemy import case, func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
 
 from shared.credentials import cipher
 from shared.hooks import public
@@ -65,13 +66,16 @@ class Policy(EmailPolicy):
         return super().fold_binary(name, value)
 
 
-def build(from_name, from_address, to, subject, body, link):
+def build(from_name, from_address, to, subject, body, link, earlier=()):
     message = EmailMessage(policy=Policy(cte_type="7bit"))
     message["From"] = Address(from_name, addr_spec=from_address)
     message["To"] = to
     message["Subject"] = subject
     message["Date"] = datetime.now(UTC)
     message["Message-ID"] = make_msgid(domain=from_address.split("@")[1])
+    if earlier:
+        message["In-Reply-To"] = earlier[-1]
+        message["References"] = " ".join(earlier)
     message["List-Unsubscribe"] = f"<{link}>"
     message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     message.set_content(body)
@@ -151,6 +155,28 @@ def transmit(login, to, message):
     return "sent", None
 
 
+def end_threads(db):
+    """Cancel follow-ups to an email that was cancelled, refused or perhaps never sent."""
+    earlier = aliased(Email)
+    db.execute(
+        update(Email)
+        .where(
+            Email.status == "queued",
+            Email.step > 0,
+            select(earlier.id)
+            .where(
+                earlier.workspace_id == Email.workspace_id,
+                earlier.thread_id == Email.thread_id,
+                earlier.step < Email.step,
+                earlier.status.in_(("failed", "unknown", "cancelled")),
+            )
+            .exists(),
+        )
+        .values(status="cancelled", reason="The email before it did not go out")
+        .execution_options(synchronize_session=False)
+    )
+
+
 def cancel(db, reason, *conditions):
     """Cancel queued emails, waiting for one being sent in case it goes back to the queue."""
     states = db.scalars(
@@ -164,6 +190,7 @@ def cancel(db, reason, *conditions):
         .returning(Email.status)
         .execution_options(synchronize_session=False)
     ).all()
+    end_threads(db)
     return states.count("cancelled")
 
 

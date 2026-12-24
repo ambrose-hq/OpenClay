@@ -59,6 +59,16 @@
   font-size: var(--t-small);
 }
 
+.later {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s3);
+  align-items: end;
+}
+.later label:last-child {
+  grid-column: 1 / -1;
+}
+
 /* the email, as its reader sees it */
 .preview {
   display: grid;
@@ -95,16 +105,20 @@
 .letter dd {
   margin: 0;
 }
-.letter > p,
+.letter p,
 .body {
   max-width: 65ch;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.letter > p {
+.letter p {
   max-height: 50vh;
   padding: var(--s4);
   overflow: auto;
+}
+.letter h4 {
+  padding: var(--s3) var(--s4) 0;
+  border-top: 1px solid var(--rule);
 }
 .skipped {
   width: 100%;
@@ -184,7 +198,8 @@
 .list [data-status="unknown"] {
   color: var(--red);
 }
-.list time {
+.list time,
+.list small {
   color: var(--ink-2);
 }
 .list details[open] {
