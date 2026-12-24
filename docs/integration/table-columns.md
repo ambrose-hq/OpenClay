@@ -1,5 +1,8 @@
 # Calculated columns
 
+See [web questions](web-questions.md) for asking about several columns or for several
+answers at once.
+
 `GET /v1/tables/{id}/columns` lists the columns in order. Each `definition` can be
 changed and sent back to the route that edits that kind of column.
 

@@ -13,7 +13,17 @@ from shared.workspaces import recipe_spec, workspace_id
 
 
 # Their answers depend on more than the company, so other tables cannot reuse them.
-NOT_SHARED = {"ai", "calculated", "contacts", "http", "input", "reoon"}
+NOT_SHARED = {"ai", "answer", "calculated", "contacts", "http", "input", "reoon"}
+
+
+def shared(spec):
+    return (
+        spec.get("type") == "research"
+        and spec.get("source") not in NOT_SHARED
+        and not spec.get("answers")
+        and not spec.get("depends_on")
+        and len(spec["inputs"]) == 1
+    )
 
 
 def question_hash(spec, params):
@@ -33,7 +43,7 @@ def question_hash(spec, params):
 
 
 def domain_for(spec, fields):
-    if spec.get("type") != "research" or spec.get("source") in NOT_SHARED:
+    if not shared(spec):
         return None
     target = fields.get(spec["inputs"][0])
     if isinstance(target, str):
@@ -109,7 +119,7 @@ def correction(db, original, current, item, column, row):
         return
     spec = recipe_spec(db, item.recipe_version_hash)
     # They cite the facts they were made from. Those facts were not corrected.
-    if spec.get("source") in NOT_SHARED:
+    if not shared(spec):
         return
     if original:
         source = db.scalar(

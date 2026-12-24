@@ -4,6 +4,7 @@ import CalculatedColumn from "./CalculatedColumn";
 import ColumnForm from "./ColumnForm";
 import ColumnGroups from "./ColumnGroups";
 import HttpColumn from "./HttpColumn";
+import WebColumn from "./WebColumn";
 
 export default function AddColumn({ act, table, tableId, save, added }) {
   const [way, setWay] = useState(0);
@@ -13,7 +14,8 @@ export default function AddColumn({ act, table, tableId, save, added }) {
         <fieldset>
           <legend>Where should the answers come from?</legend>
           {[
-            "Research or a rule",
+            "The web",
+            "A field, a supplier or a rule",
             "AI, from this table",
             "A calculation",
             "Another web service",
@@ -33,12 +35,15 @@ export default function AddColumn({ act, table, tableId, save, added }) {
       </form>
       {/* Hidden, not removed, so switching keeps what was entered. */}
       <div hidden={way !== 0}>
-        <ColumnForm table={table} save={save} />
+        <WebColumn act={act} table={table} tableId={tableId} added={added} />
       </div>
       <div hidden={way !== 1}>
-        <AiColumn act={act} table={table} tableId={tableId} added={added} />
+        <ColumnForm table={table} save={save} />
       </div>
       <div hidden={way !== 2}>
+        <AiColumn act={act} table={table} tableId={tableId} added={added} />
+      </div>
+      <div hidden={way !== 3}>
         <CalculatedColumn
           act={act}
           table={table}
@@ -46,10 +51,10 @@ export default function AddColumn({ act, table, tableId, save, added }) {
           added={added}
         />
       </div>
-      <div hidden={way !== 3}>
+      <div hidden={way !== 4}>
         <HttpColumn act={act} table={table} tableId={tableId} added={added} />
       </div>
-      <div hidden={way !== 4}>
+      <div hidden={way !== 5}>
         <ColumnGroups act={act} table={table} tableId={tableId} added={added} />
       </div>
     </section>

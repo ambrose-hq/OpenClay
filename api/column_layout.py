@@ -108,8 +108,10 @@ def rename(db, table, items, target, name):
             updated["request"] = renamed(spec["request"], target.name, name)
         if "calculation" in spec:
             updated["calculation"] = renamed(spec["calculation"], target.name, name)
-        if spec.get("source") == "ai":
+        if spec.get("source") in ("ai", "web"):
             updated["prompt"] = renamed(spec["prompt"], target.name, name)
+        if "answers" in spec:
+            updated["answers"] = renamed(spec["answers"], target.name, name)
         key = version(db, updated)
         if rule:
             col.segment_rules = [

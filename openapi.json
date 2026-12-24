@@ -113,7 +113,41 @@
         "title": "AccessKeyInfo",
         "type": "object"
       },
-      "Answer": {
+      "Answer-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "value_type": {
+            "default": "string",
+            "enum": [
+              "string",
+              "number",
+              "bool",
+              "date",
+              "list"
+            ],
+            "title": "Value Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "prompt"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
+      "Answer-Output": {
         "properties": {
           "columns": {
             "items": {
@@ -3732,6 +3766,22 @@
       "Research": {
         "additionalProperties": false,
         "properties": {
+          "answers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Answer-Input"
+                },
+                "maxItems": 5,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answers"
+          },
           "checker": {
             "default": false,
             "title": "Checker",
@@ -14952,7 +15002,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Answer"
+                  "$ref": "#/components/schemas/Answer-Output"
                 }
               }
             },

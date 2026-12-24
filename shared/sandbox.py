@@ -176,6 +176,20 @@ class Synthetic:
             if "choices" in context:
                 value = context["choices"][n % len(context["choices"])]
             return Result({"json": {"missing": [], "value": value}})
+        if "questions" in context:
+            page = context["pages"][0]
+            proof = {"source_url": page["url"], "quote": page["text"]}
+            return Result(
+                {
+                    "json": {
+                        q["name"]: {
+                            "value": self.http(q["name"] + page["url"], q["type"]),
+                            **proof,
+                        }
+                        for q in context["questions"]
+                    }
+                }
+            )
         answer = {"value": bool(n % 2)}
         if "pages" in context:
             page = context["pages"][0]

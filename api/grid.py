@@ -91,9 +91,26 @@ def grid(table_id: int, db: Database, page=None, definition=None):
             "kind": kind,
             "value_type": value_type or "bool",
             "hidden": hidden,
-            "signals": watchable({"source": source, "providers": providers or []}),
+            "signals": watchable(
+                {
+                    "source": source,
+                    "providers": providers or [],
+                    "answers": answers,
+                    "depends_on": depends_on,
+                }
+            ),
         }
-        for i, name, kind, hidden, value_type, source, providers in db.execute(
+        for (
+            i,
+            name,
+            kind,
+            hidden,
+            value_type,
+            source,
+            providers,
+            answers,
+            depends_on,
+        ) in db.execute(
             select(
                 Column.id,
                 Column.name,
@@ -102,6 +119,8 @@ def grid(table_id: int, db: Database, page=None, definition=None):
                 RecipeVersion.spec["value_type"].astext,
                 RecipeVersion.spec["source"].astext,
                 RecipeVersion.spec["providers"],
+                RecipeVersion.spec["answers"],
+                RecipeVersion.spec["depends_on"],
             )
             .outerjoin(
                 RecipeVersion,

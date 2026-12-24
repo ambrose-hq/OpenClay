@@ -31,7 +31,7 @@ from shared.workspaces import recipe_spec, workspace_scope
 from worker.ai import ai_cell
 from worker.http import http_cell
 from worker.reasoning import judge
-from worker.research import Unsupported, company_domain, research
+from worker.research import Unsupported, company_domain, one_answer, research
 
 log = logging.getLogger(__name__)
 
@@ -316,7 +316,7 @@ def process_job(db, job, execute):
             # Writing it again from the same facts would only cost money.
             or (
                 "selected_rows" not in planned
-                and spec.get("source") in ("ai", "calculated")
+                and spec.get("source") in ("ai", "answer", "calculated")
                 and history[column.id].input_hash == digest
             )
         ):
@@ -334,13 +334,19 @@ def process_job(db, job, execute):
                 if value is None:
                     raise Unsupported
                 citations = sorted({i for p in parents.values() for i in p.evidence_ids})
+            elif spec.get("source") == "answer":
+                value, citations = one_answer(db, spec, parents)
+                mode = "formula"
             elif spec.get("source") == "ai":
                 value, citations = ai_cell(spec, fields, parents, meter)
                 mode = "replay"
             elif spec.get("type") == "research":
+                known = {**fields, **{k: p.value for k, p in parents.items()}}
                 value, citations = research(
-                    db, run, row, spec, fields, meter, stage["params"]
+                    db, run, row, spec, known, meter, stage["params"]
                 )
+                used = {i for p in parents.values() for i in p.evidence_ids}
+                citations = sorted({*citations, *used})
                 mode = "refresh"
             elif spec.get("type") == "reasoning":
                 citations = sorted(

@@ -14,6 +14,7 @@ const SOURCES = {
 /** Say in a few words where a column's answers come from. */
 export function describe({ source, definition }) {
   if (definition?.waterfall?.length > 1) return "Tries several sources";
+  if (source === "answer") return `One answer from ${definition.column}`;
   if (SOURCES[source]) return SOURCES[source];
   if (definition?.formula) return "Yes or no, by formula";
   return definition?.prompt ? "Yes or no, judged by AI" : "Older column";
@@ -22,7 +23,9 @@ export function describe({ source, definition }) {
 /** Which form can change what a column does, if any. */
 export function formFor({ kind, source, definition }) {
   if (!definition || source === "contacts") return;
+  if (source === "answer") return;
   if (["ai", "http", "calculated"].includes(source)) return source;
+  if (source === "web" && !definition.waterfall) return "web";
   return kind === "reasoning" ? "rule" : "research";
 }
 

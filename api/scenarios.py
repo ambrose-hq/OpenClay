@@ -392,7 +392,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 memory_hits += 1
                 reused += 1
             elif refresh is not None and row.id in refresh and item.kind == "research":
-                if source.get("source") in ("ai", "calculated", "http"):
+                if source.get("depends_on") or source["source"] in ("ai", "http"):
                     raise HTTPException(409, f"Run {name} in the table first")
                 if source.get("mobile_numbers") and not meter.test_mode:
                     raise HTTPException(

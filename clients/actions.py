@@ -116,7 +116,7 @@ def import_csv(
 
 
 def add_column(table_id: int, kind: str, definition: dict):
-    """Add research (name, prompt, input_field, source, or an ordered waterfall such as ["apollo","hunter","pdl","web"]) or reasoning (name, formula or prompt and depends_on; a prompt judgment that depends on industry and employees may set use_examples to show the model a few corrected answers from similar companies) or ai (name, instruction with columns as {{column}}, value_type, and choices, lowest or highest), which writes text, a category or a score from facts already in the table, or calculated (name, formula such as IF({{employees}} > 100, 10, 0) + FIRST({{score}}, 0), value_type number, string or bool), which is free."""
+    """Add research (name, prompt, input_field, source, or an ordered waterfall such as ["apollo","hunter","pdl","web"]; a web prompt may name columns as {{column}}, and may set 2 to 5 answers, each with name, prompt and value_type, to fill a column for each from one search) or reasoning (name, formula or prompt and depends_on; a prompt judgment that depends on industry and employees may set use_examples to show the model a few corrected answers from similar companies) or ai (name, instruction with columns as {{column}}, value_type, and choices, lowest or highest), which writes text, a category or a score from facts already in the table, or calculated (name, formula such as IF({{employees}} > 100, 10, 0) + FIRST({{score}}, 0), value_type number, string or bool), which is free."""
     if kind not in ("research", "reasoning", "ai", "calculated"):
         raise ValueError("Choose research, reasoning, ai or calculated")
     return request("POST", f"/tables/{table_id}/{kind}", definition)

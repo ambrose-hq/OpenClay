@@ -37,16 +37,22 @@ def used(instruction):
     return {name for secret, name in found if not secret}, any(s for s, _ in found)
 
 
-def question(spec, values, refused=None):
-    """The prompt for one row, or nothing when a value it needs is blank."""
-    names = used(spec["prompt"])[0]
-    facts = {name: values.get(name) for name in sorted(names)}
+def chosen(text, values, longest=LONGEST):
+    """The values a text names, shortened, or nothing when one of them is blank."""
+    facts = {name: values.get(name) for name in sorted(used(text)[0])}
     if any(v is None or v in ("", [], {}) or not plain(v).strip() for v in facts.values()):
         return None
-    facts = {
-        name: v if len(plain(v)) <= LONGEST else plain(v)[:LONGEST]
+    return {
+        name: v if len(plain(v)) <= longest else plain(v)[:longest]
         for name, v in facts.items()
     }
+
+
+def question(spec, values, refused=None):
+    """The prompt for one row, or nothing when a value it needs is blank."""
+    facts = chosen(spec["prompt"], values)
+    if facts is None:
+        return None
     limits = {k: spec[k] for k in ("choices", "lowest", "highest") if k in spec}
     return RULES + json.dumps(
         {

@@ -57,12 +57,14 @@ const lines = (text) => [
   ).values(),
 ];
 
+/** The columns a text names in double curly brackets. */
+export const namesIn = (text) =>
+  [...text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map((m) => m[1]);
+
 /** Turn the form into a request. Throws a message to show the person. */
 export function buildAi(form, columns) {
   const instruction = form.instruction.trim();
-  const used = [...instruction.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map(
-    (m) => m[1],
-  );
+  const used = namesIn(instruction);
   if (!used.length)
     throw new Error(
       "Insert at least one column, so each row gets its own answer.",
