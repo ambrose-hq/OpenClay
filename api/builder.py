@@ -156,6 +156,17 @@ SPLIT = (
     r"|\s+(?:and|but)\s+(?=" + STARTS_AFTER_BREAK + r")"
     r"|(?<=\w)\s+(?=" + STARTS + r")"
 )
+# "backed by Y Combinator that sell software" is about the company, not its investor.
+NAMED = (
+    r"\b((?:(?:based|located|headquartered) in|founded|backed by)"
+    r"(?:\s+(?!(?:that|which|who)\b)[\w-]+){1,4})\s+"
+    r"(?=(?:that|which|who)\s+(?:sell|offer|make|build|run|serve|use|have)\b)"
+)
+# A list with one condition, such as "companies using Notion", needs a yes or no.
+LISTING = (
+    r"(?:(?:find|list|show|get|give)\s+(?:me\s+)?)?(?:all\s+)?"
+    + COMPANIES + r"\s+" + STARTS_AFTER_BREAK + r"[^?]*$"
+)
 # With any of these, a part read alone could say something else, such as "clients using HubSpot".
 TOGETHER = (
     r"\b(?:" + DOUBT + r"|or|either|than|like|similar|except|excluding|unless|if|before|(?<!founded )after"
@@ -174,9 +185,15 @@ def conditions(text):
     if re.search(TOGETHER, text) or re.search(r"\b" + HIRING + r"\b", text):
         return []
     text = re.sub(r"\b(" + COMPANIES + r")\s+(?=" + STARTS_AFTER_BREAK + r")", r"\1 ; ", text)
+    text = re.sub(NAMED, r"\1 ; ", text)
     parts = [" ".join(part.split()).strip(" ;,.") for part in re.split(SPLIT, text)]
     parts = [re.sub(r"(?:\s+(?!a$)" + GLUE + r")+$", "", part) for part in parts if meaning(part)]
-    return parts if 2 <= len(parts) <= 5 else []
+    if not 2 <= len(parts) <= 5:
+        return []
+    # Whether a company is still a startup is a matter of opinion, so it is not asked alone.
+    if meaning(parts[0]) == ["startups"]:
+        parts[:2] = ["startups " + parts[1]]
+    return parts
 
 
 def label(part, taken):
@@ -325,7 +342,7 @@ def definitions(goal):
             checker=True,
         )
         criteria.append(name)
-    if not result and not unclear:
+    if not result and not unclear and not re.match(LISTING, text):
         research("answer", goal, source="web", checker=True)
     elif rest and not parts:
         separate = criteria and not re.search(r"\bor\b", text)

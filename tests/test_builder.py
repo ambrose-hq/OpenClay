@@ -166,6 +166,13 @@ def test_company_facts_fall_back_to_the_web():
                 "founded_after_2015": "founded after 2015",
             },
         ),
+        (
+            "Find startups backed by Y Combinator that sell software",
+            {
+                "backed_y_combinator": "startups backed by Y Combinator",
+                "sell_software": "that sell software",
+            },
+        ),
     ],
 )
 def test_each_condition_gets_its_own_question_and_proof(goal, questions):
@@ -176,6 +183,7 @@ def test_each_condition_gets_its_own_question_and_proof(goal, questions):
         assert columns[name].prompt == f'Does this describe the company: "{words}"?'
         assert columns[name].checker and columns[name].value_type == "bool"
         assert name in rule.split(" and ")
+    assert not {"startups", "find_startups"} & set(columns)
 
 
 @pytest.mark.parametrize(
@@ -186,6 +194,8 @@ def test_each_condition_gets_its_own_question_and_proof(goal, questions):
         "Software companies whose clients are using Shopify, based in Spain",
         "Software companies interested in AI",
         "Software companies like Stripe, based in Spain",
+        "Companies using Notion",
+        "Find companies that use tools that offer SSO",
     ],
 )
 def test_a_goal_that_only_makes_sense_whole_is_one_question(goal):
@@ -199,6 +209,8 @@ def test_a_goal_that_only_makes_sense_whole_is_one_question(goal):
         "Does this business offer custom solar panels?",
         "Summarise the company in one line",
         "What software do companies in Spain use?",
+        "Companies in Spain: what do they sell?",
+        "Summarise what these companies do",
     ],
 )
 def test_questions_are_not_split(goal):
