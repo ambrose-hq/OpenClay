@@ -26,6 +26,7 @@ from shared.sandbox import ProviderMode
 from shared.similar import examples
 from shared.usage import MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
+from worker.http import http_cell
 from worker.reasoning import judge
 from worker.research import Unsupported, company_domain, research
 
@@ -285,7 +286,12 @@ def process_job(db, job, execute):
             job.status = "skipped"
         else:
             citations = []
-            if spec.get("type") == "research":
+            if spec.get("source") == "http":
+                value, citations = http_cell(
+                    db, run, row, spec, fields, parents, meter
+                )
+                mode = "refresh"
+            elif spec.get("type") == "research":
                 value, citations = research(
                     db, run, row, spec, fields, meter, stage["params"]
                 )
