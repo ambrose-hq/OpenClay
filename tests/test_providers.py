@@ -47,6 +47,36 @@ def settings(monkeypatch):
     provider_runtime.bucket.cache_clear()
 
 
+def test_keys_name_the_prices_that_are_missing(db, monkeypatch):
+    app.dependency_overrides[get_session] = lambda: db
+    try:
+        with TestClient(app) as client:
+
+            def missing(provider, prices):
+                monkeypatch.setenv("OPENCLAY_PRICES", prices)
+                (key,) = [
+                    k for k in client.get("/keys").json() if k["provider"] == provider
+                ]
+                return key["missing_prices"]
+
+            for provider in ("pdl", "youcom", "openai"):
+                body = {"provider": provider, "key": SECRET}
+                assert client.post("/keys", json=body).status_code == 201
+            assert missing("pdl", "") == missing("pdl", "5") == ["pdl"]
+            assert missing("pdl", '{"pdl": -1}') == ["pdl"]
+            assert missing("pdl", '{"pdl": 0}') == []
+            assert missing("youcom", '{"youcom": 0.005}') == ["youcom.page"]
+            absent = ["openai/MODEL/input", "openai/MODEL/output"]
+            assert missing("openai", "5") == absent
+            assert missing("openai", '{"openai/a/input": 1}') == absent
+            assert (
+                missing("openai", '{"openai/a/b/input": 1, "openai/a/b/output": 2}')
+                == []
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_credentials(db, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
     app.dependency_overrides[get_session] = lambda: db

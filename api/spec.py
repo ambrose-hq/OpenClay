@@ -41,7 +41,7 @@ OPERATIONS = {
     "edit_column": "Save a new recipe version without changing the column name or kind.",
     "edit_row": "Edit input cells, including a unique row key, or replace segment tags.",
     "add_provider_key": "Encrypt a provider credential and return its masked suffix.",
-    "list_provider_keys": "List configured providers and their masked credentials.",
+    "list_provider_keys": "List configured providers and their masked credentials. A provider is not used for anything named in missing_prices until OPENCLAY_PRICES has those entries.",
     "delete_provider_key": "Delete a saved provider credential by ID.",
     "simulate": "Preview a criterion against a snapshot with stored-fact tipping points and optional target alternatives.",
     "compare": "Compare selected previews of the same criterion and table snapshot.",

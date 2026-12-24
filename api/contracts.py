@@ -34,6 +34,7 @@ class ProviderInfo(BaseModel):
     id: int
     masked: str
     provider: str
+    missing_prices: list[str]
 
 
 class DestinationInfo(BaseModel):
