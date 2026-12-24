@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import api from "../lib/api";
-import { money, show, when } from "../lib/format";
+import { money, when } from "../lib/format";
 import { alertRule, readRule } from "../lib/outreach";
+import { SIGNALS, change, day, watching } from "../lib/signals";
 import styles from "./Outreach.module.css";
 
 const ALERTS = [
@@ -18,8 +19,11 @@ export default function Schedule({ table, tableId, act, inspect }) {
   // undefined while loading, null when there is no schedule
   const [schedule, setSchedule] = useState();
   const [alerts, setAlerts] = useState([]);
+  const [signal, setSignal] = useState("");
+  const read = (kind) =>
+    api(base + "/alerts?limit=100" + (kind && "&signal=" + kind));
   async function load() {
-    setAlerts(await api(base + "/alerts?limit=100"));
+    setAlerts(await read(signal));
     setSchedule(
       await api(base + "/schedule").catch((error) => {
         if (error.message !== "Unknown schedule") throw error;
@@ -68,11 +72,32 @@ export default function Schedule({ table, tableId, act, inspect }) {
           }
         />
         <div>
-          <h3>What changed</h3>
+          <div className={styles.summary}>
+            <h3>What changed</h3>
+            <select
+              aria-label="Kind of change"
+              value={signal}
+              onChange={(e) => {
+                const kind = e.target.value;
+                act(async () => {
+                  setAlerts(await read(kind));
+                  setSignal(kind);
+                });
+              }}
+            >
+              <option value="">Every change</option>
+              {Object.entries(SIGNALS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
           {!alerts.length && (
             <p className={styles.empty}>
-              Changes found by a scheduled check appear here. Owners can also
-              get them in Slack, under Integrations in the account menu.
+              {signal
+                ? "Nothing of this kind yet."
+                : "Changes found by a scheduled check appear here. Owners can also get them in Slack, under Integrations in the account menu."}
             </p>
           )}
           <ul className={styles.rows}>
@@ -80,12 +105,22 @@ export default function Schedule({ table, tableId, act, inspect }) {
               const row = table.rows.find((r) => r.id === a.row_id);
               const column = table.columns.find((c) => c.id === a.column_id);
               if (!row || !column) return null;
+              const { about, was, is } = change(a, column.name);
               return (
                 <li key={a.id}>
                   <span>
-                    <strong>{row.inputs[table.fields[0]]}</strong> {column.name}
+                    <strong>{row.inputs[table.fields[0]]}</strong> {about}
                     <br />
-                    <s>{show(a.old)}</s> {show(a.new)}
+                    <s>{was}</s> {is}
+                    {a.signal && (
+                      <>
+                        <br />
+                        <small>
+                          {SIGNALS[a.signal]}
+                          {a.event_date && `, dated ${day(a.event_date)}`}
+                        </small>
+                      </>
+                    )}
                   </span>
                   <small>{new Date(a.created_at).toLocaleDateString()}</small>
                   <button onClick={() => inspect(row, column)}>
@@ -104,6 +139,11 @@ export default function Schedule({ table, tableId, act, inspect }) {
 function Plan({ table, tableId, schedule, save }) {
   const [chosen, setChosen] = useState(schedule?.column_ids ?? []);
   const [rule, setRule] = useState(readRule(schedule?.alert_if));
+  const [watches, setWatches] = useState(
+    Object.fromEntries(
+      (schedule?.signals ?? []).map((s) => [s.column_id, s.kind]),
+    ),
+  );
   const [cost, setCost] = useState(null);
   const run = table.run;
   useEffect(() => {
@@ -120,6 +160,9 @@ function Plan({ table, tableId, schedule, save }) {
     };
   }, [chosen]);
   const number = rule.kind === "above" || rule.kind === "below";
+  const watchable = table.columns.filter(
+    (c) => c.signals?.length && (!chosen.length || chosen.includes(c.id)),
+  );
   return (
     <form
       className={styles.form}
@@ -134,6 +177,7 @@ function Plan({ table, tableId, schedule, save }) {
           cell_budget,
           column_ids: chosen,
           alert_if: alertRule(rule.kind, rule.text),
+          signals: watching(watches, table, chosen),
         });
       }}
     >
@@ -174,6 +218,33 @@ function Plan({ table, tableId, schedule, save }) {
           </label>
         ))}
       </fieldset>
+      {!!watchable.length && (
+        <fieldset className={styles.watch}>
+          <legend>What each column is about</legend>
+          {watchable.map((c) => (
+            <label key={c.id}>
+              {c.name}
+              <select
+                value={watches[c.id] ?? ""}
+                onChange={(e) =>
+                  setWatches({ ...watches, [c.id]: e.target.value })
+                }
+              >
+                <option value="">Any change</option>
+                {c.signals.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {SIGNALS[kind]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <small>
+            You get one alert per funding round, hire, news story or job change,
+            even when several articles report it.
+          </small>
+        </fieldset>
+      )}
       <label>
         Most to spend each time ($)
         <input

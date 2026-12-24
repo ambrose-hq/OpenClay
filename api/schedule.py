@@ -12,7 +12,7 @@ from shared.formulas import parse
 from shared.models import CellRun, Column, Event, Evidence, Schedule, Table
 from shared.runs import PlanError, plan
 from shared.sandbox import enabled
-from shared.signals import position
+from shared.signals import position, watchable
 from shared.workspaces import recipe_spec
 
 router = APIRouter(prefix="/v1/tables/{table_id}")
@@ -75,21 +75,13 @@ def schedule_refresh(table_id: int, body: Recurring, db: Database):
             )
         )
         spec = recipe_spec(db, col.recipe_version_hash) if col else {}
-        if watch.kind == "job_change":
-            if spec.get("source") != "contacts" or "apollo" not in spec.get(
-                "providers", []
-            ):
-                raise HTTPException(
-                    422, "Choose a contacts column with Apollo for job changes"
-                )
-            continue
-        if spec.get("source") not in {
-            "web",
-            "apollo",
-            "hunter",
-            "pdl",
-        }:
-            raise HTTPException(422, "Choose a company research column for each signal")
+        if watch.kind not in watchable(spec):
+            raise HTTPException(
+                422,
+                "Choose a contacts column with Apollo for job changes"
+                if watch.kind == "job_change"
+                else "Choose a company research column for each signal",
+            )
     row = db.get(Schedule, table_id, populate_existing=True)
     if not row:
         row = Schedule(table_id=table_id)

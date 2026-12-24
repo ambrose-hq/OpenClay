@@ -53,6 +53,8 @@ def test_watched_change_queues_both_destinations(client, db, monkeypatch):
     col = add(client, t, source="pdl", prompt="Total funding").json()["id"]
     root = f"/v1/tables/{t}"
     watch = [{"kind": kind, "column_id": col}]
+    kinds = client.get(root).json()["columns"][0]["signals"]
+    assert kinds == ["funding", "hiring", "news"]
     assert run(client, db, t)["done"] == 1
     assert client.get(root + "/alerts").json() == []
     saved = client.put(
@@ -129,6 +131,7 @@ def test_watch_rejects_input_and_weak_proof(client, db, monkeypatch):
         )
 
     assert save(invalid).status_code == 422
+    assert client.get(root).json()["columns"][0]["signals"] == []
     col = add(client, t, name="jobs", checker=True).json()["id"]
     monkeypatch.setattr(
         "worker.research.check_quote", lambda *a, **k: {"flagged": True}
