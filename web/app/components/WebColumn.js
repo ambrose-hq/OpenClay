@@ -75,7 +75,7 @@ export default function WebColumn({ act, table, tableId, added, editing }) {
           It searches the web for each row, and keeps the page and the exact
           quote behind every answer.
           {form.several &&
-            " All the questions share one search, and each answer gets its own column."}
+            " The questions share a search, and each answer gets its own column."}
         </p>
         <fieldset>
           <legend>How much do you want to know?</legend>

@@ -17,6 +17,7 @@ from shared.models import (
 )
 from shared.provider_runtime import Result
 from shared.providers import Providers
+from worker.engine import work_one
 
 ANSWERS = [
     {"name": "boss", "prompt": "Who is the chief executive?"},
@@ -119,6 +120,10 @@ def test_only_missing_answers_are_looked_for_again(client, db, web):
         web.replies = [{"boss": BOSS, "founded": unproved}, {"founded": second}]
         run(client, db, table)
         assert [len(a["questions"]) for a in web.asked] == [2, 1]
+        assert web.searches[-2:] == [
+            "example.org Company facts",
+            "example.org In which year did it start?",
+        ]
         assert not {p["url"] for p in web.asked[0]["pages"]} & {
             p["url"] for p in web.asked[1]["pages"]
         }
@@ -316,3 +321,16 @@ def test_alerts_need_a_question_with_one_answer_of_its_own(client, db, web):
     refused = client.put(path, json={**plain, "answers": ANSWERS})
     assert refused.status_code == 409 and "alert" in refused.text
     assert client.put(path, json={**plain, "prompt": "Any news?"}).is_success
+
+
+def test_a_second_search_must_fit_the_budget_of_the_row(client, db, web):
+    table = imported(client)
+    ask(client, table)
+    web.replies = [{"boss": BOSS}]
+    limits = {"budget": "2", "cell_budget": "0.04"}
+    started = client.post(f"/tables/{table}/runs", json=limits).json()
+    while work_one(db):
+        pass
+    done = client.get(f"/runs/{started['id']}").json()
+    assert done["status"] == "completed" and len(web.searches) == 1
+    assert cells(client, table)["boss"] == "Ann Lee"

@@ -107,7 +107,7 @@ def merge(lists, target):
     return first + later
 
 
-def find_pages(query, target, meter):
+def find_pages(query, target, meter, again=""):
     lists, error, locked = {}, None, []
     for provider in SEARCHERS:
         if meter.test_mode and provider != "serper":
@@ -115,7 +115,7 @@ def find_pages(query, target, meter):
         step = "search" if provider == "serper" else "search-" + provider
         try:
             data = meter.call(
-                step,
+                step + again,
                 meter.price(provider),
                 lambda s, provider=provider: (
                     meter.providers(s).search(query)
@@ -134,7 +134,9 @@ def find_pages(query, target, meter):
     if len(pages) < 2 * PAGES and locked:
         try:
             found = meter.call(
-                "resolve", Decimal(0), lambda s: meter.providers(s).resolve(locked)
+                "resolve" + again,
+                Decimal(0),
+                lambda s: meter.providers(s).resolve(locked),
             ).data["results"]
         except ProviderError:
             return pages
@@ -262,22 +264,16 @@ def collect(spec, params, fields, meter):
             source,
         )
 
-    found = [
-        page
-        for page in find_pages(
-            target + " " + filled(spec["prompt"], spec), target, meter
-        )
-        if urlsplit(page["url"]).scheme in ("https", "http")
-    ][: 4 * PAGES]
+    found = search(target + " " + filled(spec["prompt"], spec), target, meter)
     if meter.readers:
         # Backups must leave enough of the cell budget to ask the question.
-        extra = len(wording(spec)) + len(json.dumps(named_values(spec)))
-        largest = " " * (PAGES * EXCERPT + 4000 + extra)
-        meter.kept = chat_ceiling(spec["provider"], spec["model"], largest, meter)
+        meter.kept = most_to_ask(spec, meter)
     site = homepage(target, meter)
     queue = iter(enumerate(found))
     several = {}
     for attempt in ("chat", "chat-2"):
+        if attempt == "chat-2" and "answers" in spec:
+            queue = iter(search_again(spec, several, target, found, [*queue], meter))
         pages = []
         for i, item in queue:
             try:
@@ -302,6 +298,47 @@ def collect(spec, params, fields, meter):
     if several:
         return several
     raise Unsupported
+
+
+def search(query, target, meter, again=""):
+    return [
+        page
+        for page in find_pages(query, target, meter, again)
+        if urlsplit(page["url"]).scheme in ("https", "http")
+    ][: 4 * PAGES]
+
+
+def most_to_ask(spec, meter):
+    """The most that one question about three full pages can cost."""
+    extra = len(wording(spec)) + len(json.dumps(named_values(spec)))
+    largest = " " * (PAGES * EXCERPT + 4000 + extra)
+    return chat_ceiling(spec["provider"], spec["model"], largest, meter)
+
+
+def search_again(spec, several, target, found, unread, meter):
+    """Numbered pages for the answers still missing, from a search for only those."""
+    cost = most_to_ask(spec, meter)
+    for provider in SEARCHERS:
+        try:
+            cost += meter.price(provider)
+        except ProviderError:
+            continue
+    if not meter.affords("search.again", cost):
+        return unread  # A second search is optional. Never pause a run for it.
+    left = [a["prompt"] for a in spec["answers"] if a["name"] not in several]
+    try:
+        more = search(filled(" ".join([target, *left]), spec), target, meter, ".again")
+    except ProviderError:
+        return unread
+    numbers = {page["url"]: i for i, page in enumerate(found)}
+    waiting = {i for i, _ in unread}
+    first = []
+    for i, page in enumerate(more, len(found)):
+        i = numbers.get(page["url"], i)
+        if i >= len(found) or i in waiting:
+            first.append((i, page))
+    listed = {i for i, _ in first}
+    return first + [(i, page) for i, page in unread if i not in listed]
 
 
 def page_ceiling(meter):

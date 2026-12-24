@@ -27,7 +27,7 @@ still says which field holds the company.
 - A row stays blank, and costs nothing, when a value the question needs is blank.
 - Only the first 500 characters of a value are used.
 
-## Ask several questions with one search
+## Ask several questions at once
 
 `answers` holds 2 to 5 questions. Each has a `name`, a `prompt` and a
 `value_type`: `string` (default), `number`, `bool`, `date` or `list`.
@@ -36,7 +36,8 @@ still says which field holds the company.
   everything that was found.
 - Each answer needs its own quote. One without a quote stays blank, and the others
   are kept.
-- When some answers are missing, more pages are read for those only.
+- When some answers are missing, it searches once more for those only, if the budget
+  for the row allows.
 - With `checker`, each proof is checked by its own model call.
 
 To change the questions, send the whole definition to
