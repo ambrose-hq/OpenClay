@@ -79,7 +79,7 @@ def test_matches_websites_updates_without_renaming_and_creates_the_rest():
         {"Id": "001B", "Name": "Not Acme", "Website": "notacme.com"},
     ])
     result = push(org(fake), GRID, {"employees": "NumberOfEmployees"})
-    assert result == {"updated": 1, "created": 2, "failed": []}
+    assert result == {"updated": 1, "created": 2, "failed": [], "left_out": 0}
     assert fake.accounts["001A"] == {
         "Id": "001A", "Name": "Acme Corp", "Website": "https://www.Acme.com/",
         "NumberOfEmployees": 450,
@@ -91,6 +91,18 @@ def test_matches_websites_updates_without_renaming_and_creates_the_rest():
     assert all("Name !=" not in q for q in fake.queries)
     # Pushing again creates nothing new.
     assert push(org(fake), GRID, {"employees": "NumberOfEmployees"})["created"] == 0
+
+
+def test_answers_with_rejected_proof_are_never_sent():
+    fake = FakeOrg([])
+    grid = {**GRID, "rows": [
+        {"inputs": {"domain": "acme.com"}, "values": {"1": 450, "2": True}, "weak": [1]},
+        {"inputs": {"domain": "beta.io"}, "values": {"1": 12, "2": True}, "weak": [2]},
+    ]}
+    result = push(org(fake), grid, {"employees": "NumberOfEmployees"}, only="fit")
+    assert (result["created"], result["left_out"]) == (1, 1)
+    [account] = fake.accounts.values()
+    assert account["Website"] == "acme.com" and "NumberOfEmployees" not in account
 
 
 @pytest.mark.parametrize("blank", [{}, {"1": None}, {"1": ""}, {"1": []}])
