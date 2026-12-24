@@ -1,8 +1,8 @@
 /* Shared design styles. Change colours, type, spacing and radius in :root only. */
 @font-face {
-  font-family: "Schibsted Grotesk";
-  src: url("./fonts/SchibstedGrotesk-ext.woff2") format("woff2");
-  font-weight: 400 900;
+  font-family: "Rethink Sans";
+  src: url("./fonts/RethinkSans-ext.woff2") format("woff2");
+  font-weight: 400 800;
   font-display: swap;
   unicode-range:
     U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
@@ -10,9 +10,9 @@
     U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: "Schibsted Grotesk";
-  src: url("./fonts/SchibstedGrotesk.woff2") format("woff2");
-  font-weight: 400 900;
+  font-family: "Rethink Sans";
+  src: url("./fonts/RethinkSans.woff2") format("woff2");
+  font-weight: 400 800;
   font-display: swap;
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
@@ -21,46 +21,51 @@
 }
 
 :root {
+  /* The colours, type and corners match the website. Change both together. */
   /* paper */
-  --edge: #f1f3f7;
-  --paper: #ffffff;
-  --wash: #f6f7fa;
-  --rule: #dcdfe7;
-  --rule-strong: #1c1b22;
-  --control: #82838f;
+  --paper: oklch(98.6% 0.005 105);
+  --wash: oklch(96% 0.008 105);
+  --rule: oklch(88% 0.012 105);
+  --rule-strong: oklch(20% 0.014 105);
+  --control: oklch(60% 0.014 105);
+  /* yellow: the top bar and sign-in */
+  --field: oklch(91% 0.185 104);
+  --field-2: oklch(86% 0.18 102);
+  --logo-bar: var(--field);
   /* ink */
-  --ink: #1c1b22;
-  --ink-2: #555463;
-  --ink-off: #6b6b78;
+  --ink: oklch(20% 0.014 105);
+  --ink-2: oklch(38% 0.014 105);
+  --ink-off: oklch(50% 0.014 105);
   /* pen: buttons and links */
-  --pen: #1f3fbf;
-  --pen-dark: #17319a;
-  --pen-darker: #102470;
-  --pen-tint: #eef1fc;
-  --pen-tint-2: #dde3f9;
+  --pen: oklch(20% 0.014 105);
+  --pen-dark: oklch(33% 0.014 105);
+  --pen-darker: oklch(10% 0.01 105);
+  --pen-tint: oklch(94.5% 0.01 105);
+  --pen-tint-2: oklch(90% 0.013 105);
   /* red pen: dropping out, errors */
-  --red: #b3202c;
-  --red-tint: #fdf3f3;
+  --red: oklch(52% 0.19 27);
+  --red-tint: oklch(96.5% 0.014 27);
   /* highlighter: companies that qualify. The colour is inside each stroke. */
   --mark-1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'%3E%3Cpath fill='%23ffe94a' d='M1.6 9.5C18 6.8 42 8.4 66 5.6S93 3 98.2 3.8L99.6 11l-1 8.5.9 13C82 35.4 58 32.6 36 35.8S7 37.8 1.9 36.6L.5 28.5l1.2-9z'/%3E%3Cpath fill='%23ffd91a' fill-opacity='.5' d='M2 24.5C26 20.8 58 23.6 98.8 18.6l.6 13.6C82 35.2 58 32.6 36 35.8S7 37.6 2 36.4z'/%3E%3C/svg%3E");
   --mark-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'%3E%3Cpath fill='%23ffe94a' d='M.8 7.2C24 8.6 38 4.6 61 5.4S90 2.2 99.2 4.6l-1.3 9 1.6 8.4-1.2 11.4C76 31.8 63 35.6 41 34.4S12 38.4 2.4 35.8l.4-9.2L.9 17z'/%3E%3Cpath fill='%23ffd91a' fill-opacity='.45' d='M1.4 6.8C24 8.6 38 4.6 61 5.4S90 2.4 98.8 4.6l-.8 11C70 14.4 40 19.6 1.8 18z'/%3E%3C/svg%3E");
   --mark-3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'%3E%3Cpath fill='%23ffe94a' d='M2.4 11C22 7.4 50 9.8 72 6.2S94 5.4 97.6 4.4l1.8 7.8-.8 9.4 1 10.2C78 33.2 52 33 30 36.4S6 36 .6 37.2L1.8 27 .7 19.4z'/%3E%3Cpath fill='%23ffd91a' fill-opacity='.5' d='M1.6 26C34 25.4 66 20.4 99 22.4l.4 9.4C78 33.2 52 33 30 36.4S6 36 1 37z'/%3E%3C/svg%3E");
   --mark-dry: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'%3E%3Cpath fill='%23fff3a0' d='M1.6 9.5C18 6.8 42 8.4 66 5.6S93 3 98.2 3.8L99.6 11l-1 8.5.9 13C82 35.4 58 32.6 36 35.8S7 37.8 1.9 36.6L.5 28.5l1.2-9z'/%3E%3Cpath fill='none' stroke='%23fff' stroke-width='1.6' d='M8 15.5C34 12 66 14.6 99 9.6M1 25.5C30 23 52 26 78 21.6M30 31.4C56 28.4 76 30 99 26.6'/%3E%3C/svg%3E");
-  --strike: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'%3E%3Cpath fill='none' stroke='%23b3202c' stroke-width='1.6' stroke-linecap='round' vector-effect='non-scaling-stroke' d='M1 13.4C16 11.6 34 12.2 52 10.4S84 9 99 6.8'/%3E%3C/svg%3E");
+  --strike: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'%3E%3Cpath fill='none' stroke='oklch(52%25 0.19 27)' stroke-width='1.6' stroke-linecap='round' vector-effect='non-scaling-stroke' d='M1 13.4C16 11.6 34 12.2 52 10.4S84 9 99 6.8'/%3E%3C/svg%3E");
   /* icons. A stroke cannot read the colours above, so it repeats --red or --ink-2. */
-  --i-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23555463' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.2 4 4 4-4'/%3E%3C/svg%3E");
-  --i-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23b3202c' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.2'/%3E%3Cpath d='M8 4.8v3.7M8 11.1v.1'/%3E%3C/svg%3E");
+  --i-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='oklch(38%25 0.014 105)' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.2 4 4 4-4'/%3E%3C/svg%3E");
+  --i-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='oklch(52%25 0.19 27)' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.2'/%3E%3Cpath d='M8 4.8v3.7M8 11.1v.1'/%3E%3C/svg%3E");
   /* type */
-  --font: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font: "Rethink Sans", "Helvetica Neue", Arial, sans-serif;
   --t-small: 0.8125rem;
   --t-body: 0.9375rem;
   --t-h3: 1.0625rem;
-  --t-h2: 1.25rem;
+  --t-h2: 1.5rem;
+  --t-brand: 1.25rem;
   --t-value: 2rem;
   --t-count: 2.75rem;
-  --w-text: 400;
-  --w-mid: 550;
-  --w-bold: 700;
+  --w-text: 430;
+  --w-mid: 580;
+  --w-bold: 680;
   /* spacing */
   --s1: 0.25rem;
   --s2: 0.5rem;
@@ -71,18 +76,22 @@
   --s7: 3rem;
   --gutter: 1.75rem;
   /* shape and size. Grid.js scrolls by the height of a row. */
-  --radius: 3px;
-  --row: 2.25rem;
-  --control-h: 2.125rem;
+  --radius: 8px;
+  --radius-l: 14px;
+  --row: 2.5rem;
+  --control-h: 2.25rem;
   --bar: 3.5rem;
+  --page: 88rem;
   --column: 44rem;
   --mark-pad: 0.1em 0.5em;
   /* motion and layers */
   --fast: 150ms;
   --slow: 200ms;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --veil: rgb(28 27 34 / 0.3);
-  --lift: 0 6px 24px rgb(28 27 34 / 0.14);
+  --veil: oklch(20% 0.014 105 / 0.35);
+  --lift: 0 12px 32px -8px oklch(20% 0.014 105 / 0.28);
+  --key: inset 0 1px 0 oklch(100% 0 0 / 0.22), 0 3px 0 oklch(8% 0.01 105);
+  --key-down: inset 0 1px 0 oklch(100% 0 0 / 0.22), 0 0 0 oklch(8% 0.01 105);
 }
 
 /* page */
@@ -99,22 +108,19 @@ html {
 }
 body {
   margin: 0;
-  background: var(--edge);
+  background: var(--paper);
   color: var(--ink);
   caret-color: var(--pen);
   font: var(--w-text) var(--t-body) / 1.45 var(--font);
   font-synthesis: none;
 }
 main {
-  max-width: 86rem;
-  min-height: 100vh;
+  max-width: var(--page);
   margin: 0 auto;
   padding: 0 var(--gutter) var(--s7);
-  border-inline: 1px solid var(--rule);
-  background: var(--paper);
 }
 ::selection {
-  background: var(--pen-tint-2);
+  background: var(--field);
   color: var(--ink);
 }
 h1,
@@ -138,7 +144,7 @@ h4 {
 h1,
 h2 {
   font-size: var(--t-h2);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.03em;
 }
 h3 {
   font-size: var(--t-h3);
@@ -198,7 +204,9 @@ button,
   transition:
     background-color var(--fast),
     border-color var(--fast),
-    color var(--fast);
+    box-shadow var(--fast),
+    color var(--fast),
+    transform var(--fast);
 }
 .button {
   display: grid;
@@ -222,6 +230,7 @@ form > button {
   border-color: var(--pen);
   background: var(--pen);
   color: var(--paper);
+  box-shadow: var(--key);
 }
 .primary:where(:hover),
 .signin > button:where(:hover),
@@ -234,13 +243,16 @@ form > button:where(:hover) {
 form > button:where(:active) {
   border-color: var(--pen-darker);
   background: var(--pen-darker);
+  box-shadow: var(--key-down);
+  transform: translateY(3px);
 }
 /* [disabled], not :disabled, so the page does not flash grey while it saves. */
 button[disabled] {
   border-color: var(--rule);
   background: var(--paper);
   color: var(--ink-off);
-  font-weight: var(--w-text);
+  box-shadow: none;
+  transform: none;
   cursor: default;
 }
 
@@ -314,58 +326,78 @@ input[type="file"] {
   margin-right: var(--s3);
 }
 
-/* top bar */
+/* top bar: the workspace, then what you can do with this table */
 .top {
+  --logo-bar: var(--paper);
+  /* Yellow to both edges of the window, without making the page wider. */
+  border-image: conic-gradient(var(--field) 0 0) fill 0 / 0 / 0 100vmax;
+}
+.bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0 var(--s3);
+  gap: var(--s2) var(--s4);
   min-height: var(--bar);
-  border-bottom: 1px solid var(--rule);
+  padding-block: var(--s2);
 }
-.top h1 {
-  font-size: var(--t-h3);
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-brand);
+  letter-spacing: -0.035em;
   white-space: nowrap;
 }
-/* Narrow enough that a long table name leaves the bar on one line. */
-.top > select {
-  max-width: 10.5rem;
-  text-overflow: ellipsis;
+.logo {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
 }
-nav {
+.logo-bar {
+  fill: var(--logo-bar);
+}
+.bar select {
+  border-color: var(--ink);
+}
+.bar > select {
+  max-width: 18rem;
+}
+.menu {
   display: flex;
-  align-self: stretch;
-  min-height: var(--bar);
-  margin-right: auto;
+  gap: var(--s1);
+  margin-left: auto;
 }
-nav button {
-  position: relative;
-  padding: 0 var(--s2);
+.menu button,
+.tabs button {
   border: 0;
-  border-radius: 0;
   background: none;
-}
-nav button:hover {
-  background: var(--pen-tint);
-}
-/* Every tab is switched off while the page saves. Keep its look. */
-nav button[disabled] {
-  background: none;
-  color: var(--pen);
-  font-weight: var(--w-mid);
-}
-nav button[aria-pressed="true"] {
   color: var(--ink);
 }
-nav button[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto var(--s2) 0;
-  height: 2px;
-  background: var(--ink);
+.menu button:hover,
+.tabs button:hover {
+  background: var(--field-2);
 }
-nav button:focus-visible {
+.menu button[aria-pressed="true"] {
+  text-decoration: underline 2px;
+  text-underline-offset: 0.35em;
+}
+/* The open tab is the same sheet of paper as the page below it. */
+.tabs {
+  display: flex;
+  gap: var(--s1);
+  margin-inline: calc(var(--s3) * -1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs button {
+  flex: none;
+  min-height: 2.5rem;
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--paper);
+}
+.top :focus-visible {
   outline-offset: -2px;
 }
 .github {
@@ -373,7 +405,7 @@ nav button:focus-visible {
   place-items: center;
   min-width: 1.5rem;
   height: var(--control-h);
-  color: var(--ink-2);
+  color: var(--ink);
 }
 .github svg {
   width: 1.25rem;
@@ -388,13 +420,20 @@ nav button:focus-visible {
   gap: var(--s2) var(--s4);
   min-width: 0;
 }
+.account > button {
+  border-color: var(--ink);
+  background: none;
+}
+.account > button:hover,
+.account > button[aria-expanded="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
 .account > label {
   display: flex;
   align-items: center;
   gap: var(--s2);
   min-width: 0;
-  color: var(--ink-2);
-  font-weight: var(--w-text);
 }
 .account > label > select {
   max-width: 12rem;
@@ -409,7 +448,7 @@ nav button:focus-visible {
   width: 26rem;
   padding: var(--s4);
   border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  border-radius: var(--radius-l);
   background: var(--paper);
   box-shadow: var(--lift);
 }
@@ -563,7 +602,8 @@ fieldset > section > h2 {
   /* Grid.js swaps rows while you scroll. Without this the browser moves the list. */
   overflow-anchor: none;
   scroll-padding-top: var(--row);
-  border-block: 1px solid var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
   scrollbar-color: var(--control) transparent;
 }
 table {
@@ -586,9 +626,9 @@ th {
   position: sticky;
   top: 0;
   z-index: 1;
-  border-bottom-color: var(--rule-strong);
-  background: var(--paper);
-  font-weight: var(--w-bold);
+  background: var(--wash);
+  color: var(--ink-2);
+  font-weight: var(--w-mid);
 }
 th small,
 td small {
@@ -753,6 +793,7 @@ form.pick {
   border-color: var(--control);
   background: var(--paper);
   color: var(--pen);
+  box-shadow: none;
 }
 .pick > button:hover,
 .panel form > button:hover {
@@ -826,15 +867,21 @@ dialog[open]::backdrop {
 }
 
 /* sign-in pages */
+body:has(> .signin) {
+  background: var(--field);
+}
 .signin {
   display: grid;
   gap: var(--s4);
   max-width: 26rem;
-  min-height: 0;
   margin-top: 12vh;
   padding: var(--s6);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  border-radius: var(--radius-l);
+  background: var(--paper);
+}
+.signin .logo {
+  width: 2.5rem;
+  height: 2.5rem;
 }
 .signin:empty {
   visibility: hidden;
@@ -852,20 +899,6 @@ dialog[open]::backdrop {
 }
 
 @media (max-width: 60rem) {
-  .top {
-    gap: var(--s2) var(--s4);
-    padding-top: var(--s2);
-  }
-  .top > select,
-  .top > h1:not(:has(+ select)) {
-    margin-right: auto;
-  }
-  nav {
-    order: 1;
-    width: 100%;
-    min-height: 2.5rem;
-    margin-left: calc(var(--s2) * -1);
-  }
   .tools [role="status"] {
     flex-basis: 100%;
     margin-left: 0;
@@ -887,35 +920,46 @@ dialog[open]::backdrop {
     --control-h: 2.75rem;
     --t-body: 1rem;
   }
-  main {
-    border: 0;
+  .bar > select {
+    order: 1;
+    flex: 1 1 100%;
+    max-width: none;
   }
-  .top {
-    gap: var(--s2);
+  .menu {
+    order: 2;
+    margin-inline: calc(var(--s2) * -1) auto;
   }
-  .top h1 {
-    font-size: var(--t-body);
+  .menu button,
+  .account > button {
+    padding-inline: var(--s2);
   }
-  .top > select {
-    flex: 1 1 8rem;
-    padding: 0 var(--s5) 0 var(--s2);
-    background-position: right var(--s1) center;
+  .menu {
+    gap: 0;
   }
-  nav {
-    flex-wrap: wrap;
-    width: calc(100% + var(--s4));
-    margin-inline: calc(var(--s2) * -1);
-  }
-  nav button {
-    padding: 0 var(--s2);
-    font-size: var(--t-small);
-  }
-  nav button[aria-pressed="true"]::after {
-    inset-inline: var(--s2);
+  .github {
+    margin-left: auto;
   }
   .account {
-    flex: 1 1 calc(100% - 3rem);
-    flex-wrap: wrap;
+    position: static;
+    order: 3;
+    flex: 1 1 6rem;
+    justify-content: end;
+  }
+  .account:has(select) {
+    flex-basis: 100%;
+  }
+  .bar {
+    position: relative;
+  }
+  /* The last tab fades out, to show that there are more. */
+  .tabs {
+    margin-right: calc(var(--gutter) * -1);
+    padding-right: var(--s6);
+    mask-image: linear-gradient(
+      to right,
+      var(--ink) calc(100% - 3rem),
+      transparent
+    );
   }
   .account .panel {
     left: 0;
@@ -1012,17 +1056,14 @@ dialog[open]::backdrop {
     border-left: 0;
   }
   .signin {
-    align-content: start;
-    min-height: 100vh;
-    margin-top: 0;
-    border: 0;
-    padding: var(--s6) var(--s4);
+    margin: var(--s6) var(--s4);
+    padding: var(--s5) var(--s4);
   }
 }
 /* Fingers need taller rows. Not tied to width, so turning a phone keeps your place. */
 @media (pointer: coarse) {
   :root {
-    --row: 2.5rem;
+    --row: 2.75rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1036,7 +1077,8 @@ dialog[open]::backdrop {
   }
 }
 @media (forced-colors: active) {
-  nav button[aria-pressed="true"]::after {
-    background: Highlight;
+  nav button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

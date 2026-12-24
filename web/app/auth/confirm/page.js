@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Logo from "../../components/Logo";
 import { call } from "../../session";
 
 // The link carries its token in the fragment, which browsers never send to a
@@ -31,6 +32,7 @@ export default function Confirm() {
   if (token === null) return <main className="signin" />;
   return (
     <main className="signin">
+      <Logo />
       <h1>Continue to Open Prospect</h1>
       {token ? (
         <button onClick={confirm} disabled={busy}>

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Logo from "../components/Logo";
 import { call } from "../session";
 
 export default function SignIn() {
@@ -27,6 +28,7 @@ export default function SignIn() {
 
   return (
     <main className="signin">
+      <Logo />
       <h1>Sign in to Open Prospect</h1>
       {state === "sent" ? (
         <p role="status">

@@ -12,6 +12,7 @@ import Grid from "./components/Grid";
 import History from "./components/History";
 import ImportResult from "./components/ImportResult";
 import Keys from "./components/Keys";
+import Logo from "./components/Logo";
 import Note from "./components/Note";
 import Reports from "./components/Reports";
 import Rows from "./components/Rows";
@@ -20,12 +21,20 @@ import Schedule from "./components/Schedule";
 import StartList from "./components/StartList";
 import api from "./lib/api";
 import { explain } from "./lib/errors";
-import { money } from "./lib/format";
-import { controlRun } from "./lib/runs";
+import { controlRun, runText } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
 import { LINKS, askForStar, remember, remembered } from "./lib/start";
 
-const MORE = ["Email", "Schedule", "Reports", "Export"];
+const TABS = [
+  "Grid",
+  "Ask",
+  "Add column",
+  "Simulate",
+  "Email",
+  "Schedule",
+  "Reports",
+  "Export",
+];
 const store = () => window.localStorage;
 
 async function loadTable(id) {
@@ -171,54 +180,71 @@ export default function Home() {
       await update();
     }, data);
   }
+  const showing = ["Columns", "Rows"].includes(page) ? "Grid" : page;
+  const link = (name) =>
+    name && (
+      <button
+        key={name}
+        aria-pressed={name === showing}
+        disabled={busy}
+        onClick={(e) => {
+          // On a phone the tabs scroll sideways, so bring this one into view.
+          e.currentTarget.scrollIntoView({
+            block: "nearest",
+            inline: "center",
+          });
+          visit(name);
+        }}
+      >
+        {name}
+      </button>
+    );
   return (
     <main>
       <header className="top">
-        <h1>Open Prospect</h1>
-        {!!tables.length && (
-          <select
-            aria-label="Table"
-            value={id}
-            onChange={(e) => act(() => open(+e.target.value))}
-          >
-            {tables.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} · {t.id}
-              </option>
-            ))}
-          </select>
-        )}
-        <nav>
-          {[
-            ...(started && !started.hidden ? ["Get started"] : []),
-            ...(id ? ["Grid", "Ask", "Add column", "Simulate", ...MORE] : []),
-            "Start a list",
-            "Keys",
-          ].map((p) => (
-            <button
-              key={p}
-              aria-pressed={
-                p === (["Columns", "Rows"].includes(page) ? "Grid" : page)
-              }
-              disabled={busy}
-              onClick={() => visit(p)}
+        <div className="bar">
+          <h1 className="brand">
+            <Logo />
+            Open Prospect
+          </h1>
+          {!!tables.length && (
+            <select
+              aria-label="Table"
+              value={id}
+              onChange={(e) => act(() => open(+e.target.value))}
             >
-              {p}
-            </button>
-          ))}
-        </nav>
-        <Account open={menu} setOpen={setMenu} />
-        <a
-          className="github"
-          href={LINKS.github}
-          target="_blank"
-          rel="noopener"
-          aria-label="Open Prospect on GitHub"
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.94-2.7-.94-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.01.08-2.12 0 0 .67-.21 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.11.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z" />
-          </svg>
-        </a>
+              {tables.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {tables.filter((o) => o.name === t.name).length > 1
+                    ? `${t.name} (${t.id})`
+                    : t.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <nav className="menu" aria-label="Workspace">
+            {link(started && !started.hidden && "Get started")}
+            {link("Start a list")}
+            {link("Keys")}
+          </nav>
+          <Account open={menu} setOpen={setMenu} />
+          <a
+            className="github"
+            href={LINKS.github}
+            target="_blank"
+            rel="noopener"
+            aria-label="Open Prospect on GitHub"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.94-2.7-.94-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.01.08-2.12 0 0 .67-.21 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.11.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z" />
+            </svg>
+          </a>
+        </div>
+        {!!id && (
+          <nav className="tabs" aria-label="This table">
+            {TABS.map(link)}
+          </nav>
+        )}
       </header>
       {error && (
         <p role="alert" ref={reveal}>
@@ -269,15 +295,7 @@ export default function Home() {
                 {["paused", "stopped"].includes(run?.status) && (
                   <button onClick={() => control("resume")}>Resume</button>
                 )}
-                {run && (
-                  <span role="status">
-                    {run.status} {run.reason} ·{" "}
-                    {run.done + run.skipped + run.failed + run.unsupported}/
-                    {run.total} · {run.failed} failed · {run.unsupported}{" "}
-                    unsupported · {money(run.spent)} spent ·{" "}
-                    {money(run.reserved || 0)} reserved
-                  </span>
-                )}
+                {run && <span role="status">{runText(run)}</span>}
               </>
             )}
           </div>
@@ -371,7 +389,7 @@ export default function Home() {
         {/* Hidden, not removed, so the answers stay while you look at the Grid. */}
         {table && (
           <Ask
-            key={id}
+            key={"Ask " + id}
             hidden={page !== "Ask"}
             act={act}
             table={table}
