@@ -18,6 +18,7 @@ from shared.page_readers import usable_readers
 from shared.provider_runtime import Disallowed, ProviderError, price
 from shared.providers import COMPANY_URLS
 from worker.contacts import find_contacts
+from worker.job_changes import watched_contacts
 
 
 class Unsupported(Exception):
@@ -454,9 +455,18 @@ def research(db, run, row, spec, fields, meter, params):
         fields = {**fields, key: company_domain(fields.get(key))}
     for source in usable_sources(db, sources, meter):
         try:
-            raw, url, quote, provider = collect(
-                {**spec, "source": source}, params, fields, meter
-            )
+            if (
+                source == "contacts"
+                and (watched := watched_contacts(db, run, spec, fields, meter))
+                is not None
+            ):
+                if not watched:
+                    raise Unsupported
+                raw, url, quote, provider = watched
+            else:
+                raw, url, quote, provider = collect(
+                    {**spec, "source": source}, params, fields, meter
+                )
             value = typed(spec["value_type"], raw)
             break
         except Unsupported:

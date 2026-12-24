@@ -1,7 +1,10 @@
 """Project provider responses down to named work contacts at the requested company."""
 
+from datetime import date
+
 from email_validator import EmailNotValidError, validate_email
 
+from shared.domains import normalize_domain
 from shared.provider_runtime import Result, price
 
 HUNTER = "https://api.hunter.io/v2/domain-search"
@@ -43,7 +46,61 @@ def contact(record, domain, provider):
     }
 
 
+def employment(person):
+    """Project just the current role. Never retain raw profiles or personal contact data."""
+    if not person or not person.get("title"):
+        return None
+    org = person.get("organization") or {}
+    try:
+        company = normalize_domain(
+            org.get("primary_domain") or org.get("website_url") or ""
+        )
+    except ValueError:
+        return None
+    name = person.get("name") or " ".join(
+        str(person.get(f) or "") for f in ("first_name", "last_name")
+    )
+    job = {
+        "name": name.strip(),
+        "company": company,
+        "title": person["title"],
+        "person_id": person.get("id"),
+    }
+    dates = set()
+    for item in person.get("employment_history") or []:
+        if (
+            item.get("current") is True
+            and item.get("organization_id")
+            and item["organization_id"] == org.get("id")
+            and item.get("title") == job["title"]
+        ):
+            try:
+                dates.add(date.fromisoformat(item.get("start_date") or "").isoformat())
+            except ValueError:
+                pass
+    job["event_date"] = dates.pop() if len(dates) == 1 else None
+    return job
+
+
 class ContactProviders:
+    def employment(self, name, company, person_id):
+        def prepare():
+            cost = price("apollo.contact")
+
+            def decode(body):
+                person = body.get("person")
+                return Result({"job": employment(person)}, cost if person else 0)
+
+            return decode
+
+        identity = {"id": person_id} if person_id else {"name": name, "domain": company}
+        return self._call(
+            "apollo",
+            MATCH,
+            {**identity, "reveal_personal_emails": False, "reveal_phone_number": False},
+            prepare,
+        )
+
     def hunter_contacts(self, domain, role, limit):
         def prepare():
             cost = price("hunter.contacts")
