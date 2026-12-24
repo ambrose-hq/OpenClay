@@ -126,6 +126,14 @@ class Table(WorkspaceOwned, Base):
     )
 
 
+class ColumnGroup(WorkspaceOwned, Base):
+    __tablename__ = "column_groups"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    recipe: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (UniqueConstraint("workspace_id", "name"),)
+
+
 class TableView(WorkspaceOwned, Base):
     __tablename__ = "table_views"
     id: Mapped[int] = mapped_column(primary_key=True)
