@@ -3728,7 +3728,8 @@
             "enum": [
               "funding",
               "hiring",
-              "news"
+              "news",
+              "job_change"
             ],
             "title": "Kind",
             "type": "string"
@@ -13139,7 +13140,8 @@
                   "enum": [
                     "funding",
                     "hiring",
-                    "news"
+                    "news",
+                    "job_change"
                   ],
                   "type": "string"
                 },

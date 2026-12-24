@@ -74,6 +74,18 @@ class Synthetic:
     def people(self, domain, role, limit):
         return Result({"ids": [role]})
 
+    def employment(self, name, company, person_id):
+        return Result(
+            {
+                "job": {
+                    "name": name,
+                    "company": company,
+                    "title": "Test role",
+                    "person_id": person_id,
+                }
+            }
+        )
+
     def work_email(self, person_id, domain):
         return Result({"contact": self.person(domain, person_id, "apollo")})
 

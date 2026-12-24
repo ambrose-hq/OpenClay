@@ -12,12 +12,13 @@ from shared.formulas import parse
 from shared.models import CellRun, Column, Event, Evidence, Schedule, Table
 from shared.runs import PlanError, plan
 from shared.sandbox import enabled
+from shared.signals import position
 from shared.workspaces import recipe_spec
 
 router = APIRouter(prefix="/v1/tables/{table_id}")
 
 
-SignalKind = Literal["funding", "hiring", "news"]
+SignalKind = Literal["funding", "hiring", "news", "job_change"]
 
 
 class SignalWatch(BaseModel):
@@ -73,7 +74,16 @@ def schedule_refresh(table_id: int, body: Recurring, db: Database):
                 table_id=table_id, id=watch.column_id, kind="research"
             )
         )
-        if not col or recipe_spec(db, col.recipe_version_hash).get("source") not in {
+        spec = recipe_spec(db, col.recipe_version_hash) if col else {}
+        if watch.kind == "job_change":
+            if spec.get("source") != "contacts" or "apollo" not in spec.get(
+                "providers", []
+            ):
+                raise HTTPException(
+                    422, "Choose a contacts column with Apollo for job changes"
+                )
+            continue
+        if spec.get("source") not in {
             "web",
             "apollo",
             "hunter",
@@ -105,6 +115,14 @@ def cancel_schedule(table_id: int, db: Database):
     """Cancel future scheduled refreshes while leaving existing runs intact."""
     db.delete(get(db, table_id))
     db.commit()
+
+
+def answer(event, values, key):
+    value = values.get(event.payload[key])
+    if event.payload.get("signal") == "job_change":
+        detail = event.signal_source
+        return position(value[detail["index"]], detail["domain"]) if value else None
+    return value
 
 
 @router.get("/alerts")
@@ -160,8 +178,8 @@ def change_alerts(
                 if "evidence_id" in e.payload
                 else {}
             ),
-            "old": values.get(e.payload["previous_result"]),
-            "new": values.get(e.payload["current_result"]),
+            "old": answer(e, values, "previous_result"),
+            "new": answer(e, values, "current_result"),
         }
         for e in events
     ]

@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
+from shared.domains import normalize_domain
 from shared.formulas import formula_value
 from shared.hashing import content_hash
 from shared.memory import domain_for
@@ -140,6 +141,8 @@ def watch(db, run, kind, previous, current):
         return
     if previous.input_hash != current.input_hash:
         return
+    if kind == "job_change":
+        return job_changes(db, run, previous, current, proof)
     day = event_date(proof.quote)
     identity = fact(kind, current.value)
     previous = baseline(db, current, kind, proof, identity, (day or "")[:7])
@@ -156,6 +159,54 @@ def watch(db, run, kind, previous, current):
     )
     if not company:
         return
+    record(db, run, previous, current, proof, kind, company, identity, day, {})
+
+
+def position(person, domain):
+    return {
+        "name": person["name"],
+        "title": person["title"],
+        "company": person.get("company", domain),
+    }
+
+
+def job_changes(db, run, previous, current, proof):
+    if not proof_for(db, previous):
+        return
+    spec = recipe_spec(db, current.recipe_version_hash)
+    if spec.get("source") != "contacts" or "apollo" not in spec["providers"]:
+        return
+    domain = normalize_domain(db.get(Row, current.row_id).inputs[spec["inputs"][0]])
+    # The watch updates contacts in place, never matching a replacement by index alone.
+    for i, (before, after) in enumerate(
+        zip(previous.value, current.value, strict=False)
+    ):
+        if normalized(before["name"]) != normalized(after["name"]):
+            continue
+        old = position(before, domain)
+        new = position(after, domain)
+        if old["company"] == new["company"] and normalized(old["title"]) == normalized(
+            new["title"]
+        ):
+            continue
+        if not qualifies(run.scope.get("alert_if"), old["title"], new["title"]):
+            continue
+        identity = [normalized(new["name"]), new["company"], normalized(new["title"])]
+        record(
+            db,
+            run,
+            previous,
+            current,
+            proof,
+            "job_change",
+            domain,
+            identity,
+            after.get("event_date"),
+            {"index": i, "domain": domain},
+        )
+
+
+def record(db, run, previous, current, proof, kind, company, identity, day, details):
     mode = run.scope.get("test_mode", False)
     key = content_hash([mode, company, kind, identity, (day or "")[:7]])
     payload = {
@@ -178,7 +229,11 @@ def watch(db, run, kind, previous, current):
             type="alert.raised",
             payload=payload,
             signal_key=key,
-            signal_source={"url": proof.source_url, "provider": proof.provider},
+            signal_source={
+                "url": proof.source_url,
+                "provider": proof.provider,
+                **details,
+            },
         )
         .on_conflict_do_nothing(constraint="uq_workspace_signal")
     )
