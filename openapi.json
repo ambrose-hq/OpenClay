@@ -2949,6 +2949,14 @@
             ],
             "title": "Frequency",
             "type": "string"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/SignalWatch"
+            },
+            "maxItems": 50,
+            "title": "Signals",
+            "type": "array"
           }
         },
         "required": [
@@ -3001,6 +3009,14 @@
             "format": "date-time",
             "title": "Next Run",
             "type": "string"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/SignalWatch"
+            },
+            "maxItems": 50,
+            "title": "Signals",
+            "type": "array"
           },
           "test_mode": {
             "title": "Test Mode",
@@ -3698,6 +3714,31 @@
           "test_mode"
         ],
         "title": "Settings",
+        "type": "object"
+      },
+      "SignalWatch": {
+        "additionalProperties": false,
+        "properties": {
+          "column_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Column Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "funding",
+              "hiring",
+              "news"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column_id",
+          "kind"
+        ],
+        "title": "SignalWatch",
         "type": "object"
       },
       "SkippedRow": {
@@ -13086,6 +13127,27 @@
             "schema": {
               "title": "Table Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "signal",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "funding",
+                    "hiring",
+                    "news"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Signal"
             }
           },
           {
