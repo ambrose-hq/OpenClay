@@ -4,13 +4,14 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import any_, select
 from sqlalchemy.orm import Session
 
 from api.contracts import RunInfo
+from api.views import Predicate, ViewQuery, apply_query
 from shared.db import get_session
-from shared.models import Job, Receipt, Run, Table, UsageCharge
-from shared.runs import PlanError, enqueue, reserved, start
+from shared.models import Column, Job, Receipt, Row, Run, Table, UsageCharge
+from shared.runs import PlanError, enqueue, plan, reserved, start
 from shared.sandbox import enabled
 from shared.usage import settle
 
@@ -25,6 +26,9 @@ class Limits(BaseModel):
 
 
 class Selection(BaseModel):
+    first: int | None = Field(None, ge=1, le=1000000)
+    only: Literal["all", "blank", "failed"] = "all"
+    run_if: list[Predicate] = Field(default_factory=list, max_length=12)
     max_age_days: int = Field(30, ge=0, le=36500)
     refresh_before: AwareDatetime | None = None
     column_ids: list[int] = Field(default_factory=list)
@@ -34,6 +38,53 @@ class Selection(BaseModel):
 class Start(Limits, Selection):
     sample_size: int = Field(default=10, ge=1)
     failure_threshold: float = Field(default=0.5, ge=0, le=1)
+
+
+def choose(db, table, body):
+    """Resolve the same row and cell set for estimation and execution."""
+    stages = plan(db, table.id, body.column_ids)
+    ids = select(Row.id).where(Row.table_id == table.id)
+    if body.row_ids:
+        chosen = set(body.row_ids)
+        ids = ids.where(Row.id == any_(list(chosen)))
+        if len(db.scalars(ids).all()) != len(chosen):
+            raise PlanError("Unknown row")
+    columns = []
+    if body.run_if or body.only != "all":
+        columns = [
+            {"id": cid, "value_type": None}
+            for cid in db.scalars(select(Column.id).filter_by(table_id=table.id))
+        ]
+    if body.run_if:
+        ids = apply_query(ids, ViewQuery(filters=body.run_if), table, columns)
+    if body.only == "all":
+        return stages, db.scalars(ids.order_by(Row.id).limit(body.first)).all()
+    eligible = db.scalars(ids.order_by(Row.id)).all()
+
+    # Match cells independently. A failure in one column never selects its
+    # healthy neighbours. Prerequisites only run for an eligible target.
+    targets = set(body.column_ids or [s["id"] for s in stages])
+    matched = {}
+    for stage in stages:
+        cid = stage["id"]
+        rule = Predicate(column_id=cid, op=body.only)
+        query = apply_query(
+            select(Row.id).filter_by(table_id=table.id),
+            ViewQuery(filters=[rule]),
+            table,
+            columns,
+        )
+        matched[cid] = set(db.scalars(query))
+    candidates = set().union(*(matched[c] for c in targets))
+    selected = [rid for rid in eligible if rid in candidates][: body.first]
+    needed = {s["id"]: set(selected) if s["id"] in targets else set() for s in stages}
+    for stage in reversed(stages):
+        cid = stage["id"]
+        picked = needed[cid] & matched[cid]
+        stage["selected_rows"] = sorted(picked)
+        for dep in stage["all_deps"]:
+            needed[dep].update(picked)
+    return stages, selected
 
 
 def summary(run):
@@ -56,7 +107,12 @@ def summary(run):
 )
 def create(table_id: int, body: Start, db: Database):
     try:
-        run = start(db, table_id, body.model_dump(mode="json"))
+        run = start(
+            db,
+            table_id,
+            body.model_dump(mode="json"),
+            choose_rows=lambda table: choose(db, table, body),
+        )
     except PlanError as exc:
         raise HTTPException(422, str(exc)) from None
     result = summary(run)
@@ -171,34 +227,35 @@ def control(
 def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
     """Estimate research costs using configured rates and average model charges. Local answers and memory hits are free. Unknown totals return null."""
     from shared.memory import matching, needs_update
-    from shared.models import Row
-    from shared.runs import inputs, latest, plan, reusable_results
+    from shared.runs import inputs, latest, reusable_results
     from shared.sandbox import ProviderMode
     from shared.targets import ResearchPrices
     from shared.workspaces import recipe_spec
 
-    if not db.get(Table, table_id, populate_existing=True):
+    table = db.get(Table, table_id, populate_existing=True)
+    if not table:
         raise HTTPException(404, "Unknown table")
     try:
-        stages = plan(db, table_id, body.column_ids)
+        stages, ids = choose(db, table, body)
     except PlanError as exc:
         raise HTTPException(422, str(exc)) from None
     mode = ProviderMode()
     mode.test_mode = enabled(db)
     prices = ResearchPrices(db, mode)
-    query = select(Row).where(Row.table_id == table_id)
-    if body.row_ids:
-        query = query.where(Row.id.in_(body.row_ids))
-    rows = db.scalars(query.order_by(Row.id)).all()
-    if body.row_ids and len(rows) != len(set(body.row_ids)):
-        raise HTTPException(422, "Unknown row")
+    picks = {s["id"]: set(s["selected_rows"]) for s in stages if "selected_rows" in s}
+    count = sum(len(s.get("selected_rows", ids)) for s in stages)
     hits = unknown = 0
     total = Decimal(0)
     specs = {s["version"]: recipe_spec(db, s["version"]) for s in stages}
-    for offset in range(0, len(rows), 1000):
-        batch = rows[offset : offset + 1000]
-        history = latest(db, [r.id for r in batch], [s["id"] for s in stages])
+    for offset in range(0, len(ids), 1000):
+        group = ids[offset : offset + 1000]
+        rows = db.scalars(select(Row).where(Row.id.in_(group))).all()
+        history = latest(db, group, [s["id"] for s in stages])
         for stage in stages:
+            selected = picks.get(stage["id"])
+            batch = rows if selected is None else [r for r in rows if r.id in selected]
+            if not batch:
+                continue
             spec = specs[stage["version"]]
             stage["test_mode"] = mode.test_mode
             if spec.get("type") != "research":
@@ -219,7 +276,8 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
                     continue
                 digest = inputs(row, stage, spec, {})[0]
                 if (
-                    current
+                    selected is None
+                    and current
                     and current.input_hash == digest
                     and not needs_update(current, memory.get(row.id))
                 ):
@@ -237,7 +295,7 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
                 pending[row.id] = digest
             local = (
                 reusable_results(db, stage["id"], pending, memory)
-                if not body.refresh_before
+                if not body.refresh_before and selected is None
                 else {}
             )
             for rid in pending.keys() - local.keys():
@@ -253,5 +311,6 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
         "memory_hits": hits,
         "estimated_cost": None if unknown else str(total),
         "unpriced_cells": unknown,
-        "rows": len(rows),
+        "rows": len(ids),
+        "cells": count,
     }

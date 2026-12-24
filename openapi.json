@@ -3475,12 +3475,35 @@
             "title": "Column Ids",
             "type": "array"
           },
+          "first": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
           "max_age_days": {
             "default": 30,
             "maximum": 36500.0,
             "minimum": 0.0,
             "title": "Max Age Days",
             "type": "integer"
+          },
+          "only": {
+            "default": "all",
+            "enum": [
+              "all",
+              "blank",
+              "failed"
+            ],
+            "title": "Only",
+            "type": "string"
           },
           "refresh_before": {
             "anyOf": [
@@ -3499,6 +3522,14 @@
               "type": "integer"
             },
             "title": "Row Ids",
+            "type": "array"
+          },
+          "run_if": {
+            "items": {
+              "$ref": "#/components/schemas/Predicate"
+            },
+            "maxItems": 12,
+            "title": "Run If",
             "type": "array"
           }
         },
@@ -3595,12 +3626,35 @@
             "title": "Failure Threshold",
             "type": "number"
           },
+          "first": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
           "max_age_days": {
             "default": 30,
             "maximum": 36500.0,
             "minimum": 0.0,
             "title": "Max Age Days",
             "type": "integer"
+          },
+          "only": {
+            "default": "all",
+            "enum": [
+              "all",
+              "blank",
+              "failed"
+            ],
+            "title": "Only",
+            "type": "string"
           },
           "refresh_before": {
             "anyOf": [
@@ -3619,6 +3673,14 @@
               "type": "integer"
             },
             "title": "Row Ids",
+            "type": "array"
+          },
+          "run_if": {
+            "items": {
+              "$ref": "#/components/schemas/Predicate"
+            },
+            "maxItems": 12,
+            "title": "Run If",
             "type": "array"
           },
           "sample_size": {

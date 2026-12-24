@@ -214,22 +214,27 @@ def outdated(db, table_id, rows, live):
     return result
 
 
-def start(db, table_id, options):
+def start(db, table_id, options, *, choose_rows=None):
     table = db.scalar(select(Table).filter_by(id=table_id).with_for_update())
     if table is None:
         raise PlanError("Table not found")
     if db.scalar(select(Run.id).filter_by(table_id=table_id, status="running")):
         raise PlanError("Table already running")
-    stages = plan(db, table_id, options["column_ids"])
+    if choose_rows is None:
+        stages = plan(db, table_id, options["column_ids"])
+        ids = db.scalars(
+            select(Row.id).filter_by(table_id=table_id).order_by(Row.id)
+        ).all()
+        if options["row_ids"]:
+            chosen = set(options["row_ids"])
+            if not chosen.issubset(ids):
+                raise PlanError("Unknown row")
+            ids = [i for i in ids if i in chosen]
+    else:
+        stages, ids = choose_rows(table)
     mode = enabled(db, lock=True)
     for stage in stages:
         stage["test_mode"] = mode
-    ids = db.scalars(select(Row.id).filter_by(table_id=table_id).order_by(Row.id)).all()
-    if options["row_ids"]:
-        chosen = set(options["row_ids"])
-        if not chosen.issubset(ids):
-            raise PlanError("Unknown row")
-        ids = [i for i in ids if i in chosen]
     state = {
         "stage": 0,
         "offset": 0,
@@ -241,7 +246,7 @@ def start(db, table_id, options):
         "bad": 0,
         "spent": "0",
         "memory_hits": 0,
-        "total": len(ids) * len(stages),
+        "total": sum(len(s.get("selected_rows", ids)) for s in stages),
     }
     run = Run(
         table_id=table_id,
@@ -293,11 +298,11 @@ def reusable_results(db, column_id, candidates, preferred):
 def enqueue(db, run):
     state = run.checkpoint.copy()
     stages = run.scope["stages"]
-    ids = run.scope["row_ids"]
     specs = {}
     window = BATCH
     while state["stage"] < len(stages):
         stage = stages[state["stage"]]
+        ids = stage.get("selected_rows", run.scope["row_ids"])
         start_at = state["offset"]
         batch = ids[start_at : start_at + window]
         if not batch:
@@ -388,7 +393,8 @@ def enqueue(db, run):
                     )
                 )
             elif (
-                current
+                "selected_rows" not in stage
+                and current
                 and current.input_hash == digest
                 and not stale(run, current)
                 and not needs_update(current, preferred.get(row.id))
@@ -404,7 +410,11 @@ def enqueue(db, run):
                     )
                 )
         # Reverting a recipe or row edit may make an older result current again.
-        if jobs and not run.scope.get("refresh_before"):
+        if (
+            jobs
+            and "selected_rows" not in stage
+            and not run.scope.get("refresh_before")
+        ):
             reusable = reusable_results(
                 db, stage["id"], {j.row_id: j.input_hash for j in jobs}, preferred
             )

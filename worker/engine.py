@@ -276,7 +276,8 @@ def process_job(db, job, execute):
         if column.id in history and (
             history[column.id].corrected
             or (
-                spec.get("type") != "research"
+                "selected_rows" not in planned
+                and spec.get("type") != "research"
                 and history[column.id].input_hash == digest
                 and not stale(run, history[column.id])
             )
