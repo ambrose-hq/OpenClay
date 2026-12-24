@@ -142,6 +142,8 @@ The following paths omit the proxy's `/api` prefix.
   Send `{"email":"person@example.org"}` to `POST /v1/auth/magic-link` for a
   15-minute link, or to `POST /v1/invites` as an owner for a 48-hour member
   invitation. Requests within a minute of the previous send are coalesced.
+  The sign-in reply is the same whether or not the address has an account, so
+  delivery failures appear only in the API log.
 - The web client should read the token from `/auth/confirm#token=…`, remove
   the fragment and ask for confirmation before sending `{"token":"…"}` to
   `POST /v1/auth/confirm`. The link works once. First-time users get their
@@ -287,7 +289,7 @@ default workspace. Save a destination with `PUT /v1/integrations/{provider}`.
 
 | Provider | JSON fields |
 |---|---|
-| `hubspot` | `token` for a HubSpot private app |
+| `hubspot` | a HubSpot service key as `token`, with read and write access to companies (`crm.objects.companies` and `crm.schemas.companies`) |
 | `salesforce` | `instance_url` and `token` for the Salesforce org |
 | `slack` | `webhook_url` and an optional `events` array |
 
@@ -347,7 +349,8 @@ within the limit for any 24 hours. Temporary refusals are tried up to four times
 never sent again. If the server refuses the sign-in, the queue waits and the mailbox
 shows an `error` until the owner saves or tests it successfully.
 
-Opt-outs cover the whole workspace. Manage them at `/v1/opt-outs`. When someone
+Opt-outs cover the whole workspace. Manage them at `/v1/opt-outs`. Only an owner's
+browser session can remove one. When someone
 replies, `POST /v1/emails/replied` with their `email` cancels their queued emails.
 Unsubscribe links use the backend encryption key, so losing it breaks links already sent.
 In test mode, emails are recorded as test sends and no connection is opened.

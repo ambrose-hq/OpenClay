@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import logging
 import os
 import secrets
 import smtplib
@@ -14,7 +15,14 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from email_validator import EmailNotValidError, validate_email
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+)
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from sqlalchemy import delete, func, select, text
@@ -156,10 +164,22 @@ def deliver(db, email, caller=None):
 
 
 @router.post("/auth/magic-link", status_code=202, dependencies=[Depends(same_origin)])
-def magic_link(body: Mailbox, db: Database):
-    if not may_join(db, body.email):
-        return {"status": "accepted"}  # Do not reveal who has an account.
-    return deliver(db, body.email)
+def magic_link(body: Mailbox, db: Database, tasks: BackgroundTasks):
+    mail = ("HOST", "FROM", "USER", "PASSWORD")
+    if not all(os.getenv("OPENCLAY_SMTP_" + name) for name in mail):
+        raise HTTPException(503, "Email delivery unavailable")
+    # Look the address up after replying. The reply and its timing are then the
+    # same for everyone, so they do not reveal who has an account.
+    tasks.add_task(send_if_member, db, body.email)
+    return {"status": "accepted"}
+
+
+def send_if_member(db, email):
+    try:
+        if may_join(db, email):
+            deliver(db, email)
+    except HTTPException:
+        logging.getLogger(__name__).error("A sign-in email could not be sent")
 
 
 @router.post("/invites", status_code=202)

@@ -65,16 +65,58 @@ class Proposal(BaseModel):
 
 
 HIRING = r"(?:hiring|recruiting|job openings|vacancies)"
+NEGATIVE = (
+    r"(?:not|no|never|without|stopp?(?:ed|ing)?|paus(?:e|ed|ing)|halt(?:ed|ing)?"
+    r"|ceas(?:ed|ing)|suspend(?:ed|ing)|fro(?:ze|zen)|freez(?:e|es|ing)|on hold"
+    r"|[a-z]+n['\u2019]t|(?:are|is|do|does|have|has)nt)"
+)
+# Any of these near hiring changes its meaning, even where the rules below cannot say how.
+DOUBT = (
+    NEGATIVE
+    + r"|(?:nor|neither|hardly|barely|rarely|few|little|unlikely|until|yet to|lack(?:s|ing)?"
+    r"|avoid(?:s|ing)?|finish(?:ed|ing)?|done|slow(?:ed|ing)?|reduc(?:ed|ing)|cut(?:ting)?"
+    r"|delay(?:ed|ing)?|cancel(?:l?ed|l?ing)|postpon(?:ed|ing))"
+)
+# Words that may stand between a negative and hiring without changing the meaning.
+BETWEEN = (
+    r"(?:\s+(?:longer|currently|actively|really|presently|yet|any|all|open|now|further"
+    r"|(?:have|having|has|with)|(?:current|immediate|active)|plans?|planning|intention|intending"
+    r"|looking|interested|of|on|to|in|for|be|start|started))*\s+"
+)
 NOT_HIRING = (
-    r"(?:\b(?:not|never|no|no longer|stopped|paused|without)|\b[a-z]+n['\u2019]t)\s+"
-    r"(?:(?:currently|actively|yet|any|open|now)\s+)*" + HIRING + r"\b"
-    r"|\bhiring freezes?\b"
+    r"\b" + NEGATIVE + BETWEEN + HIRING + r"\b"
+    r"|\b" + HIRING + r"\s+(?:(?:is|are|has|have|been|was|were|currently|now)\s+)*"
+    r"(?:on hold|paused|halted|stopped|suspended|frozen|freezes?)\b"
 )
 ROLE = r"\b(?:CEO|CTO|CFO|CMO|COO|founder|co-founder|(?:head|director|vp|vice president) of (?:business development|customer success|product|finance|sales|marketing|engineering|operations|people|recruiting|growth|design))\b"
 UNITS = r"\s*(?:employees?|staff|people|workers?|team members?)\b"
-SIZE = (
-    r"(?:\b(?:no|not)\s+)?(?:\b(?:between|at least|over|more than|under|fewer than|less than|at most|up to)\s+)?"
-    r"\d{1,9}(?:\s*(?:-|\u2013|to|and)\s*\d{1,9}|\+)?" + UNITS
+BOUND = (
+    r"(?:\b(no|not)\s+)?\b(at least|over|more than|under|fewer than|less than|at most|up to)"
+    r"\s+(\d{1,9})"
+)
+# "over 50 and under 200 employees". The second number may leave the word out only
+# where nothing else follows that it could be counting.
+RANGE = (
+    BOUND + r"(?:" + UNITS + r")?\s*,?\s*(?:(?:and|but)\s+)?" + BOUND,
+    UNITS,
+    r"(?=\s*(?:$|[.,;]|(?:and|but|in|that|who|which|with|hiring)\b))",
+)
+# What a hiring company is looking for, such as "senior sales reps", up to the first
+# word that names a job. Anything after it is a separate condition.
+JOB = (
+    r"(?:(?!(?:customers?|users?|partners?|suppliers?|providers?|retailers?|manufacturers?"
+    r"|offers?|over|under|after|other|another|or|for|senior|junior)\b)[\w-]*(?:ers?|ors?|ists?)"
+    r"|sales(?:people|person|men|man)?|reps?|staff|people|talent|heads?|leads?|executives?"
+    r"|interns?|graduates?|developers?|scientists?|analysts?|technicians?|consultants?"
+    r"|accountants?|assistants?|representatives?|architects?|nurses?|roles?|positions?)"
+)
+LINK = (
+    r"(?:and|or|but|with|in|that|who|which|for|from|using|via|on|at|to|near|by|as|than"
+    r"|without|since|after|because|while|when|where|whose|uses?|running|across|outside"
+    r"|of|is|are|has|have|been)"
+)
+HIRING_JOB = (
+    r"\b" + HIRING + r"\b(?:(?:\s+(?!" + LINK + r"\b)[\w-]+){0,3}?\s+" + JOB + r"\b)?"
 )
 # Words that ask for a list or name a column, and so add no condition of their own.
 FILLER = set(
@@ -86,51 +128,91 @@ FILLER = set(
 )
 
 
-def unhandled(text):
-    """Return what is left of the goal after the size, hiring and role rules read it."""
-    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
-    if size_rule(text):
-        text = re.sub(SIZE, " ", text, count=1)
-    text = re.sub(NOT_HIRING, "hiring", text)
+def unhandled(text, hiring):
+    """Return what is left of the goal after the hiring and role rules read it."""
     text = re.sub(ROLE, " ", text, flags=re.IGNORECASE)
-    # The hiring column is given the roles, up to the next part of the sentence.
-    text = re.sub(
-        r"\b" + HIRING + r"\b(?:\s+(?!(?:and|or|but|with|in|that|who|which|for|from)\b)[\w-]+)*",
-        " ",
-        text,
-    )
+    if hiring is not None:
+        text = re.sub(NOT_HIRING, "hiring", text)
+        text = re.sub(HIRING_JOB, " ", text)
     return text if set(re.findall(r"[^\W_]+", text)) - FILLER else ""
 
 
+OPERATORS = {
+    "at least": ">=",
+    "over": ">",
+    "more than": ">",
+    "under": "<",
+    "fewer than": "<",
+    "less than": "<",
+    "at most": "<=",
+    "up to": "<=",
+}
+
+
+def bound(negative, words, number):
+    op = OPERATORS[words]
+    if negative:
+        op = {">=": "<", ">": "<=", "<": ">=", "<=": ">"}[op]
+    return op, int(number)
+
+
 def size_rule(text):
-    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
-    if match := re.search(r"(\d{1,9})\s*(?:-|–|to|and)\s*(\d{1,9})" + UNITS, text):
-        low, high = map(int, match.groups())
-        if low > high:
+    """Return a formula, its values, and the goal without the words that were read."""
+
+    def result(match, formula, params):
+        low, high = params.get("minimum"), params.get("maximum")
+        if None not in (low, high) and low > high:
             raise HTTPException(422, "Check the employee range")
-        return "minimum <= employees <= maximum", {"minimum": low, "maximum": high}
+        return formula, params, text[: match.start()] + " " + text[match.end() :]
+
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+    pair, units, alone = RANGE
+    match = re.search(pair + units, text)
+    if not match and (match := re.search(pair + alone, text)):
+        # Skip two bare numbers, which say nothing about what they count.
+        match = match if re.search(UNITS, match[0]) else None
+    if match:
+        low, high = sorted(
+            (bound(*match.groups()[:3]), bound(*match.groups()[3:])),
+            key=lambda item: item[0].startswith("<"),
+        )
+        if low[0].startswith("<") or high[0].startswith(">"):
+            return None  # Two limits on the same side. Let the model judge the goal.
+        return result(
+            match,
+            f"minimum {low[0].replace('>', '<')} employees {high[0]} maximum",
+            {"minimum": low[1], "maximum": high[1]},
+        )
     if match := re.search(
-        r"\b(?:(no|not)\s+)?(at least|over|more than|under|fewer than|less than|at most|up to)\s+(\d{1,9})"
-        + UNITS,
-        text,
+        r"(?:\bbetween\s+)?(\d{1,9})\s*(?:-|\u2013|to|and)\s*(\d{1,9})" + UNITS, text
     ):
-        op = {
-            "at least": ">=",
-            "over": ">",
-            "more than": ">",
-            "under": "<",
-            "fewer than": "<",
-            "less than": "<",
-            "at most": "<=",
-            "up to": "<=",
-        }[match[2]]
-        if match[1]:
-            op = {">=": "<", ">": "<=", "<": ">=", "<=": ">"}[op]
+        return result(
+            match,
+            "minimum <= employees <= maximum",
+            {"minimum": int(match[1]), "maximum": int(match[2])},
+        )
+    if match := re.search(BOUND + UNITS, text):
+        op, number = bound(*match.groups())
         key = "minimum" if op.startswith(">") else "maximum"
-        return f"employees {op} {key}", {key: int(match[3])}
+        return result(match, f"employees {op} {key}", {key: number})
     if match := re.search(r"(\d{1,9})\+" + UNITS, text):
-        return "employees >= minimum", {"minimum": int(match[1])}
+        return result(match, "employees >= minimum", {"minimum": int(match[1])})
     return None
+
+
+def hiring_rule(text):
+    """Return whether the goal wants companies that hire, or None when that is unclear."""
+    wanted = set()
+    for clause in re.split(r"[.,;]|\b(?:and|but|that|which|who|while)\b", text):
+        if re.search(r"\b" + HIRING + r"\b", clause):
+            doubts = len(re.findall(r"\b(?:" + DOUBT + r")\b", clause))
+            if not doubts:
+                wanted.add(True)
+            elif doubts == 1 and re.search(NOT_HIRING, clause):
+                wanted.add(False)
+            else:
+                wanted.add(None)
+    return wanted.pop() if len(wanted) == 1 else None
 
 
 def definitions(goal):
@@ -145,20 +227,22 @@ def definitions(goal):
         )
 
     rule = size_rule(text)
+    rest = rule[2] if rule else text
     if rule or re.search(r"\b(employees?|headcount|company size|staff)\b", text):
-        research("employees", "Employee count", waterfall=["apollo", "hunter", "pdl"])
+        research("employees", "Employee count", waterfall=["apollo", "hunter", "pdl", "web"])
         if rule:
-            expression, params = rule
+            expression, params, _ = rule
             criteria.append(expression)
     if re.search(r"\b(funded|funding|raised|investment)\b", text):
-        research("funding", "Total funding raised in USD", waterfall=["apollo", "pdl"])
+        research("funding", "Total funding raised in USD", waterfall=["apollo", "pdl", "web"])
     if re.search(
         r"\b(industry|sector|software|fintech|saas|healthcare|manufacturing)\b", text
     ):
-        research("industry", "Industry", waterfall=["hunter", "apollo"])
+        research("industry", "Industry", waterfall=["hunter", "apollo", "web"])
     if re.search(r"\b(headquarters|location|located|based in|country)\b", text):
-        research("location", "Headquarters location", waterfall=["apollo", "hunter"])
-    if re.search(r"\b" + HIRING + r"\b", text):
+        research("location", "Headquarters location", waterfall=["apollo", "hunter", "web"])
+    hiring = hiring_rule(rest)
+    if hiring is not None:
         research(
             "hiring",
             "Is the company currently hiring for the roles described in this goal? "
@@ -167,20 +251,26 @@ def definitions(goal):
             value_type="bool",
             checker=True,
         )
-        criteria.append("not hiring" if re.search(NOT_HIRING, text) else "hiring")
+        criteria.append("hiring" if hiring else "not hiring")
     role = re.search(ROLE, goal, re.IGNORECASE)
     if role:
         result.append({"name": "contacts", "input_field": "domain", "role": role[0]})
-    if not result:
+    unclear = hiring is None and re.search(r"\b" + HIRING + r"\b", rest)
+    if not result and not unclear:
         research("answer", goal, source="web", checker=True)
-    elif rest := unhandled(text):
+    elif rest := unhandled(rest, hiring):
         # Never drop part of the goal. "Either, or" conditions are judged together.
         separate = criteria and not re.search(r"\bor\b", text)
-        judged = separate and not re.search(r"\d" + UNITS, rest)
+        ignored = ["the people to contact"]
+        if separate and rule and not re.search(r"\d" + UNITS, rest):
+            ignored.append("its employee count")
+        if separate and hiring is not None:
+            ignored.append("its hiring")
         research(
             "matches",
-            "Does the company match this description? Ignore the people to contact"
-            + (", its employee count and its hiring. " if judged else ". ")
+            "Does the company match this description? Ignore "
+            + " and ".join(ignored)
+            + ". "
             + goal,
             source="web",
             value_type="bool",

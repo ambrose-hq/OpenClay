@@ -91,6 +91,26 @@ def plan(goal):
         ("Companies with 50 employees", "matches", {}),
         ("Over 50 employees or hiring", "matches", {}),
         ("Banks with over 50 employees", "employees > minimum and matches", {"minimum": 50}),
+        # Two limits in one goal.
+        ("over 50 and under 200 employees", "minimum < employees < maximum", {"minimum": 50, "maximum": 200}),
+        ("under 200 staff but at least 50", "minimum <= employees < maximum", {"minimum": 50, "maximum": 200}),
+        ("over 50 employees and under 200 offices", "employees > minimum and matches", {"minimum": 50}),
+        ("over 50 and at least 100 employees", "matches", {}),
+        ("under 50 or over 200 employees", "matches", {}),
+        # Ways to say a company is not hiring.
+        ("Companies with no plans of hiring", "not hiring", {}),
+        ("Companies that halted hiring", "not hiring", {}),
+        ("Companies that aren't really hiring", "not hiring", {}),
+        ("Companies whose hiring has been frozen", "not hiring", {}),
+        # Too unclear for a rule, so the whole goal is judged.
+        ("Companies with no hiring freeze", "matches", {}),
+        ("Companies that haven't paused hiring", "matches", {}),
+        ("Companies barely hiring", "matches", {}),
+        ("Companies not in software hiring engineers", "matches", {}),
+        # What follows the job is another condition.
+        ("Companies hiring engineers using HubSpot", "hiring and matches", {}),
+        ("Companies hiring engineers to replace Zendesk", "hiring and matches", {}),
+        ("Companies hiring senior backend engineers", "hiring", {}),
     ],
 )
 def test_no_part_of_a_goal_is_dropped_or_reversed(goal, formula, params):
@@ -103,3 +123,16 @@ def test_no_part_of_a_goal_is_dropped_or_reversed(goal, formula, params):
 def test_plain_lists_add_no_extra_question():
     assert "matches" not in plan("Find companies and their industry and location")[0]
     assert set(plan("Find companies with 10 to 50 employees")[0]) == {"employees", "fit"}
+
+
+def test_a_judged_goal_ignores_only_what_the_rules_already_check():
+    prompt = plan("Banks with over 50 employees")[0]["matches"].prompt
+    assert "its employee count" in prompt and "its hiring" not in prompt
+    prompt = plan("Companies barely hiring")[0]["matches"].prompt
+    assert "its hiring" not in prompt
+
+
+def test_company_facts_fall_back_to_the_web():
+    columns, _, _ = plan("Find companies and their industry, location, headcount and funding")
+    assert set(columns) == {"employees", "funding", "industry", "location"}
+    assert all(c.waterfall[-1] == "web" for c in columns.values())

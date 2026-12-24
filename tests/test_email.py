@@ -816,6 +816,28 @@ def test_public_link_confirms_first_and_stays_in_its_workspace(
     assert send_one(db) and len(server.sent) == 1
 
 
+def test_only_an_owner_can_undo_an_opt_out(client, db, teams):
+    from shared.auth import issue_token
+    from shared.models import Membership, User
+
+    (wid, owner), _ = teams
+    user = User(email="mate@example.org")
+    db.add(user)
+    db.flush()
+    db.add(Membership(workspace_id=wid, user_id=user.id, role="member"))
+    db.flush()
+    member = issue_token(db, wid, user.id, kind="session")
+    owner_id = db.scalar(select(Membership.user_id).filter_by(workspace_id=wid, role="owner"))
+    agent = issue_token(db, wid, owner_id, kind="access", name="agent")
+    db.commit()
+    saved = client.post("/v1/opt-outs", headers=owner, json={"email": "ann@example.org"})
+    path = f"/v1/opt-outs/{saved.json()['id']}"
+    for token in (member, agent):
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.delete(path, headers=headers).status_code == 403
+    assert client.delete(path, headers=owner).status_code == 204
+
+
 def test_other_secrets_are_not_unsubscribe_tokens(client):
     from shared.integrations import encrypt
 
