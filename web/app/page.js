@@ -5,6 +5,7 @@ import AddColumn from "./components/AddColumn";
 import Ask from "./components/Ask";
 import ColumnForm from "./components/ColumnForm";
 import Email from "./components/Email";
+import GetStarted from "./components/GetStarted";
 import Grid from "./components/Grid";
 import History from "./components/History";
 import ImportResult from "./components/ImportResult";
@@ -19,8 +20,10 @@ import { explain } from "./lib/errors";
 import { money } from "./lib/format";
 import { controlRun } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
+import { LINKS, askForStar, remember, remembered } from "./lib/start";
 
 const MORE = ["Email", "Schedule", "Reports"];
+const store = () => window.localStorage;
 
 async function loadTable(id) {
   const [table, answers] = await Promise.all([
@@ -50,6 +53,9 @@ export default function Home() {
     [noteRow, setNoteRow] = useState(null),
     [results, setResults] = useState([]),
     [report, setReport] = useState(null);
+  // Unknown until the browser's storage is read, so nothing flashes up first.
+  const [started, setStarted] = useState(null),
+    [menu, setMenu] = useState(false);
   const [budget, setBudget] = useState("0"),
     [each, setEach] = useState("0");
   const base = "/tables/" + id,
@@ -73,7 +79,13 @@ export default function Home() {
     setTables(list);
     setId(selected || "");
     setTable(data);
-    setPage(selected ? "Grid" : "Start a list");
+    setPage(
+      selected
+        ? "Grid"
+        : remembered(store).hidden
+          ? "Start a list"
+          : "Get started",
+    );
     setReport(imported);
     setResults([]);
     setBudget(String(Number(data?.run?.budget ?? 0)));
@@ -83,8 +95,10 @@ export default function Home() {
     setTable(await loadTable(id));
   }
   useEffect(() => {
+    setStarted(remembered(store));
     act(() => open());
   }, []);
+  const note = (change) => setStarted(remember(store, change));
   useEffect(() => {
     if (run?.status !== "running") return;
     let cancelled = false;
@@ -122,6 +136,11 @@ export default function Home() {
       await controlRun(action, base, run?.id, limits);
       await update();
     });
+  }
+  function visit(next) {
+    setPage(next);
+    setError("");
+    if (next === "Keys") act(refreshKeys);
   }
   function save(kind, data) {
     act(async () => {
@@ -161,6 +180,7 @@ export default function Home() {
         )}
         <nav>
           {[
+            ...(started && !started.hidden ? ["Get started"] : []),
             ...(id ? ["Grid", "Ask", "Add column", "Simulate", ...MORE] : []),
             "Start a list",
             "Keys",
@@ -169,11 +189,7 @@ export default function Home() {
               key={p}
               aria-pressed={p === page}
               disabled={busy}
-              onClick={() => {
-                setPage(p);
-                setError("");
-                if (p === "Keys") act(refreshKeys);
-              }}
+              onClick={() => visit(p)}
             >
               {p}
             </button>
@@ -181,10 +197,21 @@ export default function Home() {
         </nav>
         {id && (
           <a className="export" href={"/api" + base + "/export"}>
-            Export CSV
+            Export
           </a>
         )}
-        <Account />
+        <Account open={menu} setOpen={setMenu} />
+        <a
+          className="github"
+          href={LINKS.github}
+          target="_blank"
+          rel="noopener"
+          aria-label="Open Prospect on GitHub"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.94-2.7-.94-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.01.08-2.12 0 0 .67-.21 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.11.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z" />
+          </svg>
+        </a>
       </header>
       {error && (
         <p role="alert" ref={reveal}>
@@ -283,6 +310,23 @@ export default function Home() {
                 </button>
               </p>
             )}
+            {started && askForStar(run, started) && (
+              <p className="notice">
+                <span>
+                  Found this useful?{" "}
+                  <a
+                    href={LINKS.github}
+                    target="_blank"
+                    rel="noopener"
+                    onClick={() => note({ github: true })}
+                  >
+                    Star us on GitHub
+                  </a>{" "}
+                  so other people can find it.
+                </span>
+                <button onClick={() => note({ asked: true })}>No thanks</button>
+              </p>
+            )}
             <Grid
               key={id}
               table={table}
@@ -340,6 +384,23 @@ export default function Home() {
         )}
         {table && page === "Reports" && (
           <Reports key={id} table={table} tableId={id} act={act} />
+        )}
+        {page === "Get started" && started && (
+          <GetStarted
+            act={act}
+            tables={tables.length}
+            opened={started}
+            open={(link) => note({ [link]: true })}
+            go={(step) =>
+              step === "invite"
+                ? setMenu("invite")
+                : visit(step === "key" ? "Keys" : "Start a list")
+            }
+            hide={() => {
+              note({ hidden: true });
+              visit(id ? "Grid" : "Start a list");
+            }}
+          />
         )}
         {page === "Keys" && (
           <Keys act={act} keys={keys} refresh={refreshKeys} />

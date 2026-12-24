@@ -40,7 +40,7 @@ configuration on a trusted local machine.
    name the scenario Large, and choose **Preview**.
    Expect 40 qualified before and 25 after, with 25 kept, 15 dropped and zero new.
 6. Review the dropped companies. Make another preview and select both scenarios to
-   compare them. Choose **Apply to all rows**, return to **Grid** and click **Export CSV**.
+   compare them. Choose **Apply to all rows**, return to **Grid** and click **Export**.
    To undo, reopen the applied scenario before making other changes.
 
 A preview uses direct research columns. A model judgement can replay stored facts
