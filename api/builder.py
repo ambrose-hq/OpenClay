@@ -1,6 +1,7 @@
 """Turn a goal into inspectable column definitions before creating a table."""
 
 import json
+import keyword
 import os
 import re
 import secrets
@@ -129,12 +130,63 @@ FILLER = set(
 
 
 def unhandled(text, hiring):
-    """Return what is left of the goal after the hiring and role rules read it."""
-    text = re.sub(ROLE, " ", text, flags=re.IGNORECASE)
+    """Return what is left of the goal after the hiring and role rules read it.
+    A semicolon marks where they took words out, so a new condition can start there."""
+    text = re.sub(ROLE, " ; ", text, flags=re.IGNORECASE)
     if hiring is not None:
         text = re.sub(NOT_HIRING, "hiring", text)
-        text = re.sub(HIRING_JOB, " ", text)
-    return text if set(re.findall(r"[^\W_]+", text)) - FILLER else ""
+        text = re.sub(HIRING_JOB, " ; ", text)
+    return text if meaning(text) else ""
+
+
+def meaning(text):
+    return [w for w in re.findall(r"[^\W_]+", text) if w not in FILLER]
+
+
+COMPANIES = r"(?:companies|businesses|firms|startups|agencies|brands|banks)"
+# These start a condition anywhere. The rest only do so after a company word or a break,
+# because "interested in", "works with" and "import from" are not places to split.
+STARTS = r"(?:using|(?:based|located|headquartered) in|founded|backed by)\b"
+STARTS_AFTER_BREAK = (
+    r"(?:" + STARTS + r"|(?:uses?|in|from|with|has|have|that|which|who|sell(?:s|ing)?|offer(?:s|ing)?"
+    r"|mak(?:es?|ing)|build(?:s|ing)?|run(?:s|ning)?|serv(?:es?|ing))\b)"
+)
+SPLIT = (
+    r"\s*[;,.]\s*(?:(?:and|but)\s+)?(?=" + STARTS_AFTER_BREAK + r"|\s*[;,.]|\s*$)"
+    r"|\s+(?:and|but)\s+(?=" + STARTS_AFTER_BREAK + r")"
+    r"|(?<=\w)\s+(?=" + STARTS + r")"
+)
+# With any of these, a part read alone could say something else, such as "clients using HubSpot".
+TOGETHER = (
+    r"\b(?:" + DOUBT + r"|or|either|than|like|similar|except|excluding|unless|if|before|(?<!founded )after"
+    r"|what|how|why|does|should|can"
+    r"|clients?|customers?|users?|buyers?|partners?|suppliers?|vendors?|competitors?|investors?"
+    r"|teams?|people|founders?|whose|where|when)\b"
+)
+
+
+GLUE = r"(?:a|an|and|are|at|but|by|has|have|in|is|of|on|that|the|to|which|who|with)"
+
+
+def conditions(text):
+    """Split what the rules left into parts that each need their own proof, or return
+    nothing when they only make sense together."""
+    if re.search(TOGETHER, text) or re.search(r"\b" + HIRING + r"\b", text):
+        return []
+    text = re.sub(r"\b(" + COMPANIES + r")\s+(?=" + STARTS_AFTER_BREAK + r")", r"\1 ; ", text)
+    parts = [" ".join(part.split()).strip(" ;,.") for part in re.split(SPLIT, text)]
+    parts = [re.sub(r"(?:\s+(?!a$)" + GLUE + r")+$", "", part) for part in parts if meaning(part)]
+    return parts if 2 <= len(parts) <= 5 else []
+
+
+def label(part, taken):
+    """Name a condition's column after its own words, such as using_hubspot."""
+    words = re.findall(r"[a-z0-9]+", part)
+    named = [w for w in words if not re.fullmatch(GLUE + "|" + COMPANIES, w)]
+    name = "_".join((named or words)[:4])[:60]
+    if not re.match(r"[a-z]", name) or keyword.iskeyword(name) or name in taken:
+        name = next(f"condition_{n}" for n in range(1, 99) if f"condition_{n}" not in taken)
+    return name
 
 
 OPERATORS = {
@@ -163,7 +215,7 @@ def size_rule(text):
         low, high = params.get("minimum"), params.get("maximum")
         if None not in (low, high) and low > high:
             raise HTTPException(422, "Check the employee range")
-        return formula, params, text[: match.start()] + " " + text[match.end() :]
+        return formula, params, text[: match.start()] + " ; " + text[match.end() :]
 
     text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
     pair, units, alone = RANGE
@@ -256,10 +308,26 @@ def definitions(goal):
     if role:
         result.append({"name": "contacts", "input_field": "domain", "role": role[0]})
     unclear = hiring is None and re.search(r"\b" + HIRING + r"\b", rest)
+    rest = unhandled(rest, hiring)
+    listed = criteria or re.search(r"\b" + COMPANIES + r"\b", rest)
+    # Never drop part of the goal. One quote can rarely prove two conditions, so each
+    # gets its own question. "Either, or" conditions are judged together.
+    parts = conditions(rest) if listed and not re.search(r"\bor\b", text) else []
+    for part in parts:
+        name = label(part, {d["name"] for d in result} | {"fit", "domain", *params})
+        # The question is also the web search, so it holds nothing but this condition.
+        typed = re.search(r"\s+".join(map(re.escape, part.split())), goal, re.IGNORECASE)
+        research(
+            name,
+            f'Does this describe the company: "{typed[0] if typed else part}"?',
+            source="web",
+            value_type="bool",
+            checker=True,
+        )
+        criteria.append(name)
     if not result and not unclear:
         research("answer", goal, source="web", checker=True)
-    elif rest := unhandled(rest, hiring):
-        # Never drop part of the goal. "Either, or" conditions are judged together.
+    elif rest and not parts:
         separate = criteria and not re.search(r"\bor\b", text)
         ignored = ["the people to contact"]
         if separate and rule and not re.search(r"\d" + UNITS, rest):
@@ -349,6 +417,7 @@ def model_preview(db, body):
         "Use unique simple identifier names. Each definition has name and either input_field domain with prompt and source web, "
         "input_field domain with role for company work contacts, or formula with comparisons of earlier column names. "
         "Cover every condition in the goal and keep negative ones negative. "
+        "Give each condition its own column, so each has its own proof. "
         "Only numeric, string, boolean and list comparisons are allowed. No segment overrides, credentials, code or actions. "
         + json.dumps({"task": "propose_recipe", "goal": body.goal})
     )
