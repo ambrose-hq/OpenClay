@@ -500,6 +500,9 @@ A charged resolution accounts for the reserved amount.
 POST `{"name":"sales","input_field":"domain","role":"Head of Sales","providers":["hunter","apollo"],"limit":2}`
 to `/v1/tables/{table_id}/contacts`, then start a table run. The first provider
 with named contacts at the requested domain wins. Choose one to five results.
+To change the job title, providers or options later, PUT the same body to
+`/v1/tables/{table_id}/contacts/{column_id}`. The people already found stay
+until the next run.
 Set `hunter.contacts` per domain request and `apollo.contact` per person match
 in `OPENCLAY_PRICES`. Apollo search precedes each batch of matches. The
 result includes the provider's confidence score or verification status.
