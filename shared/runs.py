@@ -9,6 +9,7 @@ from sqlalchemy import delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from shared import lookups
 from shared.calculation import calculate, parse
 from shared.events import end_run
 from shared.formulas import partial_answer
@@ -111,6 +112,11 @@ def plan(db: Session, table_id: int, requested: list[int]):
             condition = {"run_if": col.run_if, "condition_deps": reads}
         stages[col.id] = {
             **condition,
+            **(
+                {"lookup": True}
+                if recipe_spec(db, col.recipe_version_hash).get("source") == "lookup"
+                else {}
+            ),
             "id": col.id,
             "name": col.name,
             "version": col.recipe_version_hash,
@@ -150,6 +156,8 @@ def inputs(row, stage, spec, upstream, blocked=()):
         name: content_hash([run.value, run.evidence_ids])
         for name, run in parents.items()
     }
+    if "lookup_hash" in stage:
+        hashes["$lookup"] = stage["lookup_hash"]
     return (
         input_hash(
             _test_version(stage["version"])
@@ -198,14 +206,15 @@ def outdated(db, table_id, rows, live):
     Results written after all their facts are current, so only the rest are hashed.
     """
     try:
-        stages = [s for s in plan(db, table_id, []) if s["all_deps"]]
+        stages = [s for s in plan(db, table_id, []) if s["all_deps"] or s.get("lookup")]
     except PlanError:
         return {}
 
     def suspect(stage, cells):
         own, kind = cells.get(stage["id"], (None, "user_correction"))
         return kind != "user_correction" and (
-            kind == "correction_removed"
+            stage.get("lookup")
+            or kind == "correction_removed"
             or any(d not in cells or cells[d][0] > own for d in stage["all_deps"])
         )
 
@@ -217,6 +226,13 @@ def outdated(db, table_id, rows, live):
     for at in range(0, len(rows), 5000):
         batch = rows[at : at + 5000]
         history = latest(db, [r.id for r in batch], columns)
+        linked = {
+            s["id"]: lookups.matches(
+                db, recipe_spec(db, s["version"]), batch, history, s["deps"]
+            )
+            for s in stages
+            if s.get("lookup")
+        }
         for row in batch:
             cells = history.get(row.id, {})
             found = []
@@ -235,6 +251,8 @@ def outdated(db, table_id, rows, live):
                 version = rule["version"]
                 if version not in specs:
                     specs[version] = recipe_spec(db, version)
+                if stage["id"] in linked:
+                    rule = lookups.bind(rule, linked[stage["id"]].get(row.id))
                 digest = inputs(row, rule, specs[version], cells)[0]
                 if carried or digest != current.input_hash:
                     found.append(stage["id"])
@@ -402,6 +420,7 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
         if stage["version"] not in specs:
             specs[stage["version"]] = recipe_spec(db, stage["version"])
         base = specs[stage["version"]]
+        linked = lookups.matches(db, base, rows, history, stage["deps"])
         preferred = (
             matching(
                 db,
@@ -449,6 +468,8 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
             if version not in specs:
                 specs[version] = recipe_spec(db, version)
             spec = specs[version]
+            if stage.get("lookup"):
+                effective = lookups.bind(effective, linked.get(row.id))
             digest, fields, parents = inputs(row, effective, spec, upstream, blocked)
             current = upstream.get(stage["id"])
             if (

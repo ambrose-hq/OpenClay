@@ -103,6 +103,8 @@ def parse_recipe(text):
 
 def portable(db, name, digest, params):
     spec = recipe_spec(db, digest)
+    if spec.get("source") == "lookup":
+        raise HTTPException(409, "Lookups are local to this workspace")
     if spec.get("source") == "contacts":
         return {
             "name": name,

@@ -168,7 +168,7 @@ class ResearchPrices:
                         total += self.model_cost(spec["provider"], spec.get("model"))
                     elif source == "http":
                         total += Decimal(spec["cost"])
-                    elif source not in ("input", "calculated", "answer"):
+                    elif source not in ("input", "calculated", "answer", "lookup"):
                         total += self.meter.price(source)
         except (KeyError, ProviderError):
             return None

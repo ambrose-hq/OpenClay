@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from shared import lookups
 from shared.calculation import answer
 from shared.changes import explain
 from shared.credentials import CredentialError
@@ -313,6 +314,12 @@ def process_job(db, job, execute):
             if not allowed(planned, row, history, blocked_conditions):
                 job.status = "skipped"
                 return finish(db, run, job, meter.cost)
+        provenance = {}
+        if spec.get("source") == "lookup":
+            found = lookups.matches(
+                db, spec, [row], {row.id: history}, stage["deps"]
+            ).get(row.id)
+            stage = lookups.bind(stage, found)
         digest, fields, parents = inputs(row, stage, spec, history)
         if digest != job.input_hash and ("formula" in spec or "calculation" in spec):
             # A failed refresh can leave an earlier result in the grid.
@@ -348,7 +355,25 @@ def process_job(db, job, execute):
             job.status = "skipped"
         else:
             citations = []
-            if spec.get("source") == "http":
+            if spec.get("source") == "lookup":
+                mode = "formula"
+                value = (
+                    found["value"]
+                    if found
+                    else (0 if spec["mode"] == "count" else None)
+                )
+                proof = lookups.copy_proof(db, run, row, found) if found else []
+                citations = sorted(
+                    {*proof, *(i for p in parents.values() for i in p.evidence_ids)}
+                )
+                provenance = {
+                    "lookup": {
+                        "table_id": spec["source_table_id"],
+                        "row_ids": found["rows"] if found else [],
+                        "source_evidence_ids": found["proof"] if found else [],
+                    }
+                }
+            elif spec.get("source") == "http":
                 value, citations = http_cell(db, run, row, spec, fields, parents, meter)
                 mode = "refresh"
             elif "calculation" in spec:
@@ -395,6 +420,7 @@ def process_job(db, job, execute):
                         citations,
                         bool(meter.refresh_before),
                     ),
+                    **provenance,
                     **({"memory": meter.memory} if meter.memory else {}),
                 },
                 table_id=row.table_id,
@@ -432,7 +458,8 @@ def free(spec):
     """Whether the column only reads what the table already holds."""
     sources = spec.get("waterfall", [spec.get("source")])
     return "formula" in spec or (
-        set(sources) <= {"input", "answer", "calculated"} and not spec.get("checker")
+        set(sources) <= {"input", "answer", "calculated", "lookup"}
+        and not spec.get("checker")
     )
 
 
