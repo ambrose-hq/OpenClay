@@ -123,9 +123,7 @@ class Meter(ProviderMode):
                         ceiling,
                         self.job_id,
                         step,
-                        auto_table_id=run.table_id
-                        if run.scope.get("automatic")
-                        else None,
+                        run.table_id if run.scope.get("automatic") else None,
                     )
                 except DailyLimit:
                     raise Pause("daily budget") from None
