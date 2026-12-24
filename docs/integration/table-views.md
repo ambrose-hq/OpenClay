@@ -21,6 +21,7 @@ numerically. For numeric strings in an input, set `"numeric": true` on the
 sort key. Text comparisons ignore case. Numeric operands compare numbers.
 
 - `eq`, `ne`, `contains`, `gt`, `gte`, `lt` and `lte` take a value.
+  `ne` excludes blank cells. Use `blank` to find them separately.
 - `blank` and `filled` need no operand. Zero and false count as filled.
 - `failed` selects a column whose last job failed unless the current cell
   was manually corrected. Pending work is excluded.
