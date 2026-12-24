@@ -10,7 +10,10 @@ Send an optional `Idempotency-Key` of up to 160 characters. Identical retries
 within 24 hours return 204. Reusing the key for different data returns 409.
 The token cannot read rows or change settings. Success always returns 204.
 Mapped scalar fields update by row key. Missing fields are preserved.
-Retry after a running table becomes idle on 409.
+During a run, new keys are inserted immediately. Updates to existing rows
+wait in the database until the table is idle. Later updates take precedence
+for the fields they supply. The worker applies these changes even when
+automatic runs are off.
 
 Limit each request to 500 objects and 1,000,000 bytes. Each API process allows
 60 requests per minute per token and 120 per minute per client IP.
@@ -25,6 +28,13 @@ Existing rows and updates are excluded. The saved provider mode must match.
 
 Provider reservations and settled charges across automatic runs count
 against the table's UTC daily budget and any workspace monthly cap.
-A run that cannot afford a charge pauses. Resume through the standard run
-controls when there is room in both budgets. Increasing the run budget
-does not override either limit.
+If an automatic run reaches its daily limit, it waits until the ledger has
+room for the next charge, normally at midnight UTC. Later arrivals wait
+behind that run. An explicit stop prevents automatic resumption. Other
+pause reasons still require the usual run controls.
+
+A selected column reports `auto_run: true` in its dependencies. Removing
+it returns 409 until the selection changes or automatic runs are disabled.
+If an invalid selection forces the worker to disable the feature, GET
+`/auto-run` returns `enabled: false` and a `reason`. A deliberate DELETE
+clears that message.

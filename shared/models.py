@@ -117,6 +117,7 @@ class Table(WorkspaceOwned, Base):
     __tablename__ = "tables"
     incoming_hash: Mapped[str | None] = mapped_column(String(64))
     incoming_mapping: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    auto_error: Mapped[str | None]
     auto_settings: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
@@ -155,6 +156,7 @@ class TableView(WorkspaceOwned, Base):
 
 class Row(WorkspaceOwned, Base):
     __tablename__ = "rows"
+    pending_inputs: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     auto_pending: Mapped[bool] = mapped_column(server_default="false")
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
@@ -170,6 +172,7 @@ class Row(WorkspaceOwned, Base):
             "id",
             postgresql_where=text("auto_pending"),
         ),
+        Index("ix_rows_pending_inputs", "table_id", postgresql_where=text("pending_inputs IS NOT NULL")),
         UniqueConstraint("table_id", "row_key"),
         UniqueConstraint("table_id", "id"),
     )
