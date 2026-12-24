@@ -719,6 +719,24 @@ class ClientReport(WorkspaceOwned, Base):
     )
 
 
+class SheetLink(WorkspaceOwned, Base):
+    """The one live link that serves a table's current rows to Google Sheets."""
+
+    __tablename__ = "sheet_links"
+    table_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "table_id"],
+            ["tables.workspace_id", "tables.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
 class AccountNote(WorkspaceOwned, Base):
     __tablename__ = "account_notes"
     workspace_id: Mapped[int] = mapped_column(

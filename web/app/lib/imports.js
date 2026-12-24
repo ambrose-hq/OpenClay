@@ -63,19 +63,19 @@ const FIELD = /(?:"[^"]*(?:""[^"]*)*"[^,\r\n]*|[^,\r\n]*)/.source;
 const HEADER = new RegExp(`^${FIELD}(?:,${FIELD})*`);
 
 /** Throws a message to show the person when a file cannot be imported. */
-export function checkFile(text) {
-  if (!text.trim()) throw new Error("This file is empty.");
+export function checkFile(text, what = "file") {
+  if (!text.trim()) throw new Error(`This ${what} is empty.`);
   const [header] = text.match(HEADER);
   if (!header)
     throw new Error(
-      "The first line of this file is blank. Put the headers there.",
+      `The first line of this ${what} is blank. Put the headers there.`,
     );
   if (/[\ufffd\0]/.test(header))
     throw new Error(
       "This does not look like a CSV file. Save it as CSV UTF-8 and try again.",
     );
   if (!text.slice(header.length).trim())
-    throw new Error("This file has headers but no rows.");
+    throw new Error(`This ${what} has headers but no rows.`);
 }
 
 export function importError(message, tableName) {
@@ -83,3 +83,7 @@ export function importError(message, tableName) {
     ? `These rows do not use the same row key as “${tableName}”. Pick the key that table was made with, or make a new table.`
     : message;
 }
+
+/** The formula that loads a table's live link into Google Sheets. */
+export const sheetFormula = (origin, link) =>
+  `=IMPORTDATA("${origin}/api${link}")`;
