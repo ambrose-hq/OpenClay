@@ -157,6 +157,8 @@ class ResearchPrices:
                                 else self.meter.price("apollo.contact") * spec["limit"]
                             )
                         total += options_price(spec, self.meter)
+                    elif source == "http":
+                        total += Decimal(spec["cost"])
                     elif source != "input":
                         total += self.meter.price(source)
         except (KeyError, ProviderError):

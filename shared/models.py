@@ -549,6 +549,21 @@ class Integration(WorkspaceOwned, Base):
     )
 
 
+class HttpSecret(WorkspaceOwned, Base):
+    """A key for HTTP columns. Only its own website ever receives it."""
+
+    __tablename__ = "http_secrets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    host: Mapped[str]
+    ciphertext: Mapped[bytes] = mapped_column(deferred=True)
+    __table_args__ = (UniqueConstraint("workspace_id", "name"),)
+
+    @property
+    def provider(self):  # Seals the name and website in with the key.
+        return f"http:{self.name}:{self.host}"
+
+
 class SlackDelivery(WorkspaceOwned, Base):
     __tablename__ = "slack_deliveries"
     event_id: Mapped[int] = mapped_column(
