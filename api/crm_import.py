@@ -1,23 +1,28 @@
 """Read company records through saved connections, never through global tokens."""
 
+import json
 import re
 from typing import Literal
 from urllib.parse import urlencode
 
 import httpx
+from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from api.auth import Database
 from api.columns import editable
 from api.integrations import connection, manage
 from api.keys import KeyRoute
 from integrations import hubspot, salesforce
+from shared.credentials import cipher
 from shared.domains import normalize_domain
 from shared.integrations import decrypt
 from shared.models import Row, Table
 from shared.sandbox import enabled
+from shared.workspaces import workspace_id
 
 router = APIRouter(prefix="/v1", route_class=KeyRoute)
 FIELDS = {
@@ -46,83 +51,81 @@ class ImportCRM(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[^\x00]+$")
     table_id: int | None = Field(None, gt=0)
 
-
-def companies(crm):
-    params = {"limit": "100", "properties": ",".join(FIELDS["hubspot"].values())}
-    seen = set()
-    while True:
-        page = crm.call("GET", "/crm/v3/objects/companies?" + urlencode(params)).json()
-        for record in page["results"]:
-            yield record["id"], record["properties"]
-        cursor = page.get("paging", {}).get("next")
-        if cursor is None:
-            return
-        after = cursor["after"]
-        if (
-            not isinstance(after, str)
-            or not after
-            or after in seen
-            or len(after) > 1024
-        ):
-            raise ValueError
-        seen.add(after)
-        params["after"] = after
+    cursor: str | None = Field(None, min_length=1, max_length=4096)
 
 
-def accounts(crm):
-    names = ", ".join(FIELDS["salesforce"].values())
-    page = crm.call(
-        "GET", "/query", params={"q": f"SELECT Id, {names} FROM Account ORDER BY Id"}
-    )
-    seen = set()
-    while True:
-        for record in page["records"]:
-            yield record["Id"], record
-        if page["done"] is True:
-            return
-        path = page["nextRecordsUrl"].removeprefix(
-            f"/services/data/{salesforce.VERSION}"
+def resume(body, integration):
+    if not body.cursor:
+        return None
+    try:
+        tag, connection_id, table_id, token = json.loads(
+            cipher().decrypt(body.cursor.encode())
         )
-        if not re.fullmatch(r"/query/[A-Za-z0-9_-]+", path) or path in seen:
-            raise ValueError
-        seen.add(path)
-        page = crm.call("GET", path)
+        if (tag, connection_id, table_id) == ("crm", integration.id, body.table_id):
+            return token
+    except (InvalidToken, ValueError, TypeError):
+        pass
+    raise HTTPException(422, "Use the cursor for this table and connection")
 
 
-def read_records(provider, fields):
+def companies(crm, cursor):
+    params = {"limit": "100", "properties": ",".join(FIELDS["hubspot"].values())}
+    if cursor:
+        params["after"] = cursor
+    page = crm.call("GET", "/crm/v3/objects/companies?" + urlencode(params)).json()
+    records = [(r["id"], r["properties"]) for r in page["results"]]
+    more = page.get("paging", {}).get("next")
+    return records, more["after"] if more else None
+
+
+def accounts(crm, cursor):
+    names = ", ".join(FIELDS["salesforce"].values())
+    params = {} if cursor else {"q": f"SELECT Id, {names} FROM Account ORDER BY Id"}
+    page = crm.call(
+        "GET",
+        cursor or "/query",
+        params=params,
+        headers={"Sforce-Query-Options": "batchSize=1000"},
+    )
+    records = [(r["Id"], r) for r in page["records"]]
+    if page["done"] is True:
+        return records, None
+    path = page["nextRecordsUrl"].removeprefix(f"/services/data/{salesforce.VERSION}")
+    if not re.fullmatch(r"/query/[A-Za-z0-9_-]+", path):
+        raise ValueError
+    return records, path
+
+
+def read_records(provider, fields, cursor):
     try:
         if provider == "hubspot":
             crm = hubspot.HubSpot(fields["token"])
-            records = companies(crm)
+            fetch, size = companies, 100
         else:
             crm = salesforce.Salesforce(*salesforce.sign_in(**fields))
-            records = accounts(crm)
+            fetch, size = accounts, 1000
         pending = {}
+        seen = {cursor}
         try:
-            for key, record in records:
-                if not isinstance(key, str) or not re.fullmatch(
-                    r"[a-zA-Z0-9_-]{1,128}", key
+            for _ in range(5000 // size):
+                records, cursor = fetch(crm, cursor)
+                if len(records) > size:
+                    raise ValueError
+                for key, record in records:
+                    pending[key] = inputs(provider, key, record)
+                if cursor is None:
+                    break
+                if (
+                    not isinstance(cursor, str)
+                    or not cursor
+                    or len(cursor) > 1024
+                    or cursor in seen
                 ):
                     raise ValueError
-                values = {}
-                for target, source in FIELDS[provider].items():
-                    value = record.get(source)
-                    if value is not None and str(value).strip():
-                        if not isinstance(value, (int, float, str)) or "\x00" in str(
-                            value
-                        ):
-                            raise ValueError
-                        values[target] = str(value).strip()
-                for site in (values.pop("domain", ""), values.get("website", "")):
-                    try:
-                        values["domain"] = normalize_domain(site)
-                        break
-                    except ValueError:
-                        continue
-                pending[key] = {provider + "_id": key, **values}
+                seen.add(cursor)
         finally:
             crm.client.close()
-        return pending
+        return pending, cursor
     except (
         salesforce.SalesforceError,
         hubspot.HubSpotError,
@@ -133,6 +136,25 @@ def read_records(provider, fields):
         AttributeError,
     ):
         raise HTTPException(502, f"Could not read {provider} companies") from None
+
+
+def inputs(provider, key, record):
+    if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", key):
+        raise ValueError
+    values = {}
+    for target, source in FIELDS[provider].items():
+        value = record.get(source)
+        if value is not None and str(value).strip():
+            if not isinstance(value, (int, float, str)) or "\x00" in str(value):
+                raise ValueError
+            values[target] = str(value).strip()
+    for site in (values.pop("domain", ""), values.get("website", "")):
+        try:
+            values["domain"] = normalize_domain(site)
+            break
+        except ValueError:
+            continue
+    return {provider + "_id": key, **values}
 
 
 @router.post("/tables/import/crm/{provider}", dependencies=[Depends(manage)])
@@ -170,7 +192,7 @@ def import_crm(
         raise HTTPException(
             422, f"Save a {provider} credential in this workspace first"
         )
-    pending = read_records(provider, decrypt(row))
+    pending, cursor = read_records(provider, decrypt(row), resume(body, row))
     # Wait until after remote paging to take the table lock.
     if table is not None:
         table = editable(db, body.table_id)
@@ -185,23 +207,47 @@ def import_crm(
         )
         db.add(table)
         db.flush()
-    inserted = updated = 0
+    next_cursor = (
+        cipher()
+        .encrypt(json.dumps(["crm", row.id, table.id, cursor]).encode())
+        .decode()
+        if cursor
+        else None
+    )
+    updated = 0
     for row in db.scalars(
-        select(Row).filter_by(table_id=table.id).execution_options(yield_per=500)
+        select(Row).where(Row.table_id == table.id, Row.row_key.in_(list(pending)))
     ):
         incoming = pending.pop(row.row_key, None)
         if incoming and any(row.inputs.get(k) != v for k, v in incoming.items()):
             row.inputs = {**row.inputs, **incoming}
             updated += 1
-    for record_id, values in pending.items():
-        db.add(
-            Row(
-                table_id=table.id,
-                row_key=record_id,
-                inputs=dict.fromkeys(fields, "") | values,
-            )
+    inserted = 0
+    if pending:
+        stmt = (
+            insert(Row)
+            .on_conflict_do_nothing(index_elements=[Row.table_id, Row.row_key])
+            .returning(Row.id)
         )
-        inserted += 1
+        inserted = len(
+            db.scalars(
+                stmt,
+                [
+                    {
+                        "workspace_id": workspace_id(db),
+                        "table_id": table.id,
+                        "row_key": key,
+                        "inputs": dict.fromkeys(fields, "") | values,
+                    }
+                    for key, values in pending.items()
+                ],
+            ).all()
+        )
     table_id = table.id
     db.commit()
-    return {"table_id": table_id, "inserted": inserted, "updated": updated}
+    return {
+        "table_id": table_id,
+        "inserted": inserted,
+        "updated": updated,
+        "next_cursor": next_cursor,
+    }

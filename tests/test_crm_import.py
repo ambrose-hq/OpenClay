@@ -90,11 +90,13 @@ def test_hubspot_refresh_keeps_identity_missing_fields_and_absent_rows(
     assert client.post(BASE + "salesforce", json={"table_id": t}).status_code == 422
     assert client.post(path, json={"table_id": t}).json() == {
         "table_id": t,
+        "next_cursor": None,
         "inserted": 1,
         "updated": 1,
     }
     assert client.post(path, json={"table_id": t}).json() == {
         "table_id": t,
+        "next_cursor": None,
         "inserted": 0,
         "updated": 0,
     }
@@ -176,3 +178,51 @@ def test_crm_permissions_and_test_mode(client, db, team):
     assert client.post(BASE + "hubspot", json={}).status_code == 409
     _, member = account(db, "member", role="member")
     assert client.post(BASE + "hubspot", json={}, headers=member).status_code == 403
+
+
+def test_bulk_import_cursor_survives_failure_and_replay(client, db, team, monkeypatch):
+    from sqlalchemy import func
+
+    save(client, "hubspot")
+    path = BASE + "hubspot"
+    pages = []
+
+    def respond(request):
+        start = int(request.url.params.get("after", 0))
+        pages.append(start)
+        if start == 5000 and len(pages) == 51:
+            return httpx.Response(503, text="private upstream details")
+        body = {
+            "results": [
+                {"id": str(i), "properties": {"name": f"Company {i}"}}
+                for i in range(start, start + 100)
+            ]
+        }
+        if start < 5000:
+            body["paging"] = {"next": {"after": str(start + 100)}}
+        return httpx.Response(200, json=body)
+
+    make = hubspot.HubSpot
+    monkeypatch.setattr(
+        hubspot,
+        "HubSpot",
+        lambda token: make(token, transport=httpx.MockTransport(respond)),
+    )
+    first = client.post(path, json={}).json()
+    t = first["table_id"]
+    assert first["inserted"] == 5000 and len(pages) == 50
+    cursor = first["next_cursor"]
+    assert cursor
+    assert client.post(path, json={"cursor": cursor}).status_code == 422
+    assert (
+        client.post(path, json={"table_id": t, "cursor": "invalid"}).status_code == 422
+    )
+    body = {"table_id": t, "cursor": cursor}
+    failed = client.post(path, json=body)
+    assert failed.status_code == 502 and "private" not in failed.text
+    count = select(func.count()).select_from(Row).filter_by(table_id=t)
+    assert db.scalar(count) == 5000
+    last = client.post(path, json=body).json()
+    assert last["inserted"] == 100 and last["next_cursor"] is None
+    assert client.post(path, json=body).json()["inserted"] == 0
+    assert db.scalar(count) == 5100
