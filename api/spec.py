@@ -39,7 +39,7 @@ OPERATIONS = {
     "research": "Create a research column using mapped inputs, web pages or company data.",
     "reasoning": "Create a formula or judgement column depending on existing columns.",
     "edit_column": "Save a new recipe version without changing the column name or kind.",
-    "edit_row": "Update non-key inputs or replace the row's segment tags.",
+    "edit_row": "Edit input cells, including a unique row key, or replace segment tags.",
     "add_provider_key": "Encrypt a provider credential and return its masked suffix.",
     "list_provider_keys": "List configured providers and their masked credentials.",
     "delete_provider_key": "Delete a saved provider credential by ID.",
