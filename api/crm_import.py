@@ -12,9 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from api.auth import Database
+from api.auth import Auth, Database
 from api.columns import editable
-from api.integrations import connection, manage
+from api.integrations import connection
 from api.keys import KeyRoute
 from integrations import hubspot, salesforce
 from shared.credentials import cipher
@@ -157,7 +157,13 @@ def inputs(provider, key, record):
     return {provider + "_id": key, **values}
 
 
-@router.post("/tables/import/crm/{provider}", dependencies=[Depends(manage)])
+def import_access(auth: Auth):
+    # Owners may use a workspace key for imports. Managing connections still needs a session.
+    if auth and (auth[0]["role"] != "owner" or auth[1] not in ("access", "session")):
+        raise HTTPException(403, "Owner session or owner access key required")
+
+
+@router.post("/tables/import/crm/{provider}", dependencies=[Depends(import_access)])
 def import_crm(
     provider: Literal["hubspot", "salesforce"], body: ImportCRM, db: Database
 ):

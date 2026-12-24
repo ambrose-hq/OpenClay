@@ -10,7 +10,26 @@ it can only use stored facts and formulas.
 | `create_table` | `name`, `row_key_field`, `key_type` (`domain` or `text`), `fields` | the new table's ID |
 | `import_csv` | `csv_text`, `mapping` (CSV header to field), `row_key_field`, optional `table_id`, `name`, `key_type` | `table_id`, `inserted`, `duplicate_lines`, `invalid_rows` |
 | `add_column` | `table_id`, `kind` (`research` or `reasoning`), `definition` | the column with its version |
-| `run` | `table_id`, `budget`, `cell_budget` | the run: `id`, `status`, `done`, `spent` |
+| `ask_table` | `table_id`, `question`, optional `earlier`, `provider`, `model`, `budget` (default $0.05) | [Answer and query](ask.md), with cost and gaps |
+| `read_table` | `table_id`, optional `filters` and `sort` or `view_id`, `limit`, `offset` | Columns and matching rows |
+| `list_views` | `table_id`, optional `limit`, `offset` | [Saved filters and sort orders](table-views.md) |
+| `save_view` | `table_id`, `name`, optional `filters`, `sort`, `view_id` to replace | Saved view and ID |
+| `delete_view` | `table_id`, `view_id` | Removes only the view |
+| `estimate_run` | `table_id` and optional selection below | Rows, cells, memory hits, unpriced cells and estimated cost |
+| `run` | `table_id`, `budget`, `cell_budget` and the same selection | Run ID, status and spend |
+| `import_crm` | `provider` (`hubspot` or `salesforce`), optional `name` to start or `table_id` to refresh | Table ID and totals across all batches |
+| `list_column_groups` | optional `limit`, `offset` | Saved groups, columns and required input fields |
+| `save_column_group` | `table_id`, `name`, `column_ids` | Selected definitions and their dependencies |
+| `install_column_group` | `table_id`, `group_id`, optional `mapping` from source to destination fields | Newly installed columns |
+| `delete_column_group` | `group_id` | Removes the saved group and keeps installed copies |
+| `edit_row` | `table_id`, `row_id`, optional `inputs` and `tags` | Updated inputs and tags |
+| `find_duplicates` | `table_id`, `field`, optional `match` (`text` or `domain`), `limit`, `offset` | Groups of row IDs |
+| `preview_row_merge` | `table_id`, `field`, `row_ids`, `keep_id`, optional `match` | [Proposed changes](table-rows.md) and approval token |
+| `merge_rows` | Same selection plus `approval` from the confirmed preview | Kept ID and number removed |
+| `delete_rows` | `table_id`, selected `row_ids`, `confirm` set to true after user approval | Number removed |
+| `update_column` | `table_id`, `column_id`, any of `name`, `hidden`, zero-based `position` | Updated column layout |
+| `column_dependencies` | `table_id`, `column_id` | [References blocking removal](table-columns.md) |
+| `delete_column` | `table_id`, `column_id`, `confirm` with the exact current name | Removes the column and its history |
 | `status` | `run_id` | progress, spend, pause reason, and any cell conflicts |
 | `simulate` | `table_id`, `name`, `criterion`, `budget`, optional `target_count` | a scenario with `summary` (before, after, kept, new, dropped, cost, `tipping_points` for each numeric threshold, and `options` to reach `target_count` when the result falls short) and per-row details |
 | `compare` | `ids` (two or more scenario IDs) | the scenarios side by side |
@@ -21,9 +40,9 @@ it can only use stored facts and formulas.
 | `find_contacts` | `table_id`, `name`, `input_field` (the domain field), `role` (a job title), optional `providers` (`hunter`, `apollo`, in order), `limit` (1 to 5) | a column of named work contacts: name, title, work email, source and confidence. Start a `run` to fill it |
 | `preview_company_search` | at least one of `industry`, `location`, `employees_min`, `employees_max`, `funding_min`, `funding_max`; optional `page`, `limit` (up to 100) | `max_cost`, `max_rows` and a `preview_id`. Nothing is spent |
 | `build_company_list` | `search` (the same filters), `preview_id`, `budget`, optional `name` or a domain-keyed `table_id` to append | `table_id`, `inserted`, `skipped`, `cost` |
-| `schedule_refresh` | `table_id`, `frequency` (`daily` or `weekly`), `budget`, optional `cell_budget`, `column_ids`, `alert_if` (such as `new > old`) | the schedule and its next run time (UTC) |
+| `schedule_refresh` | `table_id`, `frequency` (`daily` or `weekly`), `budget`, optional `cell_budget`, `column_ids`, `alert_if` (such as `new > old`), `signals` | the schedule and its next run time (UTC) |
 | `cancel_schedule` | `table_id` | nothing; past runs are kept |
-| `list_alerts` | `table_id` | change alerts, newest first, with row, column and run references |
+| `list_alerts` | `table_id`, optional `signal`, `limit`, `offset` | change alerts, newest first, with row, column and run references |
 | `list_recipes` | none | the starter recipes as YAML text |
 | `import_recipe` | `table_id`, `yaml_text` | the columns it added. No run starts |
 | `export_recipe` | `table_id` | the table's recipe as YAML text |
@@ -60,6 +79,28 @@ tools. They send data outside the workspace, so an owner does them while signed 
 The CRM and Slack tools use the connection a workspace owner saved under
 `PUT /v1/integrations/{hubspot|salesforce|slack}`. Any member can push, but
 only owners can see or change a connection, and they only ever see it masked.
+
+## Choosing rows and checking the price
+
+Use the same `first`, `only` (`all`, `blank`, or `failed`), `row_ids`,
+`column_ids`, `run_if`, `max_age_days` and `refresh_before` in the estimate
+and run. A null estimate means some prices are unknown. Check the result and
+set the spending limits before starting. The CLI takes JSON arrays and objects.
+
+```sh
+python -m clients read-table --table-id 7 --filters '[{"field":"city","op":"eq","value":"London"}]' --sort '[{"field":"domain","direction":"asc"}]'
+python -m clients estimate-run --table-id 7 --first 5 --only blank --run-if '[{"field":"domain","op":"filled"}]'
+```
+
+To watch a company, check the column's `signals` in `read_table`. Pass a list
+like `[{"column_id":12,"kind":"funding"}]` to `schedule_refresh`. Use one
+kind per column. The other kinds are `news`, `hiring` and `job_change`.
+Job changes require a contacts column with Apollo.
+
+Use an owner access key for `import_crm`. Member keys and delegated OAuth
+tokens cannot import. Only a signed-in owner can manage the connection.
+Imports read companies or accounts in batches of up to 5,000. If a later
+batch fails, refresh the returned table ID to retry without duplicating rows.
 
 ## Column definitions
 
