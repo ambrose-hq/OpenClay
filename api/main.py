@@ -18,6 +18,8 @@ from api.emails import mailbox, unsubscribe
 from api.emails import router as emails
 from api.errors import http_error, invalid
 from api.grid import router as grid
+from api.http_columns import keys as http_keys
+from api.http_columns import router as http_columns
 from api.integrations import router as integrations
 from api.keys import router as keys
 from api.limits import limit_requests
@@ -63,6 +65,8 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
 for resource in (
     column_layout,
+    http_columns,
+    http_keys,
     companies,
     rows,
     views,

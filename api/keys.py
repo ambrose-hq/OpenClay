@@ -44,6 +44,17 @@ def manage(auth: Auth):
         raise HTTPException(403, "Only a workspace owner can change provider keys")
 
 
+def valid_key(value):
+    if not (
+        8 <= len(value) <= 4096
+        and value.isascii()
+        and value.isprintable()
+        and " " not in value
+    ):
+        raise HTTPException(422, "Invalid credential")
+    return value
+
+
 class NewKey(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: Provider
@@ -61,14 +72,7 @@ def masked(row: ProviderKey):
     dependencies=[Depends(manage)],
 )
 def add_key(body: NewKey, db: Database):
-    value = body.key.get_secret_value()
-    if not (
-        8 <= len(value) <= 4096
-        and value.isascii()
-        and value.isprintable()
-        and " " not in value
-    ):
-        raise HTTPException(422, "Invalid credential")
+    value = valid_key(body.key.get_secret_value())
     stmt = insert(ProviderKey).values(
         workspace_id=workspace_id(db),
         provider=body.provider,

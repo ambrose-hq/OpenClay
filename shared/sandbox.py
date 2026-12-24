@@ -47,6 +47,16 @@ class Synthetic:
     def enrich(self, provider, domain):
         return self.company(provider + ":" + domain)
 
+    def http(self, url, kind):
+        n = self.number(url)
+        return {
+            "number": n,
+            "bool": bool(n % 2),
+            "date": "2026-01-01",
+            "string": f"Test {n}",
+            "list": [n],
+        }[kind]
+
     def hunter_contacts(self, domain, role, limit):
         return Result({"contacts": [self.person(domain, role, "hunter")]})
 
