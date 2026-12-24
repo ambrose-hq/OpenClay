@@ -4,8 +4,8 @@ from copy import deepcopy
 
 from sqlalchemy.orm import Session
 
-from shared.formulas import formula_value
 from shared.models import Event, Run
+from shared.signals import qualifies, watch
 
 
 def emit(session: Session, workspace_id: int, type: str, payload: dict) -> Event:
@@ -47,33 +47,24 @@ def end_run(
 
 
 def changed(db, run, previous, current):
-    if (
-        not run.scope.get("refresh_before")
-        or previous is None
-        or previous.value == current.value
-    ):
+    if not run.scope.get("refresh_before") or previous is None:
         return
     selected = run.scope["column_ids"]
     if selected and current.column_id not in selected:
         return
-    rule = run.scope.get("alert_if")
-    if rule:
-        try:
-            if not formula_value(rule, {"old": previous.value, "new": current.value}):
-                return
-        except (TypeError, ValueError, KeyError):
-            return
-    # Alert destinations receive references, never the contents of a contact cell.
-    emit(
-        db,
-        run.workspace_id,
-        "alert.raised",
-        {
-            "table_id": run.table_id,
-            "run_id": run.id,
-            "column_id": current.column_id,
-            "row_id": current.row_id,
-            "previous_result": previous.id,
-            "current_result": current.id,
-        },
-    )
+    for signal in run.scope.get("signals", []):
+        if signal["column_id"] == current.column_id:
+            return watch(db, run, signal["kind"], previous, current)
+    if previous.value == current.value or not qualifies(
+        run.scope.get("alert_if"), previous.value, current.value
+    ):
+        return
+    payload = {
+        "table_id": run.table_id,
+        "run_id": run.id,
+        "column_id": current.column_id,
+        "row_id": current.row_id,
+        "previous_result": previous.id,
+        "current_result": current.id,
+    }
+    emit(db, run.workspace_id, "alert.raised", payload)

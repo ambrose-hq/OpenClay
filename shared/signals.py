@@ -1,0 +1,162 @@
+"""Scheduled company signals. Keep raw research off outbound events."""
+
+import re
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+
+from shared.formulas import formula_value
+from shared.hashing import content_hash
+from shared.memory import domain_for
+from shared.models import CellRun, Event, Evidence, Row
+from shared.workspaces import recipe_spec, workspace_id
+
+DATES = re.compile(
+    r"\b(?:\d{4}-\d{2}-\d{2}|[a-z]{3,9} \d{1,2},? \d{4}|\d{1,2} [a-z]{3,9} \d{4})\b",
+    re.IGNORECASE,
+)
+MONEY = re.compile(
+    r"(?:(?P<currency>USD|EUR|GBP|[$€£])\s*)?(?P<amount>\d[\d,]*(?:\.\d+)?)"
+    r"(?:\s*(?P<scale>billion|million|thousand|bn|[bmk]))?\b",
+    re.IGNORECASE,
+)
+
+
+def event_date(quote):
+    """Only use unambiguous full dates in the cited passage."""
+    dates = set()
+    for candidate in DATES.findall(quote):
+        for fmt in ("%Y-%m-%d", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
+            try:
+                dates.add(datetime.strptime(candidate.replace(",", ""), fmt).date())
+                break
+            except ValueError:
+                continue
+    return dates.pop().isoformat() if len(dates) == 1 else None
+
+
+def normalized(value):
+    return " ".join(re.findall(r"\w+", str(value).casefold()))
+
+
+def fact(kind, value):
+    if isinstance(value, dict):
+        value = value.get(
+            {"funding": "amount", "hiring": "person", "news": "headline"}[kind], value
+        )
+    if kind == "funding":
+        text = str(value).strip()
+        for match in MONEY.finditer(text):
+            currency, amount, scale = match.groups()
+            if not currency and not scale and match.group() != text:
+                continue
+            units = {"€": "eur", "£": "gbp", "$": "usd"}
+            multiplier = {"k": 3, "t": 3, "m": 6, "b": 9}.get(
+                (scale or " ")[0].lower(), 0
+            )
+            return [
+                units.get(currency, (currency or "USD").lower()),
+                format(
+                    Decimal(amount.replace(",", "")).scaleb(multiplier).normalize(), "f"
+                ),
+            ]
+    return normalized(value)
+
+
+def proof_for(db, result):
+    if (
+        len(result.evidence_ids) != 1
+        or result.value is None
+        or not normalized(result.value)
+    ):
+        return None
+    proof = db.get(Evidence, result.evidence_ids[0])
+    if (
+        proof
+        and proof.source_url.startswith(("https://", "http://"))
+        and not (proof.verification or {}).get("flagged")
+    ):
+        return proof
+    return None
+
+
+def baseline(db, current, previous):
+    while previous and previous.input_hash == current.input_hash:
+        if proof := proof_for(db, previous):
+            return previous, proof
+        previous = db.scalar(
+            select(CellRun)
+            .filter_by(
+                row_id=current.row_id, column_id=current.column_id, scenario_id=None
+            )
+            .where(CellRun.id < previous.id)
+            .order_by(CellRun.id.desc())
+            .limit(1)
+        )
+    return None, None
+
+
+def qualifies(rule, old, new):
+    if not rule:
+        return True
+    try:
+        return bool(formula_value(rule, {"old": old, "new": new}))
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+def watch(db, run, kind, previous, current):
+    if workspace_id(db) != run.workspace_id:
+        raise ValueError("Workspace mismatch")
+    proof = proof_for(db, current)
+    if not proof:
+        return
+    previous, prior = baseline(db, current, previous)
+    if not previous or not qualifies(
+        run.scope.get("alert_if"), previous.value, current.value
+    ):
+        return
+    spec = recipe_spec(db, current.recipe_version_hash)
+    if spec.get("source") not in {"web", "apollo", "hunter", "pdl"}:
+        return
+    fields = db.get(Row, current.row_id).inputs
+    company = domain_for(spec, fields) or normalized(
+        fields.get(spec["inputs"][0]) or ""
+    )
+    if not company:
+        return
+    day = event_date(proof.quote)
+    identity = fact(kind, current.value)
+    if (
+        identity == fact(kind, previous.value)
+        and (day or "")[:7] == (event_date(prior.quote) or "")[:7]
+    ):
+        return
+    mode = run.scope.get("test_mode", False)
+    key = content_hash([mode, company, kind, identity, (day or "")[:7]])
+    payload = {
+        "table_id": run.table_id,
+        "run_id": run.id,
+        "column_id": current.column_id,
+        "row_id": current.row_id,
+        "previous_result": previous.id,
+        "current_result": current.id,
+        "signal": kind,
+        "event_date": day,
+        "observed_at": proof.fetched_at.isoformat(),
+        "evidence_id": proof.id,
+        "test_mode": mode,
+    }
+    db.execute(
+        insert(Event)
+        .values(
+            workspace_id=run.workspace_id,
+            type="alert.raised",
+            payload=payload,
+            signal_key=key,
+            signal_source={"url": proof.source_url, "provider": proof.provider},
+        )
+        .on_conflict_do_nothing(constraint="uq_workspace_signal")
+    )

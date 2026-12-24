@@ -513,6 +513,8 @@ class OAuthRefresh(Base):
 
 class Event(WorkspaceOwned, Base):
     __tablename__ = "events"
+    signal_key: Mapped[str | None] = mapped_column(String(64))
+    signal_source: Mapped[dict | None] = mapped_column(JSONB)
     id: Mapped[int] = mapped_column(primary_key=True)
     type: Mapped[str]
     payload: Mapped[dict] = mapped_column(JSONB)
@@ -523,6 +525,7 @@ class Event(WorkspaceOwned, Base):
         CheckConstraint("type IN ('run.finished','run.paused','alert.raised')"),
         CheckConstraint("jsonb_typeof(payload) = 'object'"),
         UniqueConstraint("workspace_id", "id", name="event_workspace"),
+        UniqueConstraint("workspace_id", "signal_key", name="uq_workspace_signal"),
         Index("ix_events_workspace_id", "workspace_id", "id"),
     )
 
