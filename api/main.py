@@ -7,6 +7,7 @@ from api.auth import router as auth
 from api.blame import router as blame
 from api.builder import router as builder
 from api.clay import router as clay
+from api.column_layout import router as column_layout
 from api.columns import router as columns
 from api.companies import router as companies
 from api.company_search import router as company_search
@@ -59,6 +60,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
     )
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
 for resource in (
+    column_layout,
     companies,
     views,
     corrections,

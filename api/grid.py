@@ -84,12 +84,19 @@ def grid(table_id: int, db: Database, page=None, definition=None):
     if not table:
         raise HTTPException(404, "Unknown table")
     columns = [
-        {"id": i, "name": name, "kind": kind, "value_type": value_type or "bool"}
-        for i, name, kind, value_type in db.execute(
+        {
+            "id": i,
+            "name": name,
+            "kind": kind,
+            "value_type": value_type or "bool",
+            "hidden": hidden,
+        }
+        for i, name, kind, hidden, value_type in db.execute(
             select(
                 Column.id,
                 Column.name,
                 Column.kind,
+                Column.hidden,
                 RecipeVersion.spec["value_type"].astext,
             )
             .outerjoin(
@@ -98,7 +105,7 @@ def grid(table_id: int, db: Database, page=None, definition=None):
                 & (RecipeVersion.workspace_id == Column.workspace_id),
             )
             .where(Column.table_id == table_id)
-            .order_by(Column.id)
+            .order_by(Column.position.asc().nulls_last(), Column.id)
         )
     ]
     query = select(Row.id, Row.inputs, Row.segment_tags).where(Row.table_id == table_id)

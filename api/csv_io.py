@@ -169,7 +169,7 @@ def export_rows(db, table):
     columns = db.execute(
         select(Column.id, Column.name)
         .where(Column.table_id == table.id)
-        .order_by(Column.id)
+        .order_by(Column.position.asc().nulls_last(), Column.id)
     ).all()
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer)

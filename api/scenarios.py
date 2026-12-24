@@ -187,7 +187,7 @@ def verify_corrections(meta, memory):
 def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     meta = scenario.versions
     rows, cols, live, stamp = snapshot_data
-    if meta["stamp"] != stamp:
+    if meta["stamp"] != stamp or meta["column"] not in cols:
         raise HTTPException(409, "Table changed. Create a fresh preview")
     target = cols[meta["column"]]
     spec = meta["spec"]
@@ -590,7 +590,7 @@ def apply(sid: int, body: Apply, db: Database):
     s = get(db, sid, True)
     m = s.versions
     rows, cols, live, stamp = snapshot(db, s.table_id)
-    if s.status != "draft" or m["stamp"] != stamp:
+    if s.status != "draft" or m["stamp"] != stamp or m["column"] not in cols:
         raise HTTPException(409, "Preview stale or already applied")
     chosen = {r.id for r in rows if not body.segment or body.segment in r.segment_tags}
     if not chosen or any(r["missing"] and r["row_id"] in chosen for r in m["details"]):
@@ -694,7 +694,7 @@ def undo(sid: int, db: Database):
     s = get(db, sid, True)
     m = s.versions
     _, cols, _, stamp = snapshot(db, s.table_id)
-    if s.status != "applied" or stamp != m["applied_stamp"]:
+    if s.status != "applied" or stamp != m["applied_stamp"] or m["column"] not in cols:
         raise HTTPException(409, "Cannot undo after intervening edits")
     pointers = []
     for row, col, old in m["undo"]:
