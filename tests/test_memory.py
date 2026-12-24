@@ -391,3 +391,23 @@ def test_preview_rejects_external_correction_before_apply(client, db, calls):
     assert client.put(cell + "/correction", json={"value": 50}).is_success
     assert client.post(f"/v1/scenarios/{p['id']}/apply", json={}).status_code == 409
     assert preview(client, t, 100)["summary"]["after"] == 0
+
+
+@pytest.mark.usefixtures("calls")
+def test_correcting_a_result_never_rewrites_the_fact_behind_it(client, db):
+    table, _ = sheet(client, db)
+    made = client.post(
+        f"/v1/tables/{table}/calculated",
+        json={"name": "score", "formula": "{{employees}} * 2", "value_type": "number"},
+    )
+    assert made.status_code == 201, made.text
+    run(client, db, table)
+    row = client.get(f"/v1/tables/{table}").json()["rows"][0]["id"]
+    path = f"/v1/tables/{table}/cells/{row}/{made.json()['id']}/correction"
+    assert client.put(path, json={"value": 7}).is_success
+    assert not db.scalar(select(CompanyFact.id).filter_by(kind="corrected"))
+    # Another table still gets the researched number, not the corrected score.
+    other, _ = sheet(client, db)
+    assert run(client, db, other)["memory_hits"] == 1
+    values = client.get(f"/v1/tables/{other}").json()["rows"][0]["values"]
+    assert 7 not in values.values()

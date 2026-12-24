@@ -12,6 +12,10 @@ from shared.sandbox import enabled
 from shared.workspaces import recipe_spec, workspace_id
 
 
+# Their answers depend on more than the company, so other tables cannot reuse them.
+NOT_SHARED = {"ai", "calculated", "contacts", "http", "input", "reoon"}
+
+
 def question_hash(spec, params):
     return content_hash(
         {
@@ -29,14 +33,7 @@ def question_hash(spec, params):
 
 
 def domain_for(spec, fields):
-    if spec.get("type") != "research" or spec.get("source") in {
-        "ai",
-        "calculated",
-        "contacts",
-        "http",
-        "input",
-        "reoon",
-    }:
+    if spec.get("type") != "research" or spec.get("source") in NOT_SHARED:
         return None
     target = fields.get(spec["inputs"][0])
     if isinstance(target, str):
@@ -111,6 +108,9 @@ def correction(db, original, current, item, column, row):
     if not item.corrected:
         return
     spec = recipe_spec(db, item.recipe_version_hash)
+    # They cite the facts they were made from. Those facts were not corrected.
+    if spec.get("source") in NOT_SHARED:
+        return
     if original:
         source = db.scalar(
             select(CompanyFact)
