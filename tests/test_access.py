@@ -57,6 +57,8 @@ def test_only_owners_change_provider_keys(client, people):
 
 def example(name, kind):
     known = {"kind": "research", "key_type": "text", "domain": "example.org"}
+    if typing.get_origin(kind) is typing.Literal:
+        return typing.get_args(kind)[0]
     if name in known:
         return known[name]
     if isinstance(kind, types.UnionType):

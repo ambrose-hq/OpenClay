@@ -1,10 +1,50 @@
 """Shared operations. The caller controls the local server URL, never the model."""
 
+import json
 import os
 import re
-from urllib.parse import quote
+from typing import Literal, Required
+from urllib.parse import quote, urlencode
 
 import httpx
+from typing_extensions import TypedDict
+
+SignalKind = Literal["funding", "hiring", "news", "job_change"]
+
+
+class Signal(TypedDict):
+    column_id: int
+    kind: SignalKind
+
+
+class Sort(TypedDict, total=False):
+    field: str
+    column_id: int
+    direction: Literal["asc", "desc"]
+    numeric: bool
+
+
+class Filter(TypedDict, total=False):
+    field: str
+    column_id: int
+    op: Required[
+        Literal[
+            "eq",
+            "ne",
+            "contains",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "in",
+            "blank",
+            "filled",
+            "failed",
+            "weak",
+            "proven",
+        ]
+    ]
+    value: str | float | bool | list[str | float] | None
 
 
 def api_url():
@@ -82,12 +122,298 @@ def add_column(table_id: int, kind: str, definition: dict):
     return request("POST", f"/tables/{table_id}/{kind}", definition)
 
 
-def run(table_id: int, budget: str = "0", cell_budget: str = "0"):
-    """Queue a run with explicit total and per-cell dollar limits."""
+def _defined(**values):
+    return {k: v for k, v in values.items() if v is not None}
+
+
+def _query(**values):
+    params = urlencode(_defined(**values))
+    return "?" + params if params else ""
+
+
+def ask_table(
+    table_id: int,
+    question: str,
+    budget: str = "0.05",
+    earlier: list[dict] | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+):
+    """Ask about all rows within a dollar budget. Pass up to six earlier question and plan pairs."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/ask",
+        _defined(
+            question=question,
+            budget=budget,
+            earlier=earlier,
+            provider=provider,
+            model=model,
+        ),
+    )
+
+
+def read_table(
+    table_id: int,
+    filters: list[Filter] | None = None,
+    sort: list[Sort] | None = None,
+    view_id: int | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+):
+    """Read a page of rows using filters and sort, or a saved view ID."""
+    query = _defined(filters=filters, sort=sort)
+    params = _query(
+        view_id=view_id,
+        limit=limit,
+        offset=offset,
+        query=json.dumps(query, separators=(",", ":"), ensure_ascii=False)
+        if query
+        else None,
+    )
+    return request("GET", f"/tables/{table_id}" + params)
+
+
+def list_views(table_id: int, limit: int | None = None, offset: int | None = None):
+    """List a table's saved filters and sort orders."""
+    return request(
+        "GET", f"/tables/{table_id}/views" + _query(limit=limit, offset=offset)
+    )
+
+
+def save_view(
+    table_id: int,
+    name: str,
+    filters: list[Filter] | None = None,
+    sort: list[Sort] | None = None,
+    view_id: int | None = None,
+):
+    """Save filters and sort as a new view, or replace the named view ID."""
+    path = f"/tables/{table_id}/views"
+    body = {"name": name, "query": _defined(filters=filters, sort=sort)}
+    if view_id is not None:
+        return request("PUT", f"{path}/{view_id}", body)
+    return request("POST", path, body)
+
+
+def delete_view(table_id: int, view_id: int):
+    """Remove a saved view without changing rows."""
+    return request("DELETE", f"/tables/{table_id}/views/{view_id}")
+
+
+def _selection(first, only, run_if, row_ids, column_ids, max_age_days, refresh_before):
+    return _defined(
+        first=first,
+        only=only,
+        run_if=run_if,
+        row_ids=row_ids,
+        column_ids=column_ids,
+        max_age_days=max_age_days,
+        refresh_before=refresh_before,
+    )
+
+
+def estimate_run(
+    table_id: int,
+    first: int | None = None,
+    only: Literal["all", "blank", "failed"] | None = None,
+    run_if: list[Filter] | None = None,
+    row_ids: list[int] | None = None,
+    column_ids: list[int] | None = None,
+    max_age_days: int | None = None,
+    refresh_before: str | None = None,
+):
+    """Estimate selected rows, cells and cost without spending. A null cost means some prices are unknown."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/runs/estimate",
+        _selection(
+            first, only, run_if, row_ids, column_ids, max_age_days, refresh_before
+        ),
+    )
+
+
+def run(
+    table_id: int,
+    budget: str = "0",
+    cell_budget: str = "0",
+    first: int | None = None,
+    only: Literal["all", "blank", "failed"] | None = None,
+    run_if: list[Filter] | None = None,
+    row_ids: list[int] | None = None,
+    column_ids: list[int] | None = None,
+    max_age_days: int | None = None,
+    refresh_before: str | None = None,
+):
+    """Run the same selection as estimate_run with total and per-cell dollar limits."""
+    body = _selection(
+        first, only, run_if, row_ids, column_ids, max_age_days, refresh_before
+    )
     return request(
         "POST",
         f"/tables/{table_id}/runs",
-        {"budget": budget, "cell_budget": cell_budget},
+        {**body, "budget": budget, "cell_budget": cell_budget},
+    )
+
+
+def import_crm(
+    provider: Literal["hubspot", "salesforce"],
+    table_id: int | None = None,
+    name: str | None = None,
+    cursor: str | None = None,
+):
+    """Import all company batches or refresh by table ID with an owner key. Never writes to the CRM."""
+    if provider not in ("hubspot", "salesforce"):
+        raise ValueError("Choose hubspot or salesforce")
+    path = f"/tables/import/crm/{provider}"
+    result = request(
+        "POST", path, _defined(table_id=table_id, name=name, cursor=cursor)
+    )
+    seen = {cursor}
+    while token := result.get("next_cursor"):
+        if token in seen:
+            raise ValueError("CRM returned a repeated cursor")
+        seen.add(token)
+        target = result["table_id"]
+        try:
+            batch = request("POST", path, {"table_id": target, "cursor": token})
+        except (ValueError, httpx.HTTPError) as exc:
+            raise ValueError(
+                f"Earlier batches saved. Retry with table_id={target}. {exc}"
+            ) from exc
+        if batch["table_id"] != target:
+            raise ValueError("CRM returned another table")
+        result["inserted"] += batch["inserted"]
+        result["updated"] += batch["updated"]
+        result["next_cursor"] = batch["next_cursor"]
+    return result
+
+
+def list_column_groups(limit: int | None = None, offset: int | None = None):
+    """List reusable groups and the input fields they need."""
+    return request("GET", "/column-groups" + _query(limit=limit, offset=offset))
+
+
+def save_column_group(table_id: int, name: str, column_ids: list[int]):
+    """Save selected columns and their dependencies without copying rows."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/column-groups",
+        {"name": name, "column_ids": column_ids},
+    )
+
+
+def install_column_group(
+    table_id: int, group_id: int, mapping: dict[str, str] | None = None
+):
+    """Add a saved group. Map source fields to destination fields when names differ."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/column-groups/{group_id}",
+        {"mapping": mapping or {}},
+    )
+
+
+def delete_column_group(group_id: int):
+    """Delete a saved group and keep its installed copies."""
+    return request("DELETE", f"/column-groups/{group_id}")
+
+
+def edit_row(
+    table_id: int,
+    row_id: int,
+    inputs: dict[str, str] | None = None,
+    tags: list[str] | None = None,
+):
+    """Change selected input fields or replace the row's tags."""
+    return request(
+        "PATCH", f"/tables/{table_id}/rows/{row_id}", _defined(inputs=inputs, tags=tags)
+    )
+
+
+def find_duplicates(
+    table_id: int,
+    field: str,
+    match: Literal["text", "domain"] = "text",
+    limit: int | None = None,
+    offset: int | None = None,
+):
+    """Find rows sharing a nonblank text value or homepage domain."""
+    return request(
+        "GET",
+        f"/tables/{table_id}/rows/duplicates"
+        + _query(field=field, match=match, limit=limit, offset=offset),
+    )
+
+
+def preview_row_merge(
+    table_id: int,
+    field: str,
+    row_ids: list[int],
+    keep_id: int,
+    match: Literal["text", "domain"] = "text",
+):
+    """Show conflicts, discarded cells and rows to remove before asking for approval."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/rows/merge/preview",
+        {"field": field, "row_ids": row_ids, "keep_id": keep_id, "match": match},
+    )
+
+
+def merge_rows(
+    table_id: int,
+    field: str,
+    row_ids: list[int],
+    keep_id: int,
+    approval: str,
+    match: Literal["text", "domain"] = "text",
+):
+    """After user confirmation, repeat the exact preview with its approval token."""
+    return request(
+        "POST",
+        f"/tables/{table_id}/rows/merge",
+        {
+            "field": field,
+            "row_ids": row_ids,
+            "keep_id": keep_id,
+            "match": match,
+            "approval": approval,
+        },
+    )
+
+
+def delete_rows(table_id: int, row_ids: list[int], confirm: bool):
+    """Delete selected rows and their history only after the user confirms those IDs."""
+    if confirm is not True:
+        raise ValueError("Confirm the selected row IDs before deleting")
+    return request("POST", f"/tables/{table_id}/rows/delete", {"row_ids": row_ids})
+
+
+def update_column(
+    table_id: int,
+    column_id: int,
+    name: str | None = None,
+    hidden: bool | None = None,
+    position: int | None = None,
+):
+    """Rename, hide, show or move a column. Positions start at zero."""
+    return request(
+        "PATCH",
+        f"/tables/{table_id}/columns/{column_id}",
+        _defined(name=name, hidden=hidden, position=position),
+    )
+
+
+def column_dependencies(table_id: int, column_id: int):
+    """Show formulas, views and schedules blocking column deletion."""
+    return request("GET", f"/tables/{table_id}/columns/{column_id}/dependencies")
+
+
+def delete_column(table_id: int, column_id: int, confirm: str):
+    """Delete a column and its history after the user confirms its exact current name."""
+    return request(
+        "DELETE", f"/tables/{table_id}/columns/{column_id}" + _query(confirm=confirm)
     )
 
 
@@ -293,9 +619,11 @@ def schedule_refresh(
     cell_budget: str = "0",
     column_ids: list[int] | None = None,
     alert_if: str | None = None,
+    signals: list[Signal] | None = None,
 ):
-    """Re-research a table's out-of-date rows daily or weekly within a per-run budget. alert_if uses old and new, such as "new > old"; omit it to alert on any change."""
+    """Refresh daily or weekly. Select signals and optionally filter changes using old and new."""
     body = {
+        **_defined(signals=signals),
         "frequency": frequency,
         "budget": budget,
         "cell_budget": cell_budget,
@@ -311,9 +639,18 @@ def cancel_schedule(table_id: int):
     return request("DELETE", f"/tables/{table_id}/schedule")
 
 
-def list_alerts(table_id: int):
-    """Change alerts for a table, newest first, with the row, column and run each refers to."""
-    return request("GET", f"/tables/{table_id}/alerts")
+def list_alerts(
+    table_id: int,
+    signal: SignalKind | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+):
+    """List recent alerts, optionally filtered by signal kind."""
+    return request(
+        "GET",
+        f"/tables/{table_id}/alerts"
+        + _query(signal=signal, limit=limit, offset=offset),
+    )
 
 
 def list_recipes():
@@ -416,7 +753,26 @@ operations = [
     create_table,
     import_csv,
     add_column,
+    ask_table,
+    read_table,
+    list_views,
+    save_view,
+    delete_view,
+    estimate_run,
     run,
+    import_crm,
+    list_column_groups,
+    save_column_group,
+    install_column_group,
+    delete_column_group,
+    edit_row,
+    find_duplicates,
+    preview_row_merge,
+    merge_rows,
+    delete_rows,
+    update_column,
+    column_dependencies,
+    delete_column,
     status,
     simulate,
     compare,

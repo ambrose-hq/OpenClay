@@ -5,6 +5,7 @@ import inspect
 import json
 import time
 from pathlib import Path
+from typing import get_args, get_origin
 
 import httpx
 
@@ -25,11 +26,13 @@ def main(argv=None):
         cmd.set_defaults(operation=op)
         for key, param in inspect.signature(op).parameters.items():
             kind = param.annotation
+            if type(None) in get_args(kind):
+                kind = next(arg for arg in get_args(kind) if arg is not type(None))
             converter = (
                 json.loads
-                if kind in (dict, dict[str, str], list[int], list[str], list[str] | None, bool)
+                if kind in (dict, bool) or get_origin(kind) in (dict, list)
                 else int
-                if kind in (int, int | None)
+                if kind is int
                 else str
             )
             if key == "csv_text":

@@ -177,6 +177,9 @@ def test_access_rotation_and_revocation(browser, monkeypatch):
     )
     assert browser.get("/tables", headers=headers(pair)).is_success
     assert browser.get("/v1/access-keys", headers=headers(pair)).status_code == 403
+    assert browser.post(
+        "/v1/tables/import/crm/hubspot", json={}, headers=headers(pair)
+    ).status_code == 403
     monkeypatch.setenv("OPENCLAY_MCP_URL", RESOURCE + "/other")
     assert browser.get("/v1/me", headers=headers(pair)).status_code == 401
     monkeypatch.setenv("OPENCLAY_MCP_URL", RESOURCE)

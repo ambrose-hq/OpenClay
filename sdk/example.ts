@@ -10,7 +10,12 @@ export async function example(origin: string, token: string) {
   });
   const headcount = await client.research(id, {name:"employees", input_field:"count", source:"input", prompt:"Employee count"});
   await client.reasoning(id, {name:"fit", formula:"employees >= 200"});
-  let run = await client.startRun(id, {budget:"0", cell_budget:"0"});
+  const selection = {only:"blank", first:2} as const;
+  const estimate = await client.estimateRun(id, selection);
+  if (estimate.estimated_cost === null || Number(estimate.estimated_cost) > 0) {
+    throw new Error("Expected a free run");
+  }
+  let run = await client.startRun(id, {...selection, budget:"0", cell_budget:"0"});
   for (let attempt=0; run.status === "running" && attempt<60; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 1000));
     run = await client.run(run.id);

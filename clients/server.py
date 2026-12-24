@@ -17,6 +17,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
 
 from clients import actions
 
@@ -82,8 +83,19 @@ def build(http=False, verifier=None):
             )
             actions.token_source = caller_token
         server = FastMCP("Open Prospect", **options)
+    destructive = {
+        actions.merge_rows,
+        actions.delete_rows,
+        actions.delete_column,
+        actions.delete_view,
+        actions.delete_column_group,
+    }
     for operation in actions.operations:
-        server.add_tool(operation)
+        annotations = (
+            ToolAnnotations(destructiveHint=True, readOnlyHint=False)
+            if operation in destructive else None
+        )
+        server.add_tool(operation, annotations=annotations)
     return server
 
 
