@@ -2,6 +2,7 @@
 
 import ipaddress
 import socket
+import time
 from urllib.parse import urlsplit
 
 import urllib3
@@ -45,7 +46,8 @@ def destination(url):
     return target
 
 
-def post(url, body, headers):
+def request(method, url, body, headers, limit=0, timeout=10):
+    """Send once to a public HTTPS address. Read the reply only up to `limit` bytes."""
     target = destination(url)
     host = target.hostname
     addresses = [
@@ -60,14 +62,26 @@ def post(url, body, headers):
             addresses[0], server_hostname=host, assert_hostname=host
         ) as pool,
         pool.urlopen(
-            "POST",
+            method,
             path,
             body=body,
             headers={**headers, "Host": target.netloc},
             preload_content=False,
             redirect=False,
             retries=False,
-            timeout=urllib3.Timeout(total=10),
+            timeout=urllib3.Timeout(total=timeout),
         ) as response,
     ):
-        return response.status
+        if not limit:
+            return response.status, {}, b""
+        raw = bytearray()
+        deadline = time.monotonic() + timeout
+        while chunk := response.read1(65536, decode_content=False):
+            raw.extend(chunk)
+            if len(raw) > limit or time.monotonic() > deadline:
+                raise ValueError
+        return response.status, response.headers, bytes(raw)
+
+
+def post(url, body, headers):
+    return request("POST", url, body, headers)[0]

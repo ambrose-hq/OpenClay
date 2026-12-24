@@ -10,6 +10,7 @@ from sqlalchemy import select
 from api.auth import Database
 from api.columns import Name, editable, version
 from api.table_history import clear_history
+from shared.http_column import renamed
 from shared.models import Column, Schedule, TableView
 from shared.workspaces import recipe_spec
 
@@ -67,6 +68,8 @@ def rename(db, table, items, target, name):
                 if isinstance(node, ast.Name) and node.id == target.name:
                     node.id = name
             updated["formula"] = ast.unparse(tree)
+        if spec.get("source") == "http":
+            updated["request"] = renamed(spec["request"], target.name, name)
         key = version(db, updated)
         if rule:
             col.segment_rules = [

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
-from api.auth import Database
+from api.auth import Auth, Database
 from api.columns import (
     Contacts,
     Reasoning,
@@ -19,6 +19,7 @@ from api.columns import (
     research_spec,
     version,
 )
+from api.http_columns import HttpColumn, http_spec, people_only
 from api.paging import Paging
 from shared.contact_checks import OPTIONS
 from shared.models import Column, ReasoningColumn, ResearchColumn, Table
@@ -31,7 +32,7 @@ LIBRARY = Path(__file__).resolve().parents[1] / "recipes"
 
 class Entry(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    definition: Contacts | Research | Reasoning
+    definition: Contacts | HttpColumn | Research | Reasoning
     segments: dict[str, Reasoning] = Field(default_factory=dict, max_length=100)
 
 
@@ -71,7 +72,7 @@ def parse_recipe(text):
         recipe = Recipe.model_validate(raw)
         import json
 
-        if "\\u0000" in json.dumps(recipe.model_dump(), allow_nan=False):
+        if "\\u0000" in json.dumps(recipe.model_dump(mode="json"), allow_nan=False):
             raise ValueError
         return recipe
     except (
@@ -97,6 +98,14 @@ def portable(db, name, digest, params):
             "limit": spec["limit"],
             "providers": spec["providers"],
             **{option: True for option in OPTIONS if spec.get(option)},
+        }
+    if spec.get("source") == "http":
+        return {
+            "name": name,
+            **spec["request"],
+            "path": spec["path"],
+            "value_type": spec["value_type"],
+            "cost": spec["cost"],
         }
     if spec.get("type") not in ("research", "reasoning"):
         raise HTTPException(409, "Cannot export this legacy column type")
@@ -139,6 +148,9 @@ def install(db, table, recipe):
             if isinstance(body, Reasoning):
                 spec = reasoning_spec(body, available)
                 cls = ReasoningColumn
+            elif isinstance(body, HttpColumn):
+                spec = http_spec(db, body, table, available)
+                cls = ResearchColumn
             else:
                 spec = (
                     contact_spec(body, table)
@@ -235,9 +247,14 @@ def export_recipe(table_id: int, db: Database):
 
 
 @router.post("/tables/{table_id}/recipe", status_code=201)
-def import_recipe(table_id: int, body: Upload, db: Database) -> dict[str, list[dict]]:
+def import_recipe(
+    table_id: int, body: Upload, db: Database, auth: Auth
+) -> dict[str, list[dict]]:
     """Validate and install a YAML recipe atomically without starting a run."""
     table = editable(db, table_id)
-    created = install(db, table, parse_recipe(body.yaml_text))
+    recipe = parse_recipe(body.yaml_text)
+    if any(isinstance(entry.definition, HttpColumn) for entry in recipe.columns):
+        people_only(auth)
+    created = install(db, table, recipe)
     db.commit()
     return {"columns": created}
