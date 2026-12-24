@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  cellOrder,
+  checkText,
+  isWeak,
+  rejected,
+  verdict,
+  weakCounts,
+} from "../app/lib/format.js";
+
+const fact = { id: 1, kind: "research" };
+const rule = { id: 2, kind: "reasoning" };
+
+test("an answer is weak only when there is one", () => {
+  const row = { weak: [1, 2, 3, 4], values: { 1: 0, 2: false, 3: null } };
+  assert.equal(isWeak(row, fact), true);
+  assert.equal(isWeak(row, rule), true);
+  assert.equal(isWeak(row, { id: 3 }), false);
+  assert.equal(isWeak(row, { id: 4 }), false);
+  assert.equal(isWeak({ weak: [1], values: { 1: "" } }, fact), false);
+  assert.equal(isWeak({ weak: [2], values: { 1: 5 } }, fact), false);
+  assert.equal(isWeak({ values: { 1: 5 } }, fact), false);
+});
+
+test("a weak yes is never marked as a yes", () => {
+  assert.equal(verdict(rule, true), true);
+  assert.equal(verdict(rule, true, false), true);
+  assert.equal(verdict(rule, true, true), "weak");
+  assert.equal(verdict(rule, false, true), false);
+  assert.equal(verdict(fact, true, true), undefined);
+  assert.equal(verdict(rule, null, true), undefined);
+});
+
+test("counts weak answers for each column", () => {
+  const rows = [
+    { weak: [1, 2], values: { 1: 5, 2: true } },
+    { weak: [1], values: { 1: 7, 2: false } },
+    { weak: [2], values: { 1: 7 } },
+    { values: { 1: 7 } },
+  ];
+  assert.deepEqual(weakCounts({ columns: [fact, rule, { id: 3 }], rows }), {
+    1: 2,
+    2: 1,
+    3: 0,
+  });
+});
+
+test("says what the checker decided about a quote", () => {
+  const web = "https://a.example/about";
+  const check = (flagged, reason) => ({ url: web, check: { flagged, reason } });
+  assert.equal(
+    checkText(check(true, "It is about <b>another</b> company.")),
+    "The checker did not accept this quote: It is about <b>another</b> company.",
+  );
+  assert.equal(
+    checkText(check(true, "Invalid checker verdict")),
+    "The checker gave no clear answer",
+  );
+  assert.equal(
+    checkText(check(false, "Clear.")),
+    "The checker accepted this quote",
+  );
+  assert.equal(checkText({ url: web }), "Not checked");
+  assert.equal(checkText({ url: "HTTP://a.example" }), "Not checked");
+  assert.equal(checkText({ url: "input:https://a.example" }), undefined);
+  assert.equal(checkText({ url: "input:count" }), undefined);
+  assert.equal(
+    checkText({ url: "input:count", check: { flagged: false } }),
+    "The checker accepted this quote",
+  );
+});
+
+test("one rejected quote is enough to make an answer weak", () => {
+  const ok = { check: { flagged: false } };
+  assert.equal(rejected([ok, { check: { flagged: true } }]), true);
+  assert.equal(rejected([ok, {}]), false);
+  assert.equal(rejected([]), false);
+});
+
+test("puts answers before tags and notes, and first on a phone", () => {
+  const table = { fields: ["company", "domain"], columns: [fact, rule] };
+  const names = (phone, notes) =>
+    cellOrder(table, phone, notes).map((c) => c.field ?? c.column?.id ?? c.key);
+  assert.deepEqual(names(false, true), [
+    "company",
+    "domain",
+    1,
+    2,
+    "tags",
+    "note",
+  ]);
+  assert.deepEqual(names(true, true), [
+    "company",
+    1,
+    2,
+    "domain",
+    "tags",
+    "note",
+  ]);
+  assert.deepEqual(names(true, false), ["company", 1, 2, "domain", "tags"]);
+  // A field can have the same name as a column, a note or the tags.
+  const keys = cellOrder(
+    { fields: ["1", "tags", "note"], columns: [fact] },
+    true,
+    true,
+  ).map((c) => c.key);
+  assert.equal(new Set(keys).size, keys.length);
+});

@@ -616,6 +616,27 @@ td button {
   font-weight: var(--w-text);
   text-align: left;
 }
+/* A long answer is cut short, so the words after it always show. */
+.grid th > div,
+.grid button:has(> .answer) {
+  display: flex;
+  align-items: center;
+}
+.grid .num > div,
+.grid .num button:has(> .answer) {
+  justify-content: end;
+}
+.grid th > div > span:first-child,
+.grid button > .answer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.labels {
+  display: flex;
+  flex: none;
+  line-height: 1.15;
+}
 td button:hover {
   text-decoration: underline 1px;
   text-underline-offset: 0.2em;
@@ -919,6 +940,36 @@ dialog[open]::backdrop {
   th,
   td {
     min-width: 7rem;
+  }
+  /* An answer fits beside the first column, with its label below it. */
+  .grid th:has(> div),
+  .grid td:has(.answer) {
+    max-width: clamp(9.75rem, 100vw - 9rem - 2 * var(--gutter), 17.5rem);
+  }
+  .grid th > div,
+  .grid button:has(> .labels) {
+    flex-direction: column;
+    align-items: start;
+    justify-content: center;
+    line-height: 1.1;
+  }
+  .grid .num > div,
+  .grid .num button:has(> .labels) {
+    align-items: safe end;
+    justify-content: center;
+  }
+  .grid th > div > span:first-child,
+  .grid button > .answer {
+    max-width: 100%;
+  }
+  .labels {
+    line-height: 1;
+  }
+  .labels small {
+    margin-left: var(--s1);
+  }
+  .labels small:first-child {
+    margin-left: 0;
   }
   th:first-child,
   td:first-child {

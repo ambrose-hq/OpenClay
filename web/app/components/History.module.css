@@ -26,7 +26,7 @@
 .past span {
   color: var(--ink-2);
 }
-.outdated {
+.notice {
   padding: var(--s2) var(--s3);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
@@ -71,6 +71,10 @@
 }
 .quote span {
   color: var(--ink-2);
+}
+.quote .rejected {
+  color: var(--ink);
+  font-weight: var(--w-mid);
 }
 .actions,
 .form > div {
@@ -140,6 +144,7 @@ h3 + .past {
 .past > .note {
   padding-bottom: var(--s3);
 }
+.past > .notice,
 .past > .quote {
   margin-bottom: var(--s3);
 }
