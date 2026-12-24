@@ -14,7 +14,7 @@ from shared.db import engine, get_session
 from shared.models import CellRun, Job, ReasoningColumn, RecipeVersion, Row, Run, Table
 from shared.provider_runtime import Result
 from shared.runs import PlanError, start
-from worker.engine import work_one
+from worker.engine import Unsupported, work_one
 
 OPTIONS = {
     "column_ids": [],
@@ -107,6 +107,37 @@ def test_early_stop(db):
         work_one(db)
     assert run.status == "paused" and run.checkpoint["unsupported"] == 3
     assert run.checkpoint["reason"] == "early stop"
+
+
+@pytest.mark.parametrize(
+    "spec, status",
+    [
+        ({"type": "research", "source": "input"}, "completed"),
+        ({"type": "research", "source": "calculated"}, "completed"),
+        ({"type": "research", "waterfall": ["input"]}, "completed"),
+        ({"type": "reasoning", "formula": "n > 1"}, "completed"),
+        ({"type": "research", "source": "web"}, "paused"),
+        ({"type": "research", "source": "input", "checker": True}, "paused"),
+        ({"type": "research", "waterfall": ["input", "pdl"]}, "paused"),
+        ({"type": "reasoning", "prompt": "Is it B2B?"}, "paused"),
+    ],
+)
+def test_only_columns_that_can_cost_money_stop_early(db, monkeypatch, spec, status):
+    def blank(*_, **__):
+        raise Unsupported
+
+    for name in ("research", "answer", "one_answer", "ai_cell"):
+        monkeypatch.setattr("worker.engine." + name, blank)
+    run = start(db, sheet(db, 5, {"Blank": spec}), OPTIONS)
+    while work_one(db, blank):
+        pass
+    assert run.status == status
+    # A judged column has no key here, so its cells fail instead of coming back blank.
+    blanks = run.checkpoint["unsupported"] + run.checkpoint["failed"]
+    assert blanks == (5 if status == "completed" else 3)
+    assert run.checkpoint.get("reason") == (
+        None if status == "completed" else "early stop"
+    )
 
 
 def test_stop_resume_api(db):

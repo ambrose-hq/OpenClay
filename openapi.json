@@ -3255,6 +3255,13 @@
             "title": "Masked",
             "type": "string"
           },
+          "missing_prices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Prices",
+            "type": "array"
+          },
           "provider": {
             "title": "Provider",
             "type": "string"
@@ -3263,7 +3270,8 @@
         "required": [
           "id",
           "masked",
-          "provider"
+          "provider",
+          "missing_prices"
         ],
         "title": "ProviderInfo",
         "type": "object"
@@ -10388,7 +10396,7 @@
     },
     "/v1/keys": {
       "get": {
-        "description": "List configured providers and their masked credentials.",
+        "description": "List configured providers and their masked credentials. A provider is not used for anything named in missing_prices until OPENCLAY_PRICES has those entries.",
         "operationId": "list_provider_keys",
         "parameters": [
           {

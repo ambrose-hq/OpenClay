@@ -403,6 +403,14 @@ def process_job(db, job, execute):
     return finish(db, run, job, meter.cost, pause, meter.memory is not None)
 
 
+def free(spec):
+    """Whether the column only reads what the table already holds."""
+    sources = spec.get("waterfall", [spec.get("source")])
+    return "formula" in spec or (
+        set(sources) <= {"input", "answer", "calculated"} and not spec.get("checker")
+    )
+
+
 def finish(db, run, job, cost, pause=None, memory_hit=False):
     """Count one finished job towards its run, or pause the run."""
     db.flush()
@@ -435,6 +443,10 @@ def finish(db, run, job, cost, pause=None, memory_hit=False):
         if (
             cursor["sampled"] == run.scope["sample_size"]
             and cursor["bad"] / cursor["sampled"] > run.scope["failure_threshold"]
+            # Blanks in a free column waste no money, so there is nothing to stop.
+            and not free(
+                recipe_spec(db, db.get(Column, job.column_id).recipe_version_hash)
+            )
         ):
             end_run(db, run, state, pause_reason="early stop")
     run.checkpoint = state

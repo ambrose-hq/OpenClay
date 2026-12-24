@@ -28,6 +28,9 @@ has a positive answer backed by no flagged evidence.
 - `first` takes the first matching rows in ascending row ID order. It differs
   from `sample_size`, which controls early stopping. With no matches, zero
   cells run. A resumed run keeps the original selection.
+- A run pauses with `early stop` when too much of a column's sample fails.
+  Columns that cost nothing (imported fields, calculations and formula rules)
+  never cause it.
 
 An estimate returns `rows`, `cells`, `memory_hits`, `estimated_cost` and
 `unpriced_cells`. The cell count includes selected prerequisites and local

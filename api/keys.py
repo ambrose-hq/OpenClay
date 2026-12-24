@@ -1,4 +1,6 @@
-from typing import Annotated
+import json
+import os
+from typing import Annotated, get_args
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -11,9 +13,10 @@ from sqlalchemy.orm import Session
 from api.auth import Auth
 from api.contracts import ProviderInfo
 from api.paging import Paging
-from shared.credentials import CredentialError, Provider, reveal, seal
+from shared.credentials import CredentialError, ModelProvider, Provider, reveal, seal
 from shared.db import get_session
 from shared.models import ProviderKey
+from shared.provider_runtime import ProviderError, price
 from shared.workspaces import workspace_id
 
 
@@ -61,8 +64,52 @@ class NewKey(BaseModel):
     key: SecretStr
 
 
+# The OPENCLAY_PRICES entries behind each service, where they differ from its name.
+PRICES = {
+    "youcom": ["youcom", "youcom.page"],
+    "apollo": ["apollo", "apollo.search", "apollo.contact"],
+    "hunter": ["hunter", "hunter.contacts"],
+    "fullenrich": ["fullenrich.mobile"],
+    "firecrawl": ["firecrawl.page"],
+    "zenrows": ["zenrows.page"],
+}
+
+
+def priced(name):
+    try:
+        price(name)
+    except ProviderError:
+        return False
+    return True
+
+
+def missing_prices(provider):
+    """Without its price a service is never called, so say which prices are absent."""
+    if provider not in get_args(ModelProvider):
+        return [name for name in PRICES.get(provider, [provider]) if not priced(name)]
+    try:
+        names = list(json.loads(os.getenv("OPENCLAY_PRICES") or "{}"))
+    except (ValueError, TypeError):
+        names = []
+    for name in names:
+        model = name.removesuffix("/input")
+        if (
+            name.startswith(provider + "/")
+            and model != name
+            and priced(name)
+            and priced(model + "/output")
+        ):
+            return []
+    return [f"{provider}/MODEL/input", f"{provider}/MODEL/output"]
+
+
 def masked(row: ProviderKey):
-    return {"id": row.id, "provider": row.provider, "masked": "****" + reveal(row)[-4:]}
+    return {
+        "id": row.id,
+        "provider": row.provider,
+        "masked": "****" + reveal(row)[-4:],
+        "missing_prices": missing_prices(row.provider),
+    }
 
 
 @router.post(
