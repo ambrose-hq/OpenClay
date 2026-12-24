@@ -87,6 +87,64 @@ def test_contacts_test_mode_and_validation(client, db, monkeypatch):
         assert person["source"] == provider and person["email"].endswith(".invalid")
 
 
+def test_a_contacts_column_can_be_changed(client, db):
+    db.get(Workspace, 1).test_mode = True
+    db.commit()
+    t = imported(client)
+    made = add(client, t, providers=["apollo"]).json()
+    path = f"/v1/tables/{t}/contacts/{made['id']}"
+    body = {
+        "name": "sales",
+        "input_field": "domain",
+        "role": "Head of Marketing",
+        "providers": ["apollo", "hunter"],
+        "limit": 3,
+    }
+    assert run(client, db, t)["done"] == 1
+
+    changed = client.put(path, json=body)
+    assert changed.status_code == 200, changed.text
+    spec = changed.json()["spec"]
+    assert (spec["role"], spec["limit"]) == ("Head of Marketing", 3)
+    column = client.get(f"/v1/tables/{t}").json()["columns"][0]
+    assert (column["id"], column["name"]) == (made["id"], "sales")
+    # The people already found stay until the next run replaces them.
+    row = client.get(f"/v1/tables/{t}").json()["rows"][0]
+    assert len(row["values"][str(made["id"])]) == 1
+    assert run(client, db, t)["done"] == 1
+
+    assert client.put(path, json={**body, "name": "other"}).status_code == 422
+    assert client.put(path, json={**body, "input_field": "x"}).status_code == 422
+    assert client.put(path + "9", json=body).status_code == 404
+    other = client.put(
+        f"/v1/tables/{imported(client)}/contacts/{made['id']}", json=body
+    )
+    assert other.status_code == 404
+    # A renamed column keeps the name its earlier results were saved under.
+    columns = f"/v1/tables/{t}/columns/{made['id']}"
+    assert client.patch(columns, json={"name": "people"}).is_success
+    again = client.put(path, json={**body, "name": "people"}).json()
+    assert again["name"] == "people" and again["spec"]["fact_key"] == "sales"
+
+    watch = {"column_id": made["id"], "kind": "job_change"}
+    plan = {
+        "frequency": "weekly",
+        "budget": "1",
+        "cell_budget": "1",
+        "signals": [watch],
+    }
+    assert client.put(f"/v1/tables/{t}/schedule", json=plan).is_success
+    alone = {**body, "name": "people", "providers": ["hunter"]}
+    refused = client.put(path, json=alone)
+    assert refused.status_code == 409 and "alert" in refused.text
+    fact = client.post(
+        f"/v1/tables/{t}/research",
+        json={"name": "staff", "prompt": "Staff?", "input_field": "domain"},
+    ).json()
+    wrong = f"/v1/tables/{t}/contacts/{fact['id']}"
+    assert client.put(wrong, json={**body, "name": "staff"}).status_code == 422
+
+
 def test_apollo_requests_business_email_only(db, monkeypatch):
     import json
 

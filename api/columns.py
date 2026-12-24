@@ -355,6 +355,14 @@ def reasoning(table_id: int, body: Reasoning, db: Database):
     return save(db, table, body, reasoning_spec(body, names), ReasoningColumn)
 
 
+def keep_alert(db, table, col, spec):
+    """Refuse a change that would leave this column's alert with nothing to watch."""
+    schedule = db.get(Schedule, table.id, populate_existing=True)
+    watches = schedule.settings.get("signals", []) if schedule else []
+    if not watchable(spec) and any(w["column_id"] == col.id for w in watches):
+        raise HTTPException(409, "Turn off this column's alert in the schedule first")
+
+
 @router.put("/tables/{table_id}/columns/{column_id}", response_model=ColumnInfo)
 def edit(table_id: int, column_id: int, body: Research | Reasoning, db: Database):
     table = editable(db, table_id)
@@ -373,10 +381,7 @@ def edit(table_id: int, column_id: int, body: Research | Reasoning, db: Database
     if spec.get("answers"):
         # Its answers are saved under the name the question had at first.
         spec["fact_key"] = old["fact_key"]
-    schedule = db.get(Schedule, table.id, populate_existing=True)
-    watches = schedule.settings.get("signals", []) if schedule else []
-    if not watchable(spec) and any(w["column_id"] == col.id for w in watches):
-        raise HTTPException(409, "Turn off this column's alert in the schedule first")
+    keep_alert(db, table, col, spec)
     added = keep_answers(db, table, col, old, spec)
     return save(db, table, body, spec, type(col), col, added)
 
@@ -463,3 +468,19 @@ def find_work_contacts(table_id: int, body: Contacts, db: Database):
     """Add a research column for named work contacts by domain and job title. Start a budgeted run to populate it."""
     table = editable(db, table_id)
     return save(db, table, body, contact_spec(body, table), ResearchColumn)
+
+
+@router.put("/tables/{table_id}/contacts/{column_id}", response_model=ColumnInfo)
+def edit_contacts(table_id: int, column_id: int, body: Contacts, db: Database):
+    """Change who a contacts column finds and how. People already found stay until its next run."""
+    table = editable(db, table_id)
+    col = db.get(Column, column_id, populate_existing=True)
+    if col is None or col.table_id != table.id:
+        raise HTTPException(404, "Unknown column")
+    current = recipe_spec(db, col.recipe_version_hash)
+    if body.name != col.name or current.get("source") != "contacts":
+        raise HTTPException(422, "Keep column name and type")
+    # A renamed column keeps the name its earlier results were saved under.
+    spec = {**contact_spec(body, table), "fact_key": current["fact_key"]}
+    keep_alert(db, table, col, spec)
+    return save(db, table, body, spec, type(col), col)
