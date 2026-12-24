@@ -29,6 +29,7 @@ from api.incoming import router as incoming
 from api.integrations import router as integrations
 from api.keys import router as keys
 from api.limits import limit_requests
+from api.linked_tables import router as linked_tables
 from api.notes import router as notes
 from api.oauth import router as oauth
 from api.partners import router as partners
@@ -77,6 +78,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
 for resource in (
     ask,
     copies,
+    linked_tables,
     column_groups,
     column_layout,
     ai_columns,
