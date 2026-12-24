@@ -226,6 +226,14 @@
   max-width: 34rem;
   margin-top: var(--s6);
 }
+.stack {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+}
+.stack > p {
+  margin: 0;
+}
 .add {
   grid-template-columns: minmax(0, 1fr) auto;
   padding: var(--s3) 0;

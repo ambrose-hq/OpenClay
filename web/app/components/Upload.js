@@ -2,7 +2,9 @@ import { useState } from "react";
 import api from "../lib/api";
 import { checkFile, importError, sameFields } from "../lib/imports";
 
-export default function Upload({ act, table, tableId, imported }) {
+// `sheet` asks for a link to a Google Sheet in place of a file.
+export default function Upload({ act, table, tableId, imported, sheet }) {
+  const what = sheet ? "sheet" : "file";
   const [csv, setCSV] = useState("");
   const [headers, setHeaders] = useState([]);
   const [fields, setFields] = useState([]);
@@ -11,14 +13,14 @@ export default function Upload({ act, table, tableId, imported }) {
   const [kind, setKind] = useState("domain");
   const matches = sameFields(table?.fields, fields.filter(Boolean));
   const adding = matches && destination === "add";
-  async function choose(file) {
+  async function choose(read) {
     setHeaders([]);
     setDestination("");
     setName("Companies");
     setKind("domain");
-    if (!file) return;
-    const csv_text = await file.text();
-    checkFile(csv_text);
+    if (!read) return;
+    const csv_text = await read();
+    checkFile(csv_text, what);
     const names = await api("/csv/headers", { csv_text });
     setFields(names.map((h) => h.trim().toLowerCase().replace(/\W+/g, "_")));
     setHeaders(names);
@@ -46,6 +48,13 @@ export default function Upload({ act, table, tableId, imported }) {
       onSubmit={(e) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
+        if (!headers.length)
+          return act(() =>
+            choose(async () => {
+              const link = form.get("link");
+              return (await api("/v1/sheets/read", { link })).csv_text;
+            }),
+          );
         act(async () => {
           const report = await send(form);
           try {
@@ -60,16 +69,40 @@ export default function Upload({ act, table, tableId, imported }) {
         });
       }}
     >
-      <h2>Import CSV</h2>
-      <label>
-        CSV file
-        <input
-          type="file"
-          required
-          accept=".csv"
-          onChange={(e) => act(() => choose(e.target.files[0]))}
-        />
-      </label>
+      <h2>{sheet ? "Import a Google Sheet" : "Import CSV"}</h2>
+      {sheet ? (
+        <>
+          <label>
+            Link to the sheet
+            <input
+              type="url"
+              name="link"
+              required
+              placeholder="https://docs.google.com/spreadsheets/d/…"
+              onChange={() => setHeaders([])}
+            />
+          </label>
+          <p>
+            In Google Sheets choose Share and set General access to “Anyone with
+            the link”. You can set it back after the import. To pick a tab, open
+            it and copy the link from your browser.
+          </p>
+          {!headers.length && <button>Read the sheet</button>}
+        </>
+      ) : (
+        <label>
+          CSV file
+          <input
+            type="file"
+            required
+            accept=".csv"
+            onChange={(e) => {
+              const [file] = e.target.files;
+              act(() => choose(file && (() => file.text())));
+            }}
+          />
+        </label>
+      )}
       {!!headers.length && (
         <>
           <label>
@@ -110,7 +143,7 @@ export default function Upload({ act, table, tableId, imported }) {
           {matches && (
             <fieldset>
               <legend>
-                This file has the same fields as “{table.name}”. Where should
+                This {what} has the same fields as “{table.name}”. Where should
                 the rows go?
               </legend>
               <label>
