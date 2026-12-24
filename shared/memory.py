@@ -11,9 +11,17 @@ from shared.models import CompanyFact, Evidence
 from shared.sandbox import enabled
 from shared.workspaces import recipe_spec, workspace_id
 
-
 # Their answers depend on more than the company, so other tables cannot reuse them.
-NOT_SHARED = {"ai", "answer", "calculated", "contacts", "http", "input", "reoon"}
+NOT_SHARED = {
+    "ai",
+    "answer",
+    "calculated",
+    "contacts",
+    "http",
+    "input",
+    "lookup",
+    "reoon",
+}
 
 
 def shared(spec):
