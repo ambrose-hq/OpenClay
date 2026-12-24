@@ -196,6 +196,7 @@ def check_recipe_hash(mapper, connection, recipe):
 
 class Column(WorkspaceOwned, Base):
     __tablename__ = "columns"
+    run_if: Mapped[str | None] = mapped_column(String(2000))
     hidden: Mapped[bool] = mapped_column(server_default="false")
     position: Mapped[int | None]
     id: Mapped[int] = mapped_column(primary_key=True)

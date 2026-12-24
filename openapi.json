@@ -685,6 +685,19 @@
               }
             ],
             "title": "Position"
+          },
+          "run_if": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run If"
           }
         },
         "title": "ColumnEdit",
@@ -754,6 +767,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "run_if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run If"
           },
           "segments": {
             "items": {
@@ -17554,7 +17578,7 @@
         "summary": "Delete column"
       },
       "patch": {
-        "description": "Rename a column, change visibility or move to a zero-based position.",
+        "description": "Rename, hide, move or set a run_if formula. Send null to clear it.",
         "operationId": "update_layout",
         "parameters": [
           {

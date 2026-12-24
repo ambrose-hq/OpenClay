@@ -46,3 +46,18 @@ and user corrections are free.
 
 Estimates do not reserve funds. Changes between estimate and start can change
 the selection. Run `total` is the actual number of selected cells.
+
+## Saved run condition
+
+PATCH `/v1/tables/{id}/columns/{column_id}` with
+`{"run_if":"{{employees}} >= 50 and {{qualified}}"}` to save a condition.
+Use calculated-column syntax and reference inputs or answers with double
+braces. Send `{"run_if":null}` to remove it. GET the table's `/columns` to
+read the condition. Renaming a referenced column updates the formula.
+
+This is separate from the run request's row filters. Manual, scheduled
+and automatic runs wait for the referenced columns. Only boolean true
+runs the cell. False or missing values skip it for free and leave its
+previous result intact. Prerequisites have their own costs. Estimates
+use current answers, so a prerequisite refreshed during a run can change
+the final cost.
