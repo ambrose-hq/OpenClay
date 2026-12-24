@@ -6,12 +6,13 @@ from decimal import Decimal
 from math import isfinite
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, literal_column, select
 from sqlalchemy.orm import aliased
 
 from api.auth import Database
+from api.limits import one_of_few
 from api.runs import Money
 from api.scenarios import PreviewMeter
 from api.views import Order, Predicate, ViewQuery, apply_query, numeric
@@ -415,7 +416,7 @@ def understand(meter, body, known):
     return Plan(answer="unclear", message=message), ViewQuery()
 
 
-@router.post("/ask", response_model=Answer)
+@router.post("/ask", response_model=Answer, dependencies=[Depends(one_of_few)])
 def ask_table(table_id: int, body: Question, db: Database):
     """Answer a question with a query over the whole table. Totals are always counted, never written by a model."""
     table = db.get(Table, table_id, populate_existing=True)

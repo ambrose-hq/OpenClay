@@ -101,6 +101,19 @@ def bucket(provider: str, identity: int | str):
         raise ProviderError("Invalid request rate") from None
 
 
+def stored(db: Session, provider: str, endpoint: str, params: dict, identity):
+    """A saved reply that is still fresh, without waiting for one on its way."""
+    digest = request_hash(provider, endpoint, {"scope": identity, "params": params})
+    entry = db.scalar(select(ResponseCache).filter_by(request_hash=digest))
+    if (
+        entry
+        and entry.response
+        and entry.fetched_at + timedelta(seconds=entry.ttl_seconds) > datetime.now(UTC)
+    ):
+        return Result(json.loads(entry.response), hit=True)
+    return None
+
+
 def cached(
     db: Session,
     provider: str,

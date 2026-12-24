@@ -4,7 +4,7 @@ import os
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import select
 
@@ -12,6 +12,7 @@ from api.auth import Database
 from api.columns import DEFAULT_MODEL, Name, editable, save
 from api.contracts import ColumnInfo
 from api.http_columns import column_names
+from api.limits import one_of_few
 from api.runs import Money
 from api.scenarios import PreviewMeter
 from shared.ai_column import used
@@ -158,7 +159,7 @@ class Trial(Instruction):
     budget: Money = Decimal("0.05")
 
 
-@router.post("/try")
+@router.post("/try", dependencies=[Depends(one_of_few)])
 def try_instruction(table_id: int, body: Trial, db: Database) -> dict:
     """Write answers for up to five rows within a budget, without saving them. A null value is left blank in a run."""
     table, columns, rows = known_values(db, table_id, body.row_ids)

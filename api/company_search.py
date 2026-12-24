@@ -2,11 +2,12 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.dialects.postgresql import insert
 
 from api.columns import Database, editable
+from api.limits import one_of_few
 from api.runs import Money
 from api.scenarios import PreviewMeter
 from shared.domains import normalize_domain
@@ -108,7 +109,7 @@ def preview_company_search(body: Search, db: Database):
     return estimate(db, body, PreviewMeter(db, 0))
 
 
-@router.post("", status_code=201, response_model=SearchResult)
+@router.post("", status_code=201, response_model=SearchResult, dependencies=[Depends(one_of_few)])
 def build_company_list(body: BuildList, db: Database):
     """Use a matching cost preview and budget to create a company table or append unique domains."""
     if body.table_id is not None:

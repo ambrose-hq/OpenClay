@@ -13,13 +13,14 @@ from api.auth import Auth, Database
 from api.columns import Name, editable, save
 from api.contracts import ColumnInfo
 from api.keys import KeyRoute, manage, valid_key
+from api.limits import one_of_few
 from api.paging import Paging
 from shared.credentials import CredentialError
 from shared.hooks import destination
 from shared.http_column import (
     PLACE,
     Blank,
-    call,
+    call_once,
     convert,
     names,
     pick,
@@ -52,7 +53,8 @@ OURS = {
 
 def people_only(auth: Auth):
     """A page an agent reads must not talk it into sending rows to a stranger."""
-    if auth and auth[1] not in ("session", "access"):
+    # Scripts and agents use access keys, so only a signed-in person will do.
+    if auth and auth[1] != "session":
         raise HTTPException(403, "Only people can set up HTTP columns")
 
 
@@ -190,7 +192,9 @@ class Trial(HttpRequest):
     row_id: int
 
 
-@router.post("/tables/{table_id}/http/try", dependencies=[People])
+@router.post(
+    "/tables/{table_id}/http/try", dependencies=[People, Depends(one_of_few)]
+)
 def try_http_request(table_id: int, body: Trial, db: Database) -> dict:
     """Send the request once for one row and return the reply, without saving a value."""
     row = db.get(Row, body.row_id, populate_existing=True)
@@ -208,7 +212,7 @@ def try_http_request(table_id: int, body: Trial, db: Database) -> dict:
         raise HTTPException(422, "Unknown column " + sorted(unknown)[0][:100])
     try:
         sent = shown(request, values)
-        result = call(db, request, values, body.cost).data
+        result = call_once(db, request, values, body.cost).data
     except Blank:
         raise HTTPException(422, "This row has no value for the request") from None
     except (ProviderError, CredentialError) as error:

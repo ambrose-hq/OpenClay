@@ -1,4 +1,5 @@
 import json
+from urllib.parse import quote
 
 import pytest
 from cryptography.fernet import Fernet
@@ -10,7 +11,7 @@ from urllib3.exceptions import ReadTimeoutError
 
 from api.http_columns import people_only
 from shared import hooks
-from shared.http_column import convert, fill, pick, renamed
+from shared.http_column import convert, fill, hidden, pick, renamed
 from shared.models import (
     CellRun,
     Evidence,
@@ -284,6 +285,69 @@ def test_try_shows_the_whole_reply(client, db, web):
     assert not db.scalar(select(CellRun.id).filter_by(table_id=table))
 
 
+def test_try_never_waits_on_a_slow_website(client, db, web, monkeypatch):
+    table = imported(client)
+    row = client.get(f"/v1/tables/{table}").json()["rows"][0]["id"]
+    save_key(client)
+    held = []
+    answer = hooks.request
+
+    def request(*args):
+        held.append(db.in_transaction())
+        return answer(*args)
+
+    monkeypatch.setattr(hooks, "request", request)
+    monkeypatch.setattr("time.sleep", lambda seconds: pytest.fail("waited"))
+    path = f"/v1/tables/{table}/http/try"
+    body = {"url": URL, "row_id": row, "headers": {"X-Key": "{{secret.acme}}"}}
+    web.status, web.headers = 429, {"Retry-After": "60"}
+    slow = client.post(path, json=body)
+    assert slow.status_code == 422 and "slow down" in slow.json()["message"]
+    assert len(web.sent) == 1
+    # A good reply is kept, so trying again or running the column is free.
+    web.status = 200
+    for _ in range(2):
+        assert client.post(path, json=body).status_code == 200
+    assert len(web.sent) == 2 and held == [False, False]
+
+
+@pytest.mark.parametrize(
+    "key", ["sk/live/very\"secret", "sk+live/very=secret", "123456789012"]
+)
+def test_a_repeated_key_is_hidden_however_it_is_written(key):
+    spelled = "".join(f"\\u{ord(c):04x}" for c in key)
+    raw = '{"a": "%s", "b": ["x %s y"], "%s": 1, "c": %s, "d": 5, "e": true}' % (
+        spelled,
+        key.replace('"', '\\"').replace("/", "\\/"),
+        quote(key, safe=""),
+        key if key.isdecimal() else 0,
+    )
+    seen = hidden(json.loads(raw), [key])
+    assert seen["a"] == "****" and seen["b"] == ["x **** y"] and seen["****"] == 1
+    assert seen["c"] in ("****", 0) and seen["d"] == 5 and seen["e"] is True
+    assert key not in json.dumps(seen) and (seen["c"] == 0) != key.isdecimal()
+
+
+def test_one_workspace_cannot_use_every_connection(client, db, web):
+    from api import limits
+    from shared.workspaces import workspace_id
+
+    table = imported(client)
+    row = client.get(f"/v1/tables/{table}").json()["rows"][0]["id"]
+    path = f"/v1/tables/{table}/http/try"
+    body = {"url": URL, "row_id": row}
+    mine = workspace_id(db)
+    limits.waiting[mine] = limits.EACH_WORKSPACE
+    assert client.post(path, json=body).status_code == 429 and not web.sent
+    limits.waiting[mine] = 0
+    limits.waiting["others"] = limits.EVERYONE
+    assert client.post(path, json=body).status_code == 429
+    del limits.waiting["others"]
+    for _ in range(limits.EACH_WORKSPACE + 1):
+        assert client.post(path, json=body).status_code == 200
+    assert limits.waiting[mine] == 0
+
+
 def test_test_mode_sends_nothing(client, db, web):
     table = imported(client)
     row = client.get(f"/v1/tables/{table}").json()["rows"][0]["id"]
@@ -346,10 +410,10 @@ def test_keys_stay_in_their_workspace(client, db, web, people):  # noqa: F811
 def test_agents_cannot_set_up_requests():
     from fastapi import HTTPException
 
-    for kind in ("session", "access"):
-        people_only(({"role": "member"}, kind))
-    with pytest.raises(HTTPException):
-        people_only(({"role": "owner"}, "agent"))
+    people_only(({"role": "member"}, "session"))
+    for kind in ("access", "agent"):  # Scripts and agents use access keys too.
+        with pytest.raises(HTTPException):
+            people_only(({"role": "owner"}, kind))
 
 
 def test_paths_conversion_and_rename():
