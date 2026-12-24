@@ -1,4 +1,5 @@
 import json
+from urllib.parse import quote
 
 import pytest
 from cryptography.fernet import Fernet
@@ -10,7 +11,7 @@ from urllib3.exceptions import ReadTimeoutError
 
 from api.http_columns import people_only
 from shared import hooks
-from shared.http_column import convert, fill, pick, renamed
+from shared.http_column import convert, fill, hidden, pick, renamed
 from shared.models import (
     CellRun,
     Evidence,
@@ -284,6 +285,69 @@ def test_try_shows_the_whole_reply(client, db, web):
     assert not db.scalar(select(CellRun.id).filter_by(table_id=table))
 
 
+def test_try_never_waits_on_a_slow_website(client, db, web, monkeypatch):
+    table = imported(client)
+    row = client.get(f"/v1/tables/{table}").json()["rows"][0]["id"]
+    save_key(client)
+    held = []
+    answer = hooks.request
+
+    def request(*args):
+        held.append(db.in_transaction())
+        return answer(*args)
+
+    monkeypatch.setattr(hooks, "request", request)
+    monkeypatch.setattr("time.sleep", lambda seconds: pytest.fail("waited"))
+    path = f"/v1/tables/{table}/http/try"
+    body = {"url": URL, "row_id": row, "headers": {"X-Key": "{{secret.acme}}"}}
+    web.status, web.headers = 429, {"Retry-After": "60"}
+    slow = client.post(path, json=body)
+    assert slow.status_code == 422 and "slow down" in slow.json()["message"]
+    assert len(web.sent) == 1
+    # A good reply is kept, so trying again or running the column is free.
+    web.status = 200
+    for _ in range(2):
+        assert client.post(path, json=body).status_code == 200
+    assert len(web.sent) == 2 and held == [False, False]
+
+
+@pytest.mark.parametrize(
+    "key", ["sk/live/very\"secret", "sk+live/very=secret", "123456789012"]
+)
+def test_a_repeated_key_is_hidden_however_it_is_written(key):
+    spelled = "".join(f"\\u{ord(c):04x}" for c in key)
+    raw = '{"a": "%s", "b": ["x %s y"], "%s": 1, "c": %s, "d": 5, "e": true}' % (
+        spelled,
+        key.replace('"', '\\"').replace("/", "\\/"),
+        quote(key, safe=""),
+        key if key.isdecimal() else 0,
+    )
+    seen = hidden(json.loads(raw), [key])
+    assert seen["a"] == "****" and seen["b"] == ["x **** y"] and seen["****"] == 1
+    assert seen["c"] in ("****", 0) and seen["d"] == 5 and seen["e"] is True
+    assert key not in json.dumps(seen) and (seen["c"] == 0) != key.isdecimal()
+
+
+def test_one_workspace_cannot_use_every_connection(client, db, web):
+    from api import limits
+    from shared.workspaces import workspace_id
+
+    table = imported(client)
+    row = client.get(f"/v1/tables/{table}").json()["rows"][0]["id"]
+    path = f"/v1/tables/{table}/http/try"
+    body = {"url": URL, "row_id": row}
+    mine = workspace_id(db)
+    limits.waiting[mine] = limits.EACH_WORKSPACE
+    assert client.post(path, json=body).status_code == 429 and not web.sent
+    limits.waiting[mine] = 0
+    limits.waiting["others"] = limits.EVERYONE
+    assert client.post(path, json=body).status_code == 429
+    del limits.waiting["others"]
+    for _ in range(limits.EACH_WORKSPACE + 1):
+        assert client.post(path, json=body).status_code == 200
+    assert limits.waiting[mine] == 0
+
+
 def test_test_mode_sends_nothing(client, db, web):
     table = imported(client)
     row = client.get(f"/v1/tables/{table}").json()["rows"][0]["id"]
@@ -332,7 +396,7 @@ def test_keys_stay_in_their_workspace(client, db, web, people):  # noqa: F811
         "url": URL,
         "headers": {"X-Api-Key": "{{secret.acme}}"},
     }
-    for who, status in ((stranger, 422), (people["member"], 201)):
+    for who, status in ((stranger, 422), (people["owner"], 201)):
         table = call("POST", "/tables", who, json=new).json()["table_id"]
         made = call("POST", f"/tables/{table}/http", who, json=column)
         assert made.status_code == status, made.text
@@ -346,10 +410,58 @@ def test_keys_stay_in_their_workspace(client, db, web, people):  # noqa: F811
 def test_agents_cannot_set_up_requests():
     from fastapi import HTTPException
 
-    for kind in ("session", "access"):
-        people_only(({"role": "member"}, kind))
-    with pytest.raises(HTTPException):
-        people_only(({"role": "owner"}, "agent"))
+    people_only(({"role": "member"}, "session"))
+    for kind in ("access", "agent"):  # Scripts and agents use access keys too.
+        with pytest.raises(HTTPException):
+            people_only(({"role": "owner"}, kind))
+
+
+def test_only_owners_decide_where_a_saved_key_is_used(client, db, web, people):  # noqa: F811
+    def call(who, verb, path, **json):
+        return client.request(verb, "/v1" + path, json=json, headers=people[who])
+
+    made = client.post(
+        "/tables/import",
+        json={
+            "csv_text": "domain\nexample.org\n",
+            "mapping": {"domain": "domain"},
+            "row_key_field": "domain",
+        },
+        headers=people["member"],
+    ).json()
+    path = f"/tables/{made['table_id']}"
+    assert call("owner", "PUT", "/http-keys/acme", host="api.acme.com", key=KEY).is_success
+    row = call("owner", "GET", path).json()["rows"][0]["id"]
+    keyed = [
+        {"url": URL, "headers": {"X-Key": "{{secret.acme}}"}},
+        {"url": URL + "&k={{ secret.acme }}"},
+        {"url": URL, "method": "POST", "body": {"a": [{"b": "{{secret.acme}}"}]}},
+    ]
+    for request in keyed:
+        for who, status in (("member", 403), ("owner key", 403), ("owner", 200)):
+            tried = call(who, "POST", path + "/http/try", **request, row_id=row)
+            assert tried.status_code == status, tried.text
+        assert call("member", "POST", path + "/http", name="x", **request).status_code == 403
+    # Without a saved key, a member can do it.
+    plain = call("member", "POST", path + "/http", name="staff", url=URL)
+    assert plain.status_code == 201, plain.text
+    column = f"{path}/http/{plain.json()['id']}"
+    for who, status in (("member", 403), ("owner", 200)):
+        changed = call(who, "PUT", column, name="staff", **keyed[0])
+        assert changed.status_code == status
+    recipe = client.get("/v1" + path + "/recipe", headers=people["owner"]).text
+    for who, status in (("member", 403), ("owner", 201)):
+        other = client.post(
+            "/tables/import",
+            json={
+                "csv_text": "domain\nexample.org\n",
+                "mapping": {"domain": "domain"},
+                "row_key_field": "domain",
+            },
+            headers=people[who],
+        ).json()["table_id"]
+        moved = call(who, "POST", f"/tables/{other}/recipe", yaml_text=recipe)
+        assert moved.status_code == status, moved.text
 
 
 def test_paths_conversion_and_rename():

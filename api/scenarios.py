@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from api.columns import Database, Reasoning, editable, reasoning_spec, version
 from api.contracts import ScenarioReport
+from api.limits import one_of_few
 from api.runs import Money
 from shared.changes import explain
 from shared.credentials import CredentialError
@@ -542,7 +543,7 @@ def get(db, sid, lock=False):
     return s
 
 
-@router.post("/tables/{table_id}/simulate", response_model=ScenarioReport)
+@router.post("/tables/{table_id}/simulate", response_model=ScenarioReport, dependencies=[Depends(one_of_few)])
 def simulate(table_id: int, body: Draft, db: Database):
     """Preview a criterion with numeric tipping points and optional target alternatives."""
     editable(db, table_id)
@@ -593,7 +594,7 @@ def read(sid: int, db: Database):
     return report(get(db, sid))
 
 
-@router.post("/scenarios/{sid}/refresh", response_model=ScenarioReport)
+@router.post("/scenarios/{sid}/refresh", response_model=ScenarioReport, dependencies=[Depends(one_of_few)])
 def refresh(sid: int, body: Refresh, db: Database):
     s = get(db, sid, True)
     if s.status != "draft":

@@ -54,4 +54,8 @@ Owners save a key with `PUT /v1/http-keys/{name}` and a body of
   lookups, not for actions that must happen exactly once.
 - Replies are limited to 500 KB and 20 seconds. Redirects are not followed.
 - Test mode sends nothing and fills in sample values.
-- Agents signed in through OAuth can run these columns but cannot set them up.
+- Only a person signed in to the app can set up, change or try these columns, or
+  import a recipe that has one. Access keys and agents can run them.
+- Only an owner can set up, change or try a request that uses a saved key.
+  Members can run the column.
+- A try is sent once. If the website asks to slow down, try again later.

@@ -12,7 +12,7 @@ from shared import hooks
 from shared.credentials import CredentialError
 from shared.integrations import decrypt
 from shared.models import HttpSecret
-from shared.provider_runtime import ProviderError, Result, Throttled, cached
+from shared.provider_runtime import ProviderError, Result, Throttled, cached, stored
 
 PLACE = re.compile(r"\{\{\s*(secret\.)?([^{}]+?)\s*\}\}")
 LIMIT = 500_000
@@ -127,24 +127,66 @@ def send(request, secrets):
     if status != 404 and not 200 <= status < 300:
         raise ProviderError(f"The website replied with error {status}")
     text = raw.decode("utf-8", errors="replace")
-    for secret in secrets:  # Some services repeat the key in their reply.
-        text = text.replace(secret, "****")
     try:
         # PostgreSQL cannot store a zero character.
         reply = None if status == 404 else json.loads(text.replace("\\u0000", ""))
         json.dumps(reply, allow_nan=False)
     except (ValueError, RecursionError):
         raise ProviderError("The website did not reply with JSON") from None
-    return {"status": status, "reply": reply}
+    return {"status": status, "reply": hidden(reply, secrets)}
 
 
-def call(db, request, values, cost=Decimal(0)):
-    """Send the request, or reuse the same request's reply from the last day."""
+def hidden(reply, secrets):
+    """Some services repeat the key in their reply, so take it out. This reads the
+    finished reply, because JSON can spell the same text in several ways."""
+    forms = {f for s in secrets for f in (s, quote(s, safe=""), quote(s))}
+    forms = sorted(forms, key=len, reverse=True)
+
+    def clean(item):
+        if isinstance(item, dict):
+            return {clean(k): clean(v) for k, v in item.items()}
+        if isinstance(item, list):
+            return [clean(v) for v in item]
+        if isinstance(item, bool) or item is None:
+            return item
+        text = str(item)
+        for form in forms:
+            text = text.replace(form, "****")
+        return item if text == str(item) else text
+
+    return clean(reply)
+
+
+def prepare(db, request, values):
+    """A label to save the reply under, and a way to send the request."""
     rows = saved_keys(db, request)
     # The saved copy is labelled with key ids, so a key never reaches the cache.
     label = fill(request, values, {r.name: f"secret-{r.id}" for r in rows})
     secrets = {r.name: decrypt(r) for r in rows}
     ready = fill(request, values, secrets)
+    return label, lambda: send(ready, secrets.values())
+
+
+def call_once(db, request, values, cost=Decimal(0)):
+    """Like call, for a person who is waiting. It never waits to send again, and it
+    gives its database connection back before it calls the website."""
+    label, ask = prepare(db, request, values)
+    host = urlsplit(request["url"]).hostname
+    if found := stored(db, "http", "column", label, host):
+        return found
+    db.commit()
+    try:
+        result = Result(ask(), cost)
+    except Throttled:
+        raise ProviderError(
+            "The website asked us to slow down. Try again in a minute"
+        ) from None
+    return cached(db, "http", "column", label, host, lambda: result)
+
+
+def call(db, request, values, cost=Decimal(0)):
+    """Send the request, or reuse the same request's reply from the last day."""
+    label, ask = prepare(db, request, values)
     try:
         return cached(
             db,
@@ -152,7 +194,7 @@ def call(db, request, values, cost=Decimal(0)):
             "column",
             label,
             urlsplit(request["url"]).hostname,
-            lambda: Result(send(ready, secrets.values()), cost),
+            lambda: Result(ask(), cost),
         )
     except Throttled:
         raise

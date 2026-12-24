@@ -8,7 +8,7 @@ import secrets
 from graphlib import TopologicalSorter
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.auth import Database
@@ -20,6 +20,7 @@ from api.columns import (
     reasoning_spec,
     research_spec,
 )
+from api.limits import one_of_few
 from api.recipe_files import Recipe, install
 from api.runs import Money
 from api.scenarios import PreviewMeter
@@ -488,7 +489,7 @@ def model_preview(db, body):
     )
 
 
-@router.post("/preview", response_model=Proposal)
+@router.post("/preview", response_model=Proposal, dependencies=[Depends(one_of_few)])
 def preview_goal(body: Preview, db: Database):
     """Propose columns locally by default. Opt into a metered model suggestion with use_model and a budget."""
     return model_preview(db, body) if body.use_model else propose(db, body.goal)[1]

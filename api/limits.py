@@ -5,12 +5,15 @@ more, each process enforces its own share.
 """
 
 import ipaddress
+import threading
 import time
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 
-from fastapi import Request
+from fastapi import Depends, HTTPException, Request
 
 from api.errors import error
+from shared.db import get_session
+from shared.workspaces import workspace_id
 
 # path: (per client, for everyone, window in seconds)
 LIMITS = {
@@ -18,6 +21,28 @@ LIMITS = {
     "/register": (20, 300, 3600),
 }
 buckets: dict[tuple, deque] = defaultdict(deque)
+
+
+# Requests that wait for another service hold a database connection or two.
+EACH_WORKSPACE, EVERYONE = 4, 10
+waiting: Counter = Counter()
+gate = threading.Lock()
+
+
+def one_of_few(db=Depends(get_session)):
+    """Keep slow requests from using up the connections that everyone shares."""
+    workspace = workspace_id(db)
+    with gate:
+        if waiting[workspace] >= EACH_WORKSPACE or waiting.total() >= EVERYONE:
+            raise HTTPException(
+                429, "Too many of these are running. Try again in a moment."
+            )
+        waiting[workspace] += 1
+    try:
+        yield
+    finally:
+        with gate:
+            waiting[workspace] -= 1
 
 
 def client_ip(request: Request):

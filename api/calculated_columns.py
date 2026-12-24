@@ -4,7 +4,7 @@ import json
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.ai_columns import Writer, known_values
@@ -12,6 +12,7 @@ from api.auth import Database
 from api.columns import Name, editable, save
 from api.contracts import ColumnInfo
 from api.http_columns import column_names
+from api.limits import one_of_few
 from api.runs import Money
 from api.scenarios import PreviewMeter
 from shared.calculation import answer, parse
@@ -135,7 +136,7 @@ class Request(Writer):
     budget: Money = Decimal("0.05")
 
 
-@router.post("/suggest")
+@router.post("/suggest", dependencies=[Depends(one_of_few)])
 def suggest_calculation(table_id: int, body: Request, db: Database) -> dict:
     """Write a formula from a plain description, within a budget. Nothing is saved."""
     table, columns, rows = known_values(db, table_id, body.row_ids)
