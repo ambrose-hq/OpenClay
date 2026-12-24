@@ -11,6 +11,7 @@ export default function ColumnForm({ table, save, simulate, propose }) {
   const [source, setSource] = useState("input");
   return (
     <form
+      className={simulate ? "wide" : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         const data = Object.fromEntries(new FormData(e.currentTarget));

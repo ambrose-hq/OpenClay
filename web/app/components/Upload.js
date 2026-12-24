@@ -108,12 +108,12 @@ export default function Upload({ act, table, tableId, imported }) {
             </label>
           ))}
           {matches && (
-            <fieldset style={{ flexBasis: "100%" }}>
+            <fieldset>
               <legend>
                 This file has the same fields as “{table.name}”. Where should
                 the rows go?
               </legend>
-              <label style={{ flexWrap: "nowrap" }}>
+              <label>
                 <input
                   type="radio"
                   name="destination"
@@ -123,7 +123,7 @@ export default function Upload({ act, table, tableId, imported }) {
                 />
                 Add to “{table.name}”. Rows already in it stay as they are.
               </label>
-              <label style={{ flexWrap: "nowrap" }}>
+              <label>
                 <input
                   type="radio"
                   name="destination"

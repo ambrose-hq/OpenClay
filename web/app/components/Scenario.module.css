@@ -1,25 +1,234 @@
-.scenario { display: grid; gap: 14px; align-content: start; padding: 18px 12px; }
-.scenario p, .scenario h3, .scenario h4 { margin: 0; }
-.scenario .title { padding: 0; border: 0; }
-.status { padding: 2px 8px; border-radius: 4px; background: #eef3f7; font-size: 13px; }
-.rule { display: flex; flex-wrap: wrap; gap: 6px 14px; font-family: ui-monospace, monospace; font-size: 13px; }
-.headline { font-size: 18px; }
-.headline strong { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.headline span { margin-left: 10px; font-size: 14px; color: #52657a; }
-.cost { color: #52657a; }
-.panel { padding: 14px; border: 1px solid #d4dbe1; border-radius: 6px; }
-.panel h4 { font-size: 15px; }
-.panel ul, .rows { list-style: none; margin: 0; padding: 0; }
-.panel li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; }
-.panel li + li, .rows li + li { border-top: 1px solid #e6ebef; }
-.panel li:last-child { padding-bottom: 0; }
-.panel li > span:first-child { flex: 1 1 240px; }
-.price { color: #52657a; font-variant-numeric: tabular-nums; }
-.reached { color: #14653f; }
-.apply { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.apply p { flex-basis: 100%; }
-.scenario .primary { justify-self: start; background: #174877; color: white; }
-.groups { display: flex; flex-wrap: wrap; gap: 6px; }
-.groups button:disabled { opacity: 0.5; cursor: default; }
-.rows li { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 0; }
-.rows span { color: #52657a; }
+.scenario {
+  min-width: 0;
+  max-width: var(--column);
+  padding: var(--s5) 0 var(--s4);
+  overflow-wrap: anywhere;
+}
+.scenario:not(:last-child) {
+  padding-right: var(--s6);
+}
+.scenario + .scenario {
+  padding-left: var(--s6);
+  border-left: 1px solid var(--rule);
+}
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+.title h3 {
+  font-size: var(--t-h2);
+  letter-spacing: -0.01em;
+}
+.status {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.rule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+  margin-top: var(--s1);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+  margin-top: var(--s4);
+  font-size: var(--t-h3);
+  font-weight: var(--w-mid);
+}
+.headline span {
+  margin-left: var(--s2);
+  color: var(--ink-2);
+  font-weight: var(--w-text);
+}
+/* the highlighter: behind companies that qualify, and their count */
+.headline strong,
+.rows:is([data-group="kept"], [data-group="new"]) strong {
+  background: var(--mark-1) center / 100% 100% no-repeat;
+  font-weight: var(--w-bold);
+}
+.headline strong {
+  margin-left: -0.15em;
+  padding: 0 0.3em;
+  font-size: var(--t-count);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.rows:is([data-group="kept"], [data-group="new"]) strong {
+  margin-left: -0.5em;
+  padding: var(--mark-pad);
+}
+.rows li:nth-child(3n + 2) strong {
+  --mark-1: var(--mark-2);
+}
+.rows li:nth-child(3n) strong,
+.scenario:nth-child(even) .headline strong {
+  --mark-1: var(--mark-3);
+}
+.cost,
+.reached {
+  margin-top: var(--s2);
+  color: var(--ink-2);
+}
+.reached {
+  color: var(--ink);
+  font-weight: var(--w-mid);
+}
+.panel {
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--rule);
+}
+.panel li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: var(--control-h);
+  padding: var(--s1) 0;
+}
+.panel li > span:first-child {
+  flex: 1;
+  max-width: 65ch;
+}
+.price {
+  font-variant-numeric: tabular-nums;
+}
+.primary {
+  composes: primary from global;
+}
+.scenario > button {
+  margin-top: var(--s4);
+}
+.apply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s2);
+  margin-top: var(--s4);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--rule);
+}
+.apply label {
+  display: grid;
+  flex: 0 1 18rem;
+  gap: var(--s1);
+}
+/* A segment name can be long. */
+.apply .primary {
+  padding-block: var(--s1);
+  white-space: normal;
+}
+.apply p {
+  flex-basis: 100%;
+}
+.groups {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: var(--s5);
+  border-bottom: 1px solid var(--rule-strong);
+}
+.groups button {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-variant-numeric: tabular-nums;
+}
+.groups button:not([disabled]):hover {
+  background: var(--pen-tint);
+}
+.groups button[aria-pressed="true"] {
+  color: var(--ink);
+}
+.groups button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--s3) 0;
+  height: 2px;
+  background: var(--ink);
+}
+.groups button[data-group="kept"][aria-pressed="true"] {
+  background: var(--mark-2) center / calc(100% - 0.75rem) 1.625rem no-repeat;
+}
+.groups button:focus-visible {
+  outline-offset: -2px;
+}
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--s4);
+  min-height: var(--row);
+  padding: var(--s1) var(--s3);
+  border-bottom: 1px solid var(--rule);
+}
+.rows strong {
+  font-weight: var(--w-mid);
+}
+.rows span {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+/* the red pen: only through something that drops out */
+.rows[data-group="dropped"] strong {
+  position: relative;
+}
+.rows[data-group="dropped"] strong::after {
+  content: "";
+  position: absolute;
+  inset: 0 -0.3em;
+  background: var(--strike) center / 100% 100% no-repeat;
+  mix-blend-mode: multiply;
+}
+@media (max-width: 60rem) {
+  .scenario {
+    max-width: none;
+  }
+  .scenario:not(:last-child) {
+    padding-right: 0;
+  }
+  .scenario + .scenario {
+    padding-left: 0;
+    border-top: 1px solid var(--rule-strong);
+    border-left: 0;
+  }
+}
+@media (max-width: 40rem) {
+  .apply {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+  .apply label,
+  .apply p {
+    flex: none;
+  }
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+  }
+  .groups button {
+    justify-self: start;
+  }
+  .panel li {
+    flex-wrap: wrap;
+  }
+  .panel li > span:first-child {
+    flex-basis: 100%;
+  }
+}
+@media (forced-colors: active) {
+  .rows[data-group="dropped"] strong {
+    text-decoration: line-through;
+  }
+  .groups button[aria-pressed="true"]::after {
+    background: Highlight;
+  }
+}

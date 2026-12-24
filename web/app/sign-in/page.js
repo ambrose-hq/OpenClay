@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import { call } from "../session";
-import "../style.css";
 
 export default function SignIn() {
   const [email, setEmail] = useState("");

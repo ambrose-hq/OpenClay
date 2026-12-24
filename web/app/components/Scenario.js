@@ -140,6 +140,7 @@ export default function Scenario({ result, change, tryOption }) {
           <button
             type="button"
             key={key}
+            data-group={key}
             aria-pressed={filter === key}
             disabled={!s[key]}
             onClick={() => {
@@ -151,7 +152,7 @@ export default function Scenario({ result, change, tryOption }) {
           </button>
         ))}
       </div>
-      <ul className={styles.rows}>
+      <ul className={styles.rows} data-group={filter}>
         {listed.slice(0, limit).map((r) => (
           <li key={r.row_id}>
             <strong>{r.key}</strong>
