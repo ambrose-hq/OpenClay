@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from starlette.concurrency import run_in_threadpool
 
@@ -21,7 +21,7 @@ from api.versions import LARGE_IMPORT, attribution, snapshot
 from shared.auth import digest
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
-from shared.models import IncomingReceipt, Row, Table
+from shared.models import IncomingReceipt, Row, Run, Table
 from shared.runs import PlanError, plan
 from shared.sandbox import enabled
 from shared.workspaces import workspace_scope
@@ -142,16 +142,22 @@ def accept(db, table_id, token, nonce, data):
             db.add(
                 IncomingReceipt(table_id=table_id, nonce=key, fingerprint=fingerprint)
             )
-        # Lock against edits and active runs. A replay above is safe during a run.
-        editable(db, table_id)
         pending = parse_rows(data, table)
         if len(pending) >= LARGE_IMPORT:
             with attribution(db, "Incoming webhook"):
                 snapshot(db, table_id, f"Received {len(pending)} rows")
         stmt = insert(Row)
+        # The table lock serializes intake with start/resume. New keys are
+        # outside a running job's pinned row list. Coalesce edits in arrival order.
+        patch = func.coalesce(Row.pending_inputs, func.jsonb_build_object()).op("||")(
+            stmt.excluded.inputs
+        )
+        if db.scalar(select(Run.id).filter_by(table_id=table_id, status="running")):
+            changes = {"pending_inputs": patch}
+        else:
+            changes = {"inputs": Row.inputs.op("||")(patch), "pending_inputs": None}
         stmt = stmt.on_conflict_do_update(
-            index_elements=[Row.table_id, Row.row_key],
-            set_={"inputs": Row.inputs.op("||")(stmt.excluded.inputs)},
+            index_elements=[Row.table_id, Row.row_key], set_=changes
         )
         db.execute(
             stmt,
@@ -212,7 +218,10 @@ def manage(auth):
 @router.get("/auto-run")
 def get_auto_run(table_id: int, db: Database) -> dict | None:
     """Read automatic run settings, or null when disabled."""
-    return table_for(db, table_id).auto_settings
+    table = table_for(db, table_id)
+    if table.auto_error:
+        return {"enabled": False, "reason": table.auto_error}
+    return table.auto_settings
 
 
 @router.put("/auto-run")
@@ -225,6 +234,7 @@ def set_auto_run(table_id: int, body: Automatic, db: Database, auth: Auth) -> di
     except PlanError as exc:
         raise HTTPException(422, str(exc)) from None
     settings = {**body.model_dump(mode="json"), "test_mode": enabled(db, lock=True)}
+    table.auto_error = None
     table.auto_settings = settings
     db.commit()
     return settings
@@ -235,6 +245,7 @@ def disable_auto_run(table_id: int, db: Database, auth: Auth):
     """Stop automatic intake and clear rows awaiting an automatic run."""
     manage(auth)
     table = table_for(db, table_id, True)
+    table.auto_error = None
     table.auto_settings = None
     db.execute(
         update(Row)

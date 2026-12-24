@@ -193,7 +193,13 @@ def add_lookup(table_id: int, body: Lookup, db: Database):
     # Serialize changes to the workspace graph, including simultaneous opposite links.
     db.get(Workspace, workspace_id(db), with_for_update=True)
     table = editable(db, table_id)
-    source = db.get(Table, body.source_table_id, populate_existing=True)
+    # A source column cannot disappear between validation and saving the link.
+    source = db.get(
+        Table,
+        body.source_table_id,
+        populate_existing=True,
+        with_for_update={"read": True},
+    )
     if not source:
         raise HTTPException(404, "Unknown source table")
     check_links(db, table.id, source.id)

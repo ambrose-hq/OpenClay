@@ -41,6 +41,16 @@ def provider_for(step, model_provider):
     }.get(step, model_provider or step)
 
 
+def day_total(wid, table_id, now):
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return select(func.coalesce(func.sum(UsageCharge.amount), 0)).where(
+        UsageCharge.workspace_id == wid,
+        UsageCharge.auto_table_id == table_id,
+        UsageCharge.occurred_at >= day,
+        UsageCharge.occurred_at < day + timedelta(days=1),
+    )
+
+
 def reserve(db, column, provider, ceiling, job_id=None, step=None, auto_table_id=None):
     if not ceiling:
         return None
@@ -77,15 +87,7 @@ def reserve(db, column, provider, ceiling, job_id=None, step=None, auto_table_id
     )
     amount = ceiling.quantize(Decimal("0.00000001"), rounding=ROUND_UP)
     if settings:
-        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        spent = db.scalar(
-            select(func.sum(UsageCharge.amount)).where(
-                UsageCharge.workspace_id == wid,
-                UsageCharge.auto_table_id == auto_table_id,
-                UsageCharge.occurred_at >= day,
-                UsageCharge.occurred_at < day + timedelta(days=1),
-            )
-        ) or Decimal(0)
+        spent = db.scalar(day_total(wid, auto_table_id, now))
         if spent + amount > Decimal(settings["daily_budget"]):
             raise DailyLimit
     if cap is not None and used + amount > cap:
