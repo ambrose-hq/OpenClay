@@ -16,7 +16,7 @@ import {
 test("each kind of column is named, and opens the form that can change it", () => {
   const cases = [
     [{ source: "ai", definition: {} }, "Written by AI", "ai"],
-    [{ source: "web", definition: {} }, "Researched on the web", "research"],
+    [{ source: "web", definition: {} }, "Researched on the web", "web"],
     [
       { source: "pdl", definition: { waterfall: ["pdl", "web"] } },
       "Tries several sources",

@@ -1,5 +1,10 @@
-export const show = (v) =>
-  typeof v === "string" ? v : (JSON.stringify(v) ?? "—");
+export function show(v) {
+  if (typeof v === "string") return v;
+  // A list of plain values reads better as a sentence. People keep their details.
+  if (Array.isArray(v) && v.length && v.every((x) => typeof x !== "object"))
+    return v.join(", ");
+  return JSON.stringify(v) ?? "—";
+}
 // A yes or no verdict, which the styles mark. Undefined for any other answer.
 // A yes on weak proof is "weak", which the styles do not mark.
 export const verdict = (column, value, weak) => {

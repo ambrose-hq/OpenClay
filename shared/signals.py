@@ -29,6 +29,9 @@ def watchable(spec):
     """The kinds of event a column can be watched for."""
     if spec.get("source") == "contacts":
         return ["job_change"] if "apollo" in spec.get("providers", []) else []
+    # An alert compares one answer that rests on one proof of its own.
+    if spec.get("answers") or spec.get("depends_on"):
+        return []
     if spec.get("source") in {"web", "apollo", "hunter", "pdl"}:
         return ["funding", "hiring", "news"]
     return []

@@ -12,9 +12,11 @@ from api.ai_columns import AIColumn, ai_spec
 from api.auth import Auth, Database
 from api.calculated_columns import CalculatedColumn, calculated_spec
 from api.columns import (
+    AnswerColumn,
     Contacts,
     Reasoning,
     Research,
+    answer_spec,
     contact_spec,
     editable,
     reasoning_spec,
@@ -36,7 +38,13 @@ class Entry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # A bare name and formula is a yes or no rule, so that type comes first.
     definition: (
-        Contacts | HttpColumn | AIColumn | Research | Reasoning | CalculatedColumn
+        Contacts
+        | HttpColumn
+        | AIColumn
+        | AnswerColumn
+        | Research
+        | Reasoning
+        | CalculatedColumn
     )
     segments: dict[str, Reasoning] = Field(default_factory=dict, max_length=100)
 
@@ -112,6 +120,12 @@ def portable(db, name, digest, params):
             "value_type": spec["value_type"],
             "cost": spec["cost"],
         }
+    if spec.get("source") == "answer":
+        return {
+            "name": name,
+            "column": spec["depends_on"][0],
+            "answer": spec["answer"],
+        }
     if "calculation" in spec:
         return {
             "name": name,
@@ -151,10 +165,12 @@ def portable(db, name, digest, params):
         "checker_model",
         "waterfall",
         "value_type",
+        "answers",
     ):
         if key in spec:
             body[key] = spec[key]
     if spec["type"] == "research":
+        body.pop("depends_on", None)  # The question itself names these columns.
         body["input_field"] = spec["inputs"][0]
     return body
 
@@ -170,6 +186,7 @@ def install(db, table, recipe):
         )
     available = existing | set(names)
     created = []
+    specs = {}
     with db.begin_nested():
         for entry in recipe.columns:
             body = entry.definition
@@ -185,13 +202,25 @@ def install(db, table, recipe):
             elif isinstance(body, AIColumn):
                 spec = ai_spec(body, table, available, body.name)
                 cls = ResearchColumn
+            elif isinstance(body, AnswerColumn):
+                source = db.scalar(
+                    select(Column).filter_by(table_id=table.id, name=body.column)
+                )
+                spec = answer_spec(
+                    body,
+                    recipe_spec(db, source.recipe_version_hash)
+                    if source
+                    else specs.get(body.column),
+                )
+                cls = ResearchColumn
             else:
                 spec = (
                     contact_spec(body, table)
                     if isinstance(body, Contacts)
-                    else research_spec(body, table)
+                    else research_spec(body, table, available)
                 )
                 cls = ResearchColumn
+            specs[body.name] = spec
             segments = []
             for tag, rule in entry.segments.items():
                 if (

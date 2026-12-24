@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from api.contracts import ColumnInfo
+from shared.ai_column import used
 from shared.contact_checks import OPTIONS
 from shared.credentials import DEFAULT_MODEL, ModelProvider
 from shared.db import get_session
@@ -20,14 +21,23 @@ from shared.models import (
     ResearchColumn,
     Row,
     Run,
+    Schedule,
     Table,
 )
 from shared.runs import PlanError, plan
-from shared.workspaces import workspace_id
+from shared.signals import watchable
+from shared.workspaces import recipe_spec, workspace_id
 
 router = APIRouter()
 Database = Annotated[Session, Depends(get_session)]
 Name = Annotated[str, Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,62}$")]
+
+
+class Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: Name
+    prompt: str = Field(min_length=1, max_length=300)
+    value_type: Literal["string", "number", "bool", "date", "list"] = "string"
 
 
 class Research(BaseModel):
@@ -53,6 +63,41 @@ class Research(BaseModel):
         validate_default=True,
     )
     params: dict[str, str | int | float | bool] = Field(default_factory=dict)
+    answers: list[Answer] | None = Field(None, min_length=2, max_length=5)
+
+
+class AnswerColumn(BaseModel):
+    """One answer of a web question that gives several."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: Name
+    column: Name
+    answer: Name
+
+    @property
+    def params(self):
+        return {}
+
+
+def answer_spec(body, source):
+    """Show one answer of the web question whose recipe is given."""
+    found = next(
+        (a for a in (source or {}).get("answers", []) if a["name"] == body.answer), None
+    )
+    if found is None:
+        raise HTTPException(422, "Choose an answer of a web question")
+    return {
+        "type": "research",
+        "source": "answer",
+        "prompt": found["prompt"],
+        "fact_key": body.name,
+        "value_type": found["value_type"],
+        "inputs": [],
+        "depends_on": [body.column],
+        "answer": body.answer,
+        "fact": f"{source['fact_key']}.{body.answer}",
+        "tools": [],
+    }
 
 
 def checker_choice(body):
@@ -75,7 +120,7 @@ def checker_choice(body):
     return {"checker_provider": choice[0], "checker_model": choice[1]}
 
 
-def research_spec(body, table):
+def research_spec(body, table, columns=()):
     if body.input_field not in table.input_fields:
         raise HTTPException(422, "Choose an existing input field")
     q = body.prompt.strip().lower()
@@ -124,6 +169,23 @@ def research_spec(body, table):
         )
     if body.waterfall:
         spec["tools"] = order
+    answers = [answer.model_dump() for answer in body.answers or []]
+    names, secret = used("\n".join([body.prompt, *(a["prompt"] for a in answers)]))
+    if (names or secret or answers) and order != ["web"]:
+        raise HTTPException(
+            422, "Name columns or ask for several answers in a web question only"
+        )
+    if secret:
+        raise HTTPException(422, "Keys cannot be used in a question")
+    if unknown := names - set(table.input_fields) - set(columns):
+        raise HTTPException(422, "Unknown column " + sorted(unknown)[0][:100])
+    spec["inputs"] += sorted(names & set(table.input_fields) - {body.input_field})
+    if made := names - set(table.input_fields):
+        spec["depends_on"] = sorted(made)
+    if answers:
+        if len({a["name"] for a in answers} | {body.name}) != len(answers) + 1:
+            raise HTTPException(422, "Give the question and each answer its own name")
+        spec.update(answers=answers, value_type="list")
     if set(order) & {"pdl", "apollo", "hunter"}:
         field = next(
             (
@@ -177,7 +239,7 @@ def version(db, spec):
     return recipe.content_hash
 
 
-def save(db, table, body, spec, cls, existing=None):
+def put(db, table, body, spec, cls, existing=None):
     if existing is None:
         if body.name in table.input_fields or db.scalar(
             select(Column.id).filter_by(table_id=table.id, name=body.name)
@@ -189,6 +251,15 @@ def save(db, table, body, spec, cls, existing=None):
         existing.recipe_version_hash = version(db, spec)
         existing.params = body.params
     db.flush()
+    return existing
+
+
+def save(db, table, body, spec, cls, existing=None, answers=()):
+    """Save a column, and one more for each of the given answers of its question."""
+    existing = put(db, table, body, spec, cls, existing)
+    for name in answers:
+        part = AnswerColumn(name=name, column=body.name, answer=name)
+        put(db, table, part, answer_spec(part, spec), ResearchColumn)
     try:
         plan(db, table.id, [])
     except PlanError as exc:
@@ -206,8 +277,29 @@ def save(db, table, body, spec, cls, existing=None):
 
 @router.post("/tables/{table_id}/research", status_code=201, response_model=ColumnInfo)
 def research(table_id: int, body: Research, db: Database):
+    """Add a research column. In a web question {{name}} stands for a column, and each of its answers gets its own column."""
     table = editable(db, table_id)
-    return save(db, table, body, research_spec(body, table), ResearchColumn)
+    names = db.scalars(select(Column.name).filter_by(table_id=table.id)).all()
+    spec = research_spec(body, table, names)
+    answers = [answer["name"] for answer in spec.get("answers", [])]
+    return save(db, table, body, spec, ResearchColumn, answers=answers)
+
+
+def keep_answers(db, table, col, old, spec):
+    """Update the columns that show this question's answers. Returns the new answers."""
+    kept = {answer["name"] for answer in spec.get("answers", [])}
+    for part in db.scalars(select(ResearchColumn).filter_by(table_id=table.id)).all():
+        shown = recipe_spec(db, part.recipe_version_hash)
+        if shown.get("source") != "answer" or shown["depends_on"] != [col.name]:
+            continue
+        if shown["answer"] not in kept:
+            raise HTTPException(409, f"Delete the column {part.name} first")
+        body = AnswerColumn(
+            name=shown["fact_key"], column=col.name, answer=shown["answer"]
+        )
+        part.recipe_version_hash = version(db, answer_spec(body, spec))
+    before = {answer["name"] for answer in old.get("answers", [])}
+    return [a["name"] for a in spec.get("answers", []) if a["name"] not in before]
 
 
 class Reasoning(BaseModel):
@@ -273,12 +365,20 @@ def edit(table_id: int, column_id: int, body: Research | Reasoning, db: Database
         col, ResearchColumn
     ):
         raise HTTPException(422, "Keep column name and type")
-    if isinstance(body, Research):
-        spec = research_spec(body, table)
-    else:
-        names = db.scalars(select(Column.name).filter_by(table_id=table.id)).all()
-        spec = reasoning_spec(body, names)
-    return save(db, table, body, spec, type(col), col)
+    names = db.scalars(select(Column.name).filter_by(table_id=table.id)).all()
+    if isinstance(body, Reasoning):
+        return save(db, table, body, reasoning_spec(body, names), type(col), col)
+    old = recipe_spec(db, col.recipe_version_hash)
+    spec = research_spec(body, table, names)
+    if spec.get("answers"):
+        # Its answers are saved under the name the question had at first.
+        spec["fact_key"] = old["fact_key"]
+    schedule = db.get(Schedule, table.id, populate_existing=True)
+    watches = schedule.settings.get("signals", []) if schedule else []
+    if not watchable(spec) and any(w["column_id"] == col.id for w in watches):
+        raise HTTPException(409, "Turn off this column's alert in the schedule first")
+    added = keep_answers(db, table, col, old, spec)
+    return save(db, table, body, spec, type(col), col, added)
 
 
 class EditRow(BaseModel):

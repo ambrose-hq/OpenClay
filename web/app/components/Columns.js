@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
 import api from "../lib/api";
 import { changed as edited, describe, formFor, usedBy } from "../lib/tools";
+import { ANSWERS } from "../lib/web";
 import AiColumn from "./AiColumn";
 import CalculatedColumn from "./CalculatedColumn";
 import HttpColumn from "./HttpColumn";
 import styles from "./Tools.module.css";
+import WebColumn from "./WebColumn";
 
-const ANSWERS = [
-  ["string", "Text"],
-  ["number", "A number"],
-  ["bool", "Yes or no"],
-  ["date", "A date"],
-  ["list", "A list"],
-];
-const FORMS = { ai: AiColumn, calculated: CalculatedColumn, http: HttpColumn };
+const FORMS = {
+  ai: AiColumn,
+  calculated: CalculatedColumn,
+  http: HttpColumn,
+  web: WebColumn,
+};
 
 /** Change a research question or a yes or no rule. */
 function QuestionForm({ table, column, save }) {
@@ -262,8 +262,9 @@ function Column({ act, table, tableId, column, saved, back }) {
       )}
       {!kind && (
         <p className={styles.quiet}>
-          What this column looks for cannot be changed here. Add a new column
-          instead, then delete this one.
+          {column.source === "answer"
+            ? `Open ${column.definition.column} to change this question.`
+            : "What this column looks for cannot be changed here. Add a new column instead, then delete this one."}
         </p>
       )}
       <Remove

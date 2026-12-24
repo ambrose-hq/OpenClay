@@ -141,7 +141,9 @@ class ResearchPrices:
             for spec in sources:
                 if spec.get("checker"):
                     checker = spec.get("checker_provider", spec["provider"])
-                    total += self.model_rates[checker]
+                    total += self.model_rates[checker] * len(
+                        spec.get("answers", [None])
+                    )
                 for source in spec.get("waterfall", [spec["source"]]):
                     if source == "web":
                         if self.search_cost is None:
@@ -161,7 +163,7 @@ class ResearchPrices:
                         total += self.model_rates[spec["provider"]]
                     elif source == "http":
                         total += Decimal(spec["cost"])
-                    elif source not in ("input", "calculated"):
+                    elif source not in ("input", "calculated", "answer"):
                         total += self.meter.price(source)
         except (KeyError, ProviderError):
             return None

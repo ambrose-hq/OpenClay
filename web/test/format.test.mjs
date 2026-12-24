@@ -5,6 +5,7 @@ import {
   checkText,
   isWeak,
   rejected,
+  show,
   verdict,
   weakCounts,
 } from "../app/lib/format.js";
@@ -106,4 +107,12 @@ test("puts answers before tags and notes, and first on a phone", () => {
     true,
   ).map((c) => c.key);
   assert.equal(new Set(keys).size, keys.length);
+});
+
+test("plain lists read as text, and people keep their details", () => {
+  assert.equal(show(["Oslo", 7, "Rome"]), "Oslo, 7, Rome");
+  assert.equal(show([{ name: "Ann" }]), '[{"name":"Ann"}]');
+  assert.equal(show([]), "[]");
+  assert.equal(show(undefined), "—");
+  assert.equal(show(0), "0");
 });

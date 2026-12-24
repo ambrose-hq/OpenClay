@@ -42,6 +42,8 @@ def record(db, auth, table_id, row_id, column_id, body):
     version = original.recipe_version_hash if original else column.recipe_version_hash
     if body:
         spec = recipe_spec(db, version)
+        if spec.get("answers"):
+            raise HTTPException(422, "Correct the answer in its own column")
         try:
             value = typed(spec.get("value_type", "bool"), body.value)
         except (Unsupported, OverflowError):

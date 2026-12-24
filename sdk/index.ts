@@ -181,7 +181,7 @@ export class OpenClay {
   importCSV(data: {csv_text: string; mapping: Record<string,string>; row_key_field: string; name?: string}) {
     return this.request<{table_id:number; inserted:number; invalid_rows:unknown[]; duplicate_lines:number[]}>("/tables/import", data);
   }
-  research(id: number, data: {name: string; prompt: string; input_field: string; source?: string; waterfall?: string[]; checker?: boolean}) {
+  research(id: number, data: {name: string; prompt: string; input_field: string; source?: string; waterfall?: string[]; checker?: boolean; answers?: {name: string; prompt: string; value_type?: string}[]}) {
     return this.request<Column>("/tables/" + id + "/research", data);
   }
   reasoning(id: number, data: Criterion) {
