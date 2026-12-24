@@ -71,7 +71,7 @@ def test_updates_existing_and_creates_the_rest_without_duplicates():
     fake = FakeHubSpot({"7": {"domain": "acme.com", "name": "Acme"}})
     mapping = {"employees": "numberofemployees"}
     assert push(client(fake), GRID, mapping) == {
-        "updated": 1, "created": 2, "created_properties": []
+        "updated": 1, "created": 2, "created_properties": [], "left_out": 0
     }
     assert fake.companies["7"] == {
         "domain": "acme.com", "name": "Acme", "numberofemployees": 450
@@ -89,7 +89,9 @@ def test_only_pushes_rows_that_pass_and_creates_missing_properties():
         client(fake), GRID, {"employees": "numberofemployees", "fit": "openclay_fit"},
         only="fit", create_properties=True,
     )
-    assert result == {"updated": 0, "created": 2, "created_properties": ["openclay_fit"]}
+    assert result == {
+        "updated": 0, "created": 2, "created_properties": ["openclay_fit"], "left_out": 0
+    }
     assert {c["domain"] for c in fake.companies.values()} == {"acme.com", "gamma.org"}
     assert all(c["openclay_fit"] == "true" for c in fake.companies.values())
 
@@ -110,6 +112,21 @@ def test_a_missing_answer_never_clears_the_customers_value(blank):
     }
     # A company with nothing new to say is left alone.
     assert push(client(fake), grid, mapping)["updated"] == 0
+
+
+def test_answers_with_rejected_proof_are_never_sent():
+    fake = FakeHubSpot({"7": {"domain": "acme.com", "numberofemployees": 300}})
+    grid = {**GRID, "rows": [
+        {"inputs": {"domain": "acme.com"}, "values": {"1": 450, "2": True}, "weak": [1]},
+        {"inputs": {"domain": "beta.io"}, "values": {"1": 12, "2": True}, "weak": [1, 2]},
+    ]}
+    mapping = {"employees": "numberofemployees", "fit": "openclay_fit"}
+    result = push(client(fake), grid, mapping, only="fit")
+    assert (result["updated"], result["created"], result["left_out"]) == (1, 0, 1)
+    # The proven answer goes, and the customer's own number stays.
+    assert fake.companies == {
+        "7": {"domain": "acme.com", "numberofemployees": 300, "openclay_fit": "true"}
+    }
 
 
 def test_a_missing_answer_does_not_turn_a_number_property_into_text():

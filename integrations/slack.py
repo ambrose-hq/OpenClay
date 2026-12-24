@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from integrations.hubspot import left_out, weak
+
 MAX_ROWS = 20
 MAX_TEXT = 2900  # Slack refuses a section over 3,000 characters.
 
@@ -58,7 +60,7 @@ def message(grid, only=None, show=(), key_field="domain"):
         raise SlackError("Unknown columns: " + ", ".join(sorted(unknown)))
     rows = [
         r for r in grid["rows"]
-        if not only or r["values"].get(ids[only]) is True
+        if not only or (r["values"].get(ids[only]) is True and not weak(r, ids[only]))
     ]
     title = grid.get("name", "Table")
     summary = (
@@ -66,11 +68,16 @@ def message(grid, only=None, show=(), key_field="domain"):
         if only
         else f"*{title}*: {len(rows)} rows"
     )
+    if held := left_out(grid, only):
+        summary += f" ({held} more left out: weak proof)"
     summary = escape(summary)
     lines = []
     for row in rows[:MAX_ROWS]:
         key = row["inputs"].get(key_field) or f"row {row.get('id', '?')}"
-        extra = ", ".join(f"{name} {fmt(row['values'].get(ids[name]))}" for name in show)
+        extra = ", ".join(
+            f"{name} {'weak proof' if weak(row, ids[name]) else fmt(row['values'].get(ids[name]))}"
+            for name in show
+        )
         line = escape(f"• {key}" + (f": {extra}" if extra else ""))
         if sum(map(len, lines)) + len(lines) + len(line) > MAX_TEXT:
             break

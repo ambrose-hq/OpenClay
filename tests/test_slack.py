@@ -28,6 +28,16 @@ def test_message_counts_lists_and_truncates():
     assert listing[-1] == "…and 5 more" and len(listing) == 21
 
 
+def test_rejected_proof_is_left_out_or_marked():
+    rows = [
+        {"id": 1, "inputs": {"domain": "a.com"}, "values": {"1": 10, "2": True}, "weak": [1]},
+        {"id": 2, "inputs": {"domain": "b.com"}, "values": {"1": 20, "2": True}, "weak": [2]},
+    ]
+    m = message({**GRID, "rows": rows}, only="fit", show=["employees"])
+    assert m["text"] == "Q1 prospects: 1 of 2 rows pass `fit` (1 more left out: weak proof)"
+    assert m["blocks"][1]["text"]["text"] == "• a.com: employees weak proof"
+
+
 def test_message_without_filter_and_unknown_columns():
     assert message(GRID)["text"] == "Q1 prospects: 50 rows"
     with pytest.raises(SlackError, match="Unknown columns: nope"):
