@@ -396,7 +396,7 @@ def test_keys_stay_in_their_workspace(client, db, web, people):  # noqa: F811
         "url": URL,
         "headers": {"X-Api-Key": "{{secret.acme}}"},
     }
-    for who, status in ((stranger, 422), (people["member"], 201)):
+    for who, status in ((stranger, 422), (people["owner"], 201)):
         table = call("POST", "/tables", who, json=new).json()["table_id"]
         made = call("POST", f"/tables/{table}/http", who, json=column)
         assert made.status_code == status, made.text
@@ -414,6 +414,54 @@ def test_agents_cannot_set_up_requests():
     for kind in ("access", "agent"):  # Scripts and agents use access keys too.
         with pytest.raises(HTTPException):
             people_only(({"role": "owner"}, kind))
+
+
+def test_only_owners_decide_where_a_saved_key_is_used(client, db, web, people):  # noqa: F811
+    def call(who, verb, path, **json):
+        return client.request(verb, "/v1" + path, json=json, headers=people[who])
+
+    made = client.post(
+        "/tables/import",
+        json={
+            "csv_text": "domain\nexample.org\n",
+            "mapping": {"domain": "domain"},
+            "row_key_field": "domain",
+        },
+        headers=people["member"],
+    ).json()
+    path = f"/tables/{made['table_id']}"
+    assert call("owner", "PUT", "/http-keys/acme", host="api.acme.com", key=KEY).is_success
+    row = call("owner", "GET", path).json()["rows"][0]["id"]
+    keyed = [
+        {"url": URL, "headers": {"X-Key": "{{secret.acme}}"}},
+        {"url": URL + "&k={{ secret.acme }}"},
+        {"url": URL, "method": "POST", "body": {"a": [{"b": "{{secret.acme}}"}]}},
+    ]
+    for request in keyed:
+        for who, status in (("member", 403), ("owner key", 403), ("owner", 200)):
+            tried = call(who, "POST", path + "/http/try", **request, row_id=row)
+            assert tried.status_code == status, tried.text
+        assert call("member", "POST", path + "/http", name="x", **request).status_code == 403
+    # Without a saved key, a member can do it.
+    plain = call("member", "POST", path + "/http", name="staff", url=URL)
+    assert plain.status_code == 201, plain.text
+    column = f"{path}/http/{plain.json()['id']}"
+    for who, status in (("member", 403), ("owner", 200)):
+        changed = call(who, "PUT", column, name="staff", **keyed[0])
+        assert changed.status_code == status
+    recipe = client.get("/v1" + path + "/recipe", headers=people["owner"]).text
+    for who, status in (("member", 403), ("owner", 201)):
+        other = client.post(
+            "/tables/import",
+            json={
+                "csv_text": "domain\nexample.org\n",
+                "mapping": {"domain": "domain"},
+                "row_key_field": "domain",
+            },
+            headers=people[who],
+        ).json()["table_id"]
+        moved = call(who, "POST", f"/tables/{other}/recipe", yaml_text=recipe)
+        assert moved.status_code == status, moved.text
 
 
 def test_paths_conversion_and_rename():

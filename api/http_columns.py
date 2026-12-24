@@ -51,6 +51,9 @@ OURS = {
 }
 
 
+PARTS = {"url", "headers", "body"}
+
+
 def people_only(auth: Auth):
     """A page an agent reads must not talk it into sending rows to a stranger."""
     # Scripts and agents use access keys, so only a signed-in person will do.
@@ -59,6 +62,12 @@ def people_only(auth: Auth):
 
 
 People = Depends(people_only)
+
+
+def key_access(auth, request):
+    """A saved key can do anything its website allows, so owners decide its use."""
+    if auth and auth[0]["role"] != "owner" and names(request)[1]:
+        raise HTTPException(403, "Ask a workspace owner to set up a saved key here")
 
 
 class HttpRequest(BaseModel):
@@ -161,8 +170,9 @@ def column_names(db, table_id):
     response_model=ColumnInfo,
     dependencies=[People],
 )
-def add_http_column(table_id: int, body: HttpColumn, db: Database):
+def add_http_column(table_id: int, body: HttpColumn, db: Database, auth: Auth):
     """Add a column that reads one value from a web API for each row."""
+    key_access(auth, body.model_dump(include=PARTS))
     table = editable(db, table_id)
     spec = http_spec(db, body, table, column_names(db, table_id))
     return save(db, table, body, spec, ResearchColumn)
@@ -173,8 +183,11 @@ def add_http_column(table_id: int, body: HttpColumn, db: Database):
     response_model=ColumnInfo,
     dependencies=[People],
 )
-def edit_http_column(table_id: int, column_id: int, body: HttpColumn, db: Database):
+def edit_http_column(
+    table_id: int, column_id: int, body: HttpColumn, db: Database, auth: Auth
+):
     """Replace the request behind an HTTP column. Its name stays the same."""
+    key_access(auth, body.model_dump(include=PARTS))
     table = editable(db, table_id)
     col = db.get(Column, column_id, populate_existing=True)
     if col is None or col.table_id != table.id:
@@ -195,8 +208,9 @@ class Trial(HttpRequest):
 @router.post(
     "/tables/{table_id}/http/try", dependencies=[People, Depends(one_of_few)]
 )
-def try_http_request(table_id: int, body: Trial, db: Database) -> dict:
+def try_http_request(table_id: int, body: Trial, db: Database, auth: Auth) -> dict:
     """Send the request once for one row and return the reply, without saving a value."""
+    key_access(auth, body.model_dump(include=PARTS))
     row = db.get(Row, body.row_id, populate_existing=True)
     if row is None or row.table_id != table_id:
         raise HTTPException(404, "Unknown row")

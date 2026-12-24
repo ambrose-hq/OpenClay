@@ -56,4 +56,6 @@ Owners save a key with `PUT /v1/http-keys/{name}` and a body of
 - Test mode sends nothing and fills in sample values.
 - Only a person signed in to the app can set up, change or try these columns, or
   import a recipe that has one. Access keys and agents can run them.
+- Only an owner can set up, change or try a request that uses a saved key.
+  Members can run the column.
 - A try is sent once. If the website asks to slow down, try again later.

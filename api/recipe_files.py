@@ -21,7 +21,7 @@ from api.columns import (
     research_spec,
     version,
 )
-from api.http_columns import HttpColumn, http_spec, people_only
+from api.http_columns import PARTS, HttpColumn, http_spec, key_access, people_only
 from api.paging import Paging
 from shared.contact_checks import OPTIONS
 from shared.models import Column, ReasoningColumn, ResearchColumn, Table
@@ -287,8 +287,10 @@ def import_recipe(
     """Validate and install a YAML recipe atomically without starting a run."""
     table = editable(db, table_id)
     recipe = parse_recipe(body.yaml_text)
-    if any(isinstance(entry.definition, HttpColumn) for entry in recipe.columns):
-        people_only(auth)
+    for entry in recipe.columns:
+        if isinstance(entry.definition, HttpColumn):
+            people_only(auth)
+            key_access(auth, entry.definition.model_dump(include=PARTS))
     created = install(db, table, recipe)
     db.commit()
     return {"columns": created}
