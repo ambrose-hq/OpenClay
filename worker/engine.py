@@ -288,6 +288,20 @@ def process_job(db, job, execute):
             row.id, {}
         )
         digest, fields, parents = inputs(row, stage, spec, history)
+        if digest != job.input_hash and "formula" in spec:
+            # A failed refresh can leave an earlier result in the grid.
+            # Exclude exactly the same blocked observations as the planner.
+            blocked = set(
+                db.execute(
+                    select(Job.row_id, Job.column_id).where(
+                        Job.run_id == run.id,
+                        Job.row_id == row.id,
+                        Job.column_id.in_(stage["deps"].values()),
+                        Job.status.in_(["failed", "unsupported"]),
+                    )
+                )
+            )
+            digest, fields, parents = inputs(row, stage, spec, history, blocked)
         if digest != job.input_hash:
             raise Pause("inputs changed; start a new run")
         if column.id in history and (

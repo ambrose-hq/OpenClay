@@ -222,8 +222,6 @@ def compare(db, before, after, target, metric):
                 return frame.values.get((row, cid))
             rule = right if (*group, "formula") in selected else left
             facts = {name: value(row, dep) for name, dep in rule.deps.items()}
-            if any(v is None for v in facts.values()):
-                return None
             settings = left.params.copy()
             for key in params:
                 if (*group, "params." + key) in selected:

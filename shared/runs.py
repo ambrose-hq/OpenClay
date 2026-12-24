@@ -5,11 +5,12 @@ from functools import lru_cache
 from graphlib import CycleError, TopologicalSorter
 from itertools import zip_longest
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from shared.events import end_run
+from shared.formulas import partial_answer
 from shared.hashing import content_hash, input_hash
 from shared.memory import matching, needs_update
 from shared.models import Cell, CellRun, Column, Job, Row, Run, Table
@@ -110,13 +111,13 @@ def _test_version(version):
     return content_hash(["test", version])
 
 
-def inputs(row, stage, spec, upstream):
+def inputs(row, stage, spec, upstream, blocked=()):
     fields = spec.get("inputs", row.inputs.keys())
     values = {name: row.inputs.get(name) for name in fields}
     parents = {
         name: upstream[col_id]
         for name, col_id in stage["deps"].items()
-        if col_id in upstream
+        if col_id in upstream and (row.id, col_id) not in blocked
     }
     hashes = {
         name: content_hash([run.value, run.evidence_ids])
@@ -388,6 +389,7 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
         )
         # Widen reads after a cache-only batch. Keep pending work bounded and
         # advance only past rows actually processed, in the original id order.
+        clear = []
         consumed = len(batch)
         for row in rows:
             if len(jobs) == limit:
@@ -417,11 +419,16 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
             version = effective["version"]
             if version not in specs:
                 specs[version] = recipe_spec(db, version)
-            digest, _, parents = inputs(row, effective, specs[version], upstream)
+            spec = specs[version]
+            digest, _, parents = inputs(row, effective, spec, upstream, blocked)
             current = upstream.get(stage["id"])
-            if len(parents) != len(effective["deps"]) or any(
-                (row.id, cid) in blocked for cid in effective["deps"].values()
-            ):
+            if len(parents) != len(effective["deps"]) and partial_answer(
+                spec, effective["params"], {name: p.value for name, p in parents.items()}
+            ) is None:
+                # A previous formula value is no longer supported. Leave its
+                # immutable history intact, but don't show it as today's answer.
+                if current and "formula" in spec:
+                    clear.append(row.id)
                 state["unsupported"] += 1
                 db.add(
                     Job(
@@ -449,6 +456,12 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
                         input_hash=digest,
                     )
                 )
+        if clear:
+            db.execute(
+                delete(Cell).where(
+                    Cell.row_id.in_(clear), Cell.column_id == stage["id"]
+                )
+            )
         # Reverting a recipe or row edit may make an older result current again.
         if (
             jobs

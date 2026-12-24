@@ -15,7 +15,7 @@ from api.contracts import ScenarioReport
 from api.runs import Money
 from shared.changes import explain
 from shared.credentials import CredentialError
-from shared.formulas import formula_value
+from shared.formulas import formula_value, partial_answer
 from shared.hashing import content_hash
 from shared.memory import copy_fact, matching, needs_update, provenance
 from shared.models import (
@@ -184,6 +184,20 @@ def verify_corrections(meta, memory):
     return stamp
 
 
+def expected_hash(row, column, spec, test_mode):
+    return inputs(
+        row,
+        {
+            "version": column.recipe_version_hash,
+            "test_mode": test_mode,
+            "params": column.params,
+            "deps": {},
+        },
+        spec,
+        {},
+    )[0]
+
+
 def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     meta = scenario.versions
     rows, cols, live, stamp = snapshot_data
@@ -257,7 +271,22 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             ]
             if "formula" in prior and not (current and current.corrected):
                 try:
-                    facts = {k: original[cols[k].id].value for k in prior["depends_on"]}
+                    facts = {}
+                    for name in prior["depends_on"]:
+                        column = cols[name]
+                        fact = original.get(column.id)
+                        if fact is None:
+                            continue
+                        if column.kind == "research" and not fact.corrected:
+                            if name not in specs:
+                                specs[name] = recipe_spec(
+                                    db, column.recipe_version_hash
+                                )
+                            if fact.input_hash != expected_hash(
+                                row, column, specs[name], meter.test_mode
+                            ):
+                                continue
+                        facts[name] = fact.value
                     params = rule["params"] if rule else target.params
                     before = formula_value(prior["formula"], {**facts, **params})
                 except (KeyError, TypeError, ValueError):
@@ -271,17 +300,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             item = cols[name]
             if (row.id, cid) in existing:
                 parents[cid] = existing[row.id, cid]
-            expected = inputs(
-                row,
-                {
-                    "version": item.recipe_version_hash,
-                    "test_mode": meter.test_mode,
-                    "params": item.params,
-                    "deps": {},
-                },
-                specs[name],
-                {},
-            )[0]
+            expected = expected_hash(row, item, specs[name], meter.test_mode)
             if (
                 cid in parents
                 and not parents[cid].corrected
@@ -373,14 +392,18 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 refresh_cost += meter.cost - start
             else:
                 missing.append(name)
-            if cid not in parents and not meter.test_mode:
-                amount = prices.estimate([source])
+        digest, _, facts = inputs(row, stage, spec, parents)
+        values = {name: fact.value for name, fact in facts.items()}
+        # Missing inputs only require a refresh when they can change the answer.
+        if missing and partial_answer(spec, meta["params"], values) is not None:
+            missing = []
+        if not meter.test_mode:
+            for name in missing:
+                amount = prices.estimate([specs[name]])
                 if amount is None:
                     unknown += 1
                 else:
                     estimate += amount
-        digest, _, facts = inputs(row, stage, spec, parents)
-        values = {name: fact.value for name, fact in facts.items()}
         previous = existing.get((row.id, target.id), current)
         after = None
         mode = "refresh"
@@ -468,7 +491,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
             for rule in target.segment_rules
         ],
         total=len(rows),
-        before=sum(r["before"] for r in details),
+        before=sum(r["before"] is True for r in details),
         after=sum(r["after"] is True for r in details),
         reused_pct=round(100 * reused / max(1, len(rows) * len(deps)), 2),
         formula_cost="0",
