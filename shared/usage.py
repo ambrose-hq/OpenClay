@@ -41,9 +41,7 @@ def provider_for(step, model_provider):
     }.get(step, model_provider or step)
 
 
-def reserve(
-    db, column, provider, ceiling, job_id=None, step=None, *, auto_table_id=None
-):
+def reserve(db, column, provider, ceiling, job_id=None, step=None, auto_table_id=None):
     if not ceiling:
         return None
     wid = workspace_id(db)
