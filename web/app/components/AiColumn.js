@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { buildAi, columnName, example, KINDS } from "../lib/ai";
 import api from "../lib/api";
-import { insertAt, show } from "../lib/http";
+import { insertAt } from "../lib/http";
 import styles from "./AiColumn.module.css";
+import TriedAnswers from "./TriedAnswers";
 
 const TRIED = 3;
 
@@ -21,7 +22,6 @@ export default function AiColumn({ act, table, tableId, added }) {
     model: "",
   });
   const [tried, setTried] = useState();
-  const element = useRef();
   const cursor = useRef(0);
 
   function set(field, value) {
@@ -51,12 +51,9 @@ export default function AiColumn({ act, table, tableId, added }) {
     });
   }
 
-  const title = (id) =>
-    table.rows.find((r) => r.id === id)?.inputs[table.fields[0]] || "Row " + id;
-
   return (
     <div className={styles.split}>
-      <form ref={element} className={styles.form} onSubmit={add}>
+      <form className={styles.form} onSubmit={add}>
         <h2>Let AI write a column</h2>
         <p>
           It works only from the columns you insert. To look something up on the
@@ -174,37 +171,17 @@ export default function AiColumn({ act, table, tableId, added }) {
         </div>
       </form>
       {tried && (
-        <section className={styles.result} aria-live="polite">
-          <h2>What it wrote</h2>
-          <dl className={styles.answers}>
-            {tried.answers.map(({ row_id, value }) => (
-              <div key={row_id}>
-                <dt>{title(row_id)}</dt>
-                {value === null ? (
-                  <dd className={styles.blank}>
-                    Left blank, because a value is missing or the answer broke
-                    your rules.
-                  </dd>
-                ) : (
-                  <dd>
-                    {Array.isArray(value)
-                      ? value.map(show).join(", ")
-                      : value === true
-                        ? "Yes"
-                        : value === false
-                          ? "No"
-                          : String(value)}
-                  </dd>
-                )}
-              </div>
-            ))}
-          </dl>
-          <p className={styles.cost}>
-            {tried.test_mode
+        <TriedAnswers
+          heading="What it wrote"
+          table={table}
+          answers={tried.answers}
+          blank="Left blank, because a value is missing or the answer broke your rules."
+          note={
+            tried.test_mode
               ? "Test mode is on, so these are sample answers."
-              : `This try cost $${Number(tried.cost).toFixed(4)}. Nothing is saved yet.`}
-          </p>
-        </section>
+              : `This try cost $${Number(tried.cost).toFixed(4)}. Nothing is saved yet.`
+          }
+        />
       )}
     </div>
   );

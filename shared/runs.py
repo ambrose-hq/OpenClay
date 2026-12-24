@@ -420,14 +420,16 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
             if version not in specs:
                 specs[version] = recipe_spec(db, version)
             spec = specs[version]
-            digest, _, parents = inputs(row, effective, spec, upstream, blocked)
+            digest, fields, parents = inputs(row, effective, spec, upstream, blocked)
             current = upstream.get(stage["id"])
             if len(parents) != len(effective["deps"]) and partial_answer(
-                spec, effective["params"], {name: p.value for name, p in parents.items()}
+                spec,
+                effective["params"],
+                {**fields, **{name: p.value for name, p in parents.items()}},
             ) is None:
                 # A previous formula value is no longer supported. Leave its
                 # immutable history intact, but don't show it as today's answer.
-                if current and "formula" in spec:
+                if current and ("formula" in spec or "calculation" in spec):
                     clear.append(row.id)
                 state["unsupported"] += 1
                 db.add(

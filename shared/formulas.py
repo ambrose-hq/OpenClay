@@ -4,6 +4,8 @@ import ast
 import operator
 from functools import lru_cache
 
+from shared.calculation import answer
+
 OPS = {
     ast.Eq: operator.eq,
     ast.NotEq: operator.ne,
@@ -91,6 +93,8 @@ def formula_value(formula, values) -> bool | None:
 
 def partial_answer(spec, params, facts):
     """Only a deterministic formula can settle a row with absent dependencies."""
+    if "calculation" in spec:
+        return answer(spec, facts)
     if "formula" in spec:
         try:
             return formula_value(spec["formula"], {**facts, **params})

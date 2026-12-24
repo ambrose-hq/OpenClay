@@ -1,5 +1,6 @@
 import { useState } from "react";
 import AiColumn from "./AiColumn";
+import CalculatedColumn from "./CalculatedColumn";
 import ColumnForm from "./ColumnForm";
 import ColumnGroups from "./ColumnGroups";
 import HttpColumn from "./HttpColumn";
@@ -14,6 +15,7 @@ export default function AddColumn({ act, table, tableId, save, added }) {
           {[
             "Research or a rule",
             "AI, from this table",
+            "A calculation",
             "Another web service",
             "Saved columns",
           ].map((name, i) => (
@@ -37,9 +39,17 @@ export default function AddColumn({ act, table, tableId, save, added }) {
         <AiColumn act={act} table={table} tableId={tableId} added={added} />
       </div>
       <div hidden={way !== 2}>
-        <HttpColumn act={act} table={table} tableId={tableId} added={added} />
+        <CalculatedColumn
+          act={act}
+          table={table}
+          tableId={tableId}
+          added={added}
+        />
       </div>
       <div hidden={way !== 3}>
+        <HttpColumn act={act} table={table} tableId={tableId} added={added} />
+      </div>
+      <div hidden={way !== 4}>
         <ColumnGroups act={act} table={table} tableId={tableId} added={added} />
       </div>
     </section>
