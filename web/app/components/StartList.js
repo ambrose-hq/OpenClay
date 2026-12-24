@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ClayImport from "./ClayImport";
+import CrmImport from "./CrmImport";
 import PasteList from "./PasteList";
 import Upload from "./Upload";
 
@@ -9,6 +10,7 @@ export default function StartList({
   tableId,
   imported,
   clearError,
+  account,
 }) {
   const [way, setWay] = useState("Upload a CSV");
   // The rows are saved by now, so say so if only opening the table fails.
@@ -29,6 +31,15 @@ export default function StartList({
       <ClayImport act={act} open={open} clearError={clearError} />
     ),
     "Paste websites": <PasteList act={act} open={open} />,
+    "HubSpot or Salesforce": (
+      <CrmImport
+        act={act}
+        table={table}
+        tableId={tableId}
+        open={open}
+        account={account}
+      />
+    ),
   };
   return (
     <section>

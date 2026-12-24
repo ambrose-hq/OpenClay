@@ -33,7 +33,10 @@ export function skippedRows({ duplicate_lines, invalid_rows, pasted }) {
 
 const rows = (n) => n.toLocaleString("en-US") + (n === 1 ? " row" : " rows");
 
-export function summary({ inserted, duplicate_lines, invalid_rows }) {
+export function summary({ inserted, updated, duplicate_lines, invalid_rows }) {
+  // An import from a CRM has no lines to skip.
+  if (updated !== undefined)
+    return `${rows(inserted)} added. ${rows(updated)} updated.`;
   const repeats = duplicate_lines.length;
   const problems = invalid_rows.length;
   return [

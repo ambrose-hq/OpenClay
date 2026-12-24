@@ -1,0 +1,119 @@
+import { useEffect, useRef, useState } from "react";
+import api from "../lib/api";
+import { cameFrom, CRMS, importAll } from "../lib/crm";
+import { call } from "../session";
+
+/** Bring in companies from a CRM the owner has connected. It only reads the CRM. */
+export default function CrmImport({ act, table, tableId, open, account }) {
+  const [saved, setSaved] = useState();
+  const [provider, setProvider] = useState("hubspot");
+  const [name, setName] = useState("");
+  const [into, setInto] = useState("new");
+  const [count, setCount] = useState(0);
+  // How far an import that failed part of the way got.
+  const progress = useRef({});
+  const label = CRMS[provider];
+
+  // Opening and closing the account menu may have changed the connections.
+  useEffect(() => {
+    if (account.menu) return;
+    call("/integrations").then(
+      (all) => setSaved(all.map((item) => item.provider)),
+      // Only owners may see connections. For any other error, let the import say why.
+      (e) => setSaved(e.status === 403 ? null : Object.keys(CRMS)),
+    );
+  }, [account.menu]);
+
+  function choose(set) {
+    return (e) => {
+      set(e.target.value);
+      progress.current = {};
+      setCount(0);
+    };
+  }
+  const refresh = cameFrom(table, provider) && into === "same";
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        act(async () => {
+          const title = name.trim() || label + " companies";
+          const report = await importAll(
+            api,
+            provider,
+            progress.current,
+            refresh ? { table_id: tableId } : { name: title },
+            setCount,
+          );
+          progress.current = {};
+          setCount(0);
+          await open(report, refresh ? table.name : title);
+        });
+      }}
+    >
+      <h2>Bring in companies from your CRM</h2>
+      <p>
+        Copies each company’s name, website, industry, city, country and size.
+        Nothing in your CRM changes.
+      </p>
+      <label>
+        CRM
+        <select value={provider} onChange={choose(setProvider)}>
+          {Object.entries(CRMS).map(([value, text]) => (
+            <option key={value} value={value}>
+              {text}
+            </option>
+          ))}
+        </select>
+      </label>
+      {saved === null ? (
+        <p>Only a workspace owner can import from a CRM. Ask yours to do it.</p>
+      ) : saved && !saved.includes(provider) ? (
+        <>
+          <p>{label} is not connected yet.</p>
+          <button type="button" className="primary" onClick={account.open}>
+            Connect {label}
+          </button>
+        </>
+      ) : (
+        saved && (
+          <>
+            {cameFrom(table, provider) && (
+              <label>
+                Put them in
+                <select value={into} onChange={choose(setInto)}>
+                  <option value="new">A new table</option>
+                  <option value="same">{table.name}, to update it</option>
+                </select>
+              </label>
+            )}
+            {!refresh && (
+              <label>
+                Table name
+                <input
+                  maxLength={120}
+                  value={name}
+                  placeholder={label + " companies"}
+                  onChange={choose(setName)}
+                />
+              </label>
+            )}
+            {refresh && (
+              <p>
+                New companies are added and changed ones updated. Your research
+                stays, and companies you removed from {label} stay too.
+              </p>
+            )}
+            {!!count && (
+              <p role="status">
+                {count.toLocaleString("en-US")} companies so far.
+              </p>
+            )}
+            <button>{refresh ? "Update the table" : "Import companies"}</button>
+          </>
+        )
+      )}
+    </form>
+  );
+}
