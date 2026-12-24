@@ -1,0 +1,62 @@
+.head {
+  padding-top: var(--s5);
+}
+.head p {
+  margin-top: var(--s1);
+  color: var(--ink-2);
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s4);
+  margin: var(--s5) 0;
+  padding: 0;
+  list-style: none;
+}
+.cards li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+.cards li[data-done="true"] {
+  background: var(--wash);
+}
+.cards p {
+  color: var(--ink-2);
+}
+.cards div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  margin-top: auto;
+  padding-top: var(--s3);
+}
+.cards span {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  font-weight: var(--w-mid);
+}
+.cards svg {
+  width: 1rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (max-width: 60rem) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 40rem) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+  }
+}

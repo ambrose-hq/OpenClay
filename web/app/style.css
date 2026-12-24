@@ -320,7 +320,7 @@ input[type="file"] {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0 var(--s4);
+  gap: 0 var(--s3);
   min-height: var(--bar);
   border-bottom: 1px solid var(--rule);
 }
@@ -339,6 +339,7 @@ nav {
 }
 nav button {
   position: relative;
+  padding: 0 var(--s2);
   border: 0;
   border-radius: 0;
   background: none;
@@ -358,7 +359,7 @@ nav button[aria-pressed="true"] {
 nav button[aria-pressed="true"]::after {
   content: "";
   position: absolute;
-  inset: auto var(--s3) 0;
+  inset: auto var(--s2) 0;
   height: 2px;
   background: var(--ink);
 }
@@ -367,6 +368,17 @@ nav button:focus-visible {
 }
 .export {
   white-space: nowrap;
+}
+.github {
+  display: grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: var(--control-h);
+  color: var(--ink-2);
+}
+.github svg {
+  width: 1.25rem;
+  fill: currentcolor;
 }
 
 /* account menu */
@@ -821,7 +833,7 @@ dialog[open]::backdrop {
     order: 1;
     width: 100%;
     min-height: 2.5rem;
-    margin-left: calc(var(--s3) * -1);
+    margin-left: calc(var(--s2) * -1);
   }
   .tools [role="status"] {
     flex-basis: 100%;
@@ -877,7 +889,7 @@ dialog[open]::backdrop {
     inset-inline: var(--s2);
   }
   .account {
-    flex-basis: 100%;
+    flex: 1 1 calc(100% - 3rem);
     flex-wrap: wrap;
   }
   .account .panel {

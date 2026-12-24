@@ -1,12 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call, localMode, signedOut } from "./session";
 
 // Shown only when the server runs with sign-in. Sends signed-out visitors to /signin.
-export default function Account() {
+// `open` is false, true, or "invite" to open the menu at the invitation form.
+export default function Account({ open, setOpen }) {
   const [me, setMe] = useState(null);
   const [spaces, setSpaces] = useState([]);
-  const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export default function Account() {
       </button>
       {open && (
         <div className="panel">
-          {owner && <Team act={act} setMessage={setMessage} />}
+          {owner && <Team act={act} setMessage={setMessage} invite={open === "invite"} />}
           {owner && <AccessKeys act={act} />}
           {owner && <Integrations act={act} />}
           {owner && <Clients act={act} />}
@@ -74,7 +74,7 @@ export default function Account() {
   );
 }
 
-function Team({ act, setMessage }) {
+function Team({ act, setMessage, invite }) {
   const [members, setMembers] = useState([]);
   const [invites, setInvites] = useState([]);
   async function load() {
@@ -125,13 +125,17 @@ function Team({ act, setMessage }) {
           </li>
         ))}
       </ul>
-      <Invite act={act} setMessage={setMessage} done={load} />
+      <Invite act={act} setMessage={setMessage} done={load} focus={invite} />
     </section>
   );
 }
 
-function Invite({ act, setMessage, done }) {
+function Invite({ act, setMessage, done, focus }) {
   const [email, setEmail] = useState("");
+  const field = useRef(null);
+  useEffect(() => {
+    if (focus) field.current.focus();
+  }, [focus]);
   return (
     <form
       onSubmit={(e) => {
@@ -146,6 +150,7 @@ function Invite({ act, setMessage, done }) {
     >
       <h2>Invite a teammate</h2>
       <input
+        ref={field}
         type="email"
         required
         aria-label="Teammate email"
