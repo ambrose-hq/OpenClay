@@ -368,9 +368,6 @@ nav button[aria-pressed="true"]::after {
 nav button:focus-visible {
   outline-offset: -2px;
 }
-.export {
-  white-space: nowrap;
-}
 .github {
   display: grid;
   place-items: center;
@@ -903,12 +900,6 @@ dialog[open]::backdrop {
     flex: 1 1 8rem;
     padding: 0 var(--s5) 0 var(--s2);
     background-position: right var(--s1) center;
-  }
-  .export {
-    display: flex;
-    align-items: center;
-    min-height: var(--control-h);
-    font-size: var(--t-small);
   }
   nav {
     flex-wrap: wrap;

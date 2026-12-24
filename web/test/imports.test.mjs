@@ -5,6 +5,7 @@ import {
   importError,
   problemText,
   sameFields,
+  sheetFormula,
   skippedRows,
   summary,
 } from "../app/lib/imports.js";
@@ -95,6 +96,7 @@ test("matches a file's fields to a table's in any order", () => {
 test("refuses files that cannot work", () => {
   assert.throws(() => checkFile(""), /This file is empty\./);
   assert.throws(() => checkFile("\ufeff \r\n"), /This file is empty\./);
+  assert.throws(() => checkFile("", "sheet"), /This sheet is empty\./);
   for (const text of [
     "Company,Domain",
     "Company,Domain\r\n",
@@ -136,4 +138,11 @@ test("explains a key that does not match the table", () => {
     "These rows do not use the same row key as “Companies”. Pick the key that table was made with, or make a new table.",
   );
   assert.equal(importError("Table not found", "Companies"), "Table not found");
+});
+
+test("writes the formula that Google Sheets needs", () => {
+  assert.equal(
+    sheetFormula("https://app.example.com", "/v1/sheets/abc.csv"),
+    '=IMPORTDATA("https://app.example.com/api/v1/sheets/abc.csv")',
+  );
 });

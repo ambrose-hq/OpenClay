@@ -153,9 +153,9 @@ def publish(app):
                             }
                         },
                     }
-                if name in ("export_csv", "client_usage"):
+                if name in ("export_csv", "sheet_csv", "client_usage"):
                     content = op["responses"]["200"]["content"]
-                    if name == "export_csv":
+                    if name != "client_usage":
                         content.clear()
                     content["text/csv"] = {"schema": {"type": "string"}}
         return result
