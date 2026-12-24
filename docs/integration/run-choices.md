@@ -24,7 +24,8 @@ has a positive answer backed by no flagged evidence.
 - `only` defaults to `all`. With `blank` or `failed`, each cell is checked
   separately. A value of zero or false is filled. A failed job is eligible
   for retry even if an older answer is visible. A pending job is never a
-  failure. Pinned corrections remain in place.
+  failure. A retry also runs blank rules in scope that depend on the retried
+  facts on that row. Pinned corrections remain in place.
 - `first` takes the first matching rows in ascending row ID order. It differs
   from `sample_size`, which controls early stopping. With no matches, zero
   cells run. A resumed run keeps the original selection.
@@ -37,5 +38,11 @@ An estimate returns `rows`, `cells`, `memory_hits`, `estimated_cost` and
 skips. In blank or failed mode only prerequisites matching that state are
 queued for the corresponding rows. Missing required facts can leave a formula
 unsupported. A null estimated cost means part of the total is unknown.
+Model judgements count too. When no charges have been observed for a
+provider and model, the estimate uses configured prices for 1,000 input
+and 250 output tokens per call and includes `rough: true`. Show this as a
+rough estimate. Legacy charges without a model are excluded. Current answers
+and user corrections are free.
+
 Estimates do not reserve funds. Changes between estimate and start can change
 the selection. Run `total` is the actual number of selected cells.

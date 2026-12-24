@@ -11,9 +11,18 @@ from api.contracts import RunInfo
 from api.views import Predicate, ViewQuery, apply_query
 from shared.db import get_session
 from shared.models import Column, Job, Receipt, Row, Run, Table, UsageCharge
-from shared.runs import PlanError, enqueue, plan, reserved, start
+from shared.runs import (
+    PlanError,
+    SegmentConflict,
+    enqueue,
+    plan,
+    reserved,
+    row_stage,
+    start,
+)
 from shared.sandbox import enabled
 from shared.usage import settle
+from shared.workspaces import recipe_spec
 
 router = APIRouter()
 Database = Annotated[Session, Depends(get_session)]
@@ -75,6 +84,31 @@ def choose(db, table, body):
             columns,
         )
         matched[cid] = set(db.scalars(query))
+        if body.only == "failed" and stage["all_deps"]:
+            retried = set().union(*(matched[d] for d in stage["all_deps"]))
+            if retried and recipe_spec(db, stage["version"]).get("type") == "reasoning":
+                blank = Predicate(column_id=cid, op="blank")
+                missing = apply_query(
+                    select(Row.id).filter_by(table_id=table.id),
+                    ViewQuery(filters=[blank]),
+                    table,
+                    columns,
+                )
+                if stage["segment_rules"]:
+                    rows = db.scalars(
+                        select(Row)
+                        .where(Row.id == any_(list(retried)))
+                        .where(Row.id.in_(missing))
+                    )
+                    for row in rows:
+                        try:
+                            deps = row_stage(stage, row)["deps"].values()
+                        except SegmentConflict:
+                            continue
+                        if any(row.id in matched[d] for d in deps):
+                            matched[cid].add(row.id)
+                else:
+                    matched[cid].update(retried.intersection(db.scalars(missing)))
     candidates = set().union(*(matched[c] for c in targets))
     selected = [rid for rid in eligible if rid in candidates][: body.first]
     needed = {s["id"]: set(selected) if s["id"] in targets else set() for s in stages}
@@ -225,12 +259,11 @@ def control(
 
 @router.post("/tables/{table_id}/runs/estimate")
 def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
-    """Estimate research costs using configured rates and average model charges. Local answers and memory hits are free. Unknown totals return null."""
+    """Estimate costs from model history or configured rates (rough=true for assumed token counts). Local answers and memory hits are free. Unknown totals return null."""
     from shared.memory import matching, needs_update
     from shared.runs import inputs, latest, reusable_results
     from shared.sandbox import ProviderMode
-    from shared.targets import ResearchPrices
-    from shared.workspaces import recipe_spec
+    from shared.targets import RunPrices
 
     table = db.get(Table, table_id, populate_existing=True)
     if not table:
@@ -241,12 +274,16 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
         raise HTTPException(422, str(exc)) from None
     mode = ProviderMode()
     mode.test_mode = enabled(db)
-    prices = ResearchPrices(db, mode)
+    prices = RunPrices(db, mode)
     picks = {s["id"]: set(s["selected_rows"]) for s in stages if "selected_rows" in s}
     count = sum(len(s.get("selected_rows", ids)) for s in stages)
     hits = unknown = 0
     total = Decimal(0)
-    specs = {s["version"]: recipe_spec(db, s["version"]) for s in stages}
+    specs = {
+        version: recipe_spec(db, version)
+        for s in stages
+        for version in [s["version"], *s["segment_deps"]]
+    }
     for offset in range(0, len(ids), 1000):
         group = ids[offset : offset + 1000]
         rows = db.scalars(select(Row).where(Row.id.in_(group))).all()
@@ -258,23 +295,27 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
                 continue
             spec = specs[stage["version"]]
             stage["test_mode"] = mode.test_mode
-            if spec.get("type") != "research":
-                if not mode.test_mode and ("prompt" in spec or stage["segment_rules"]):
-                    unknown += len(batch)
-                continue
             memory = (
                 matching(
                     db, spec, stage["params"], batch, mode.test_mode, body.max_age_days
                 )
-                if not body.refresh_before
+                if spec.get("type") == "research" and not body.refresh_before
                 else {}
             )
             pending = {}
+            recipes = {}
             for row in batch:
                 current = history.get(row.id, {}).get(stage["id"])
                 if current and current.corrected:
                     continue
-                digest = inputs(row, stage, spec, {})[0]
+                try:
+                    effective = row_stage(stage, row)
+                except SegmentConflict:
+                    continue
+                recipes[row.id] = specs[effective["version"]]
+                digest = inputs(
+                    row, effective, recipes[row.id], history.get(row.id, {})
+                )[0]
                 if (
                     selected is None
                     and current
@@ -302,12 +343,13 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
                 if rid in memory:
                     hits += 1
                     continue
-                amount = prices.estimate([spec])
+                amount = prices.cell(recipes[rid])
                 if amount is None:
                     unknown += 1
                 else:
                     total += amount
     return {
+        **({"rough": True} if prices.rough and not unknown else {}),
         "memory_hits": hits,
         "estimated_cost": None if unknown else str(total),
         "unpriced_cells": unknown,

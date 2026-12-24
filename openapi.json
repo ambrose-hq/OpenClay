@@ -14419,6 +14419,36 @@
           },
           {
             "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
             "name": "view_id",
             "required": false,
             "schema": {
@@ -14451,36 +14481,6 @@
               ],
               "description": "JSON ViewQuery with filters and sort, instead of view_id",
               "title": "Query"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 500,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Limit"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "maximum": 2147483647,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
             }
           }
         ],
@@ -18320,6 +18320,42 @@
               "title": "Table Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "view_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View Id"
+            }
+          },
+          {
+            "description": "JSON ViewQuery with filters and sort, instead of view_id",
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "JSON ViewQuery with filters and sort, instead of view_id",
+              "title": "Query"
+            }
           }
         ],
         "responses": {
@@ -21209,7 +21245,7 @@
     },
     "/v1/tables/{table_id}/runs/estimate": {
       "post": {
-        "description": "Estimate research costs using configured rates and average model charges. Local answers and memory hits are free. Unknown totals return null.",
+        "description": "Estimate costs from model history or configured rates (rough=true for assumed token counts). Local answers and memory hits are free. Unknown totals return null.",
         "operationId": "estimate_run",
         "parameters": [
           {

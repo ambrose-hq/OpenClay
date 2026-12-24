@@ -1,8 +1,7 @@
 import csv
 import io
 
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import ValidationError
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import any_, select
 
 from api.columns import Database
@@ -10,7 +9,7 @@ from api.contracts import Grid, Named, Observation
 from api.notes import add_notes
 from api.paging import Paging
 from api.runs import summary
-from api.views import ViewQuery, apply_query, get_view
+from api.views import GridQuery, apply_query
 from shared.models import (
     Cell,
     CellRun,
@@ -51,21 +50,8 @@ def read_grid(
     table_id: int,
     db: Database,
     page: Paging,
-    view_id: int | None = Query(None, gt=0),
-    query: str | None = Query(
-        None,
-        max_length=12000,
-        description="JSON ViewQuery with filters and sort, instead of view_id",
-    ),
+    definition: GridQuery,
 ):
-    if view_id and query is not None:
-        raise HTTPException(422, "Choose a saved view or query")
-    try:
-        definition = ViewQuery.model_validate_json(query) if query is not None else None
-    except ValidationError:
-        raise HTTPException(422, "Invalid view query") from None
-    if view_id:
-        definition = ViewQuery.model_validate(get_view(db, table_id, view_id).query)
     return grid(table_id, db, page, definition)
 
 
@@ -80,11 +66,8 @@ def rejected(db, table_id, rows=None):
     return set(db.scalars(query))
 
 
-def grid(table_id: int, db: Database, page=None, definition=None):
-    table = db.get(Table, table_id, populate_existing=True)
-    if not table:
-        raise HTTPException(404, "Unknown table")
-    columns = [
+def grid_columns(db, table_id):
+    return [
         {
             "id": i,
             "name": name,
@@ -131,6 +114,13 @@ def grid(table_id: int, db: Database, page=None, definition=None):
             .order_by(Column.position.asc().nulls_last(), Column.id)
         )
     ]
+
+
+def grid(table_id: int, db: Database, page=None, definition=None):
+    table = db.get(Table, table_id, populate_existing=True)
+    if not table:
+        raise HTTPException(404, "Unknown table")
+    columns = grid_columns(db, table_id)
     query = select(Row.id, Row.inputs, Row.segment_tags).where(Row.table_id == table_id)
     if definition:
         query = apply_query(query, definition, table, columns)

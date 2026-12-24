@@ -4,6 +4,9 @@ Read `GET /v1/tables/{id}` with either a URL-encoded JSON `query` or a
 `view_id`. The usual `limit`, `offset` and `X-Next-Offset` apply after
 filtering and sorting. The ordinary grid is unchanged without these parameters.
 
+The CSV endpoint `GET /v1/tables/{id}/export` accepts the same `query` or
+`view_id`. It streams all matching rows in grid order, across every page.
+
 ```json
 {
   "filters": [

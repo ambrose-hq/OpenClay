@@ -285,6 +285,7 @@ def test_the_estimate_counts_one_search_and_a_check_for_each_answer(client, db, 
     # What one call of this model has cost on average.
     db.add(
         ResponseCache(
+            model="demo",
             provider="openai",
             request_hash="h",
             response=b"",

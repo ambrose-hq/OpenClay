@@ -1,9 +1,9 @@
 """Apply validated grid queries before pagination. Save definitions, never results."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import Numeric, case, cast, func, literal_column, select
 from sqlalchemy.orm import aliased
 
@@ -253,3 +253,27 @@ def delete_view(table_id: int, view_id: int, db: Database):
     """Remove a view without changing any table data."""
     db.delete(get_view(db, table_id, view_id))
     db.commit()
+
+
+def grid_query(
+    table_id: int,
+    db: Database,
+    view_id: int | None = Query(None, gt=0),
+    query: str | None = Query(
+        None,
+        max_length=12000,
+        description="JSON ViewQuery with filters and sort, instead of view_id",
+    ),
+):
+    if view_id and query is not None:
+        raise HTTPException(422, "Choose a saved view or query")
+    try:
+        definition = ViewQuery.model_validate_json(query) if query is not None else None
+    except ValidationError:
+        raise HTTPException(422, "Invalid view query") from None
+    if view_id:
+        definition = ViewQuery.model_validate(get_view(db, table_id, view_id).query)
+    return definition
+
+
+GridQuery = Annotated[ViewQuery | None, Depends(grid_query)]

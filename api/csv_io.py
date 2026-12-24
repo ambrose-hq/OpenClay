@@ -14,6 +14,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from api.contracts import ImportReport
+from api.grid import grid_columns
+from api.views import GridQuery, apply_query
 from shared.db import get_session
 from shared.domains import normalize_domain
 from shared.models import Cell, CellRun, Column, Row, Table
@@ -165,7 +167,7 @@ def csv_value(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def export_rows(db, table):
+def export_rows(db, table, query=None):
     columns = db.execute(
         select(Column.id, Column.name)
         .where(Column.table_id == table.id)
@@ -181,12 +183,9 @@ def export_rows(db, table):
         return buffer.getvalue()
 
     yield encode(table.input_fields + [name for _, name in columns])
-    rows = db.scalars(
-        select(Row)
-        .where(Row.table_id == table.id)
-        .order_by(Row.id)
-        .execution_options(yield_per=500)
-    )
+    if query is None:
+        query = select(Row).where(Row.table_id == table.id)
+    rows = db.scalars(query.order_by(Row.id).execution_options(yield_per=500))
     for batch in rows.partitions(500):
         values = db.execute(
             select(Cell.row_id, Cell.column_id, CellRun.value)
@@ -204,12 +203,15 @@ def export_rows(db, table):
 
 
 @router.get("/{table_id}/export")
-def export_csv(table_id: int, db: Database):
+def export_csv(table_id: int, db: Database, definition: GridQuery):
     table = db.get(Table, table_id, populate_existing=True)
     if table is None:
         raise HTTPException(404, "Table not found")
+    query = select(Row).where(Row.table_id == table.id)
+    if definition:
+        query = apply_query(query, definition, table, grid_columns(db, table_id))
     return StreamingResponse(
-        export_rows(db, table),
+        export_rows(db, table, query),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="table-{table_id}.csv"'},
     )
