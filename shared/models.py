@@ -911,23 +911,42 @@ class IncomingReceipt(WorkspaceOwned, Base):
     )
 
 
-class TableVersion(WorkspaceOwned,Base):
-    __tablename__="table_versions"
-    workspace_id: Mapped[int]=mapped_column(ForeignKey("workspaces.id",ondelete="CASCADE"))
-    id: Mapped[int]=mapped_column(primary_key=True)
+class TableVersion(WorkspaceOwned, Base):
+    __tablename__ = "table_versions"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
     reason: Mapped[str]
     actor: Mapped[str]
-    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),server_default=func.now())
-    definition: Mapped[dict]=mapped_column(JSONB,deferred=True)
-    __table_args__=(UniqueConstraint("workspace_id","id"),Index("ix_versions_table","table_id","id"),
-        ForeignKeyConstraint(["workspace_id","table_id"],["tables.workspace_id","tables.id"],ondelete="CASCADE"),)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    definition: Mapped[dict] = mapped_column(JSONB, deferred=True)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id"),
+        Index("ix_versions_table", "table_id", "id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "table_id"],
+            ["tables.workspace_id", "tables.id"],
+            ondelete="CASCADE",
+        ),
+    )
 
 
-class VersionPart(WorkspaceOwned,Base):
-    __tablename__="version_parts"
-    workspace_id: Mapped[int]=mapped_column(ForeignKey("workspaces.id",ondelete="CASCADE"))
-    version_id: Mapped[int]=mapped_column(primary_key=True,autoincrement=False)
-    part: Mapped[int]=mapped_column(primary_key=True,autoincrement=False)
-    payload: Mapped[dict]=mapped_column(JSONB)
-    __table_args__=(ForeignKeyConstraint(["workspace_id","version_id"],["table_versions.workspace_id","table_versions.id"],ondelete="CASCADE"),)
+class VersionPart(WorkspaceOwned, Base):
+    __tablename__ = "version_parts"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    version_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    part: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    payload: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "version_id"],
+            ["table_versions.workspace_id", "table_versions.id"],
+            ondelete="CASCADE",
+        ),
+    )

@@ -13,6 +13,7 @@ from api.contracts import ColumnSettings
 from api.paging import Paging
 from api.recipe_files import portable
 from api.table_history import clear_history
+from api.versions import snapshot
 from shared.calculation import parse
 from shared.http_column import renamed
 from shared.models import Column, Schedule, Table, TableView
@@ -222,6 +223,7 @@ def delete_column(table_id: int, column_id: int, confirm: str, db: Database):
         raise HTTPException(409, "Still used by " + ", ".join(blockers))
     if confirm != col.name:
         raise HTTPException(409, "Confirm the current column name")
+    snapshot(db, table_id, f"Deleted column {col.name}")
     clear_history(db, table_id, column_id=col.id)
     db.delete(col)
     db.commit()

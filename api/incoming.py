@@ -17,6 +17,7 @@ from api.columns import editable
 from api.limits import client_ip, spend
 from api.requests import lock
 from api.runs import Money
+from api.versions import LARGE_IMPORT, attribution, snapshot
 from shared.auth import digest
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
@@ -144,6 +145,9 @@ def accept(db, table_id, token, nonce, data):
         # Lock against edits and active runs. A replay above is safe during a run.
         editable(db, table_id)
         pending = parse_rows(data, table)
+        if len(pending) >= LARGE_IMPORT:
+            with attribution(db, "Incoming webhook"):
+                snapshot(db, table_id, f"Received {len(pending)} rows")
         stmt = insert(Row)
         stmt = stmt.on_conflict_do_update(
             index_elements=[Row.table_id, Row.row_key],

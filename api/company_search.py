@@ -10,6 +10,7 @@ from api.columns import Database, editable
 from api.limits import one_of_few
 from api.runs import Money
 from api.scenarios import PreviewMeter
+from api.versions import LARGE_IMPORT, snapshot
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
 from shared.models import Row, Table
@@ -109,7 +110,9 @@ def preview_company_search(body: Search, db: Database):
     return estimate(db, body, PreviewMeter(db, 0))
 
 
-@router.post("", status_code=201, response_model=SearchResult, dependencies=[Depends(one_of_few)])
+@router.post(
+    "", status_code=201, response_model=SearchResult, dependencies=[Depends(one_of_few)]
+)
 def build_company_list(body: BuildList, db: Database):
     """Use a matching cost preview and budget to create a company table or append unique domains."""
     if body.table_id is not None:
@@ -159,6 +162,8 @@ def build_company_list(body: BuildList, db: Database):
             },
         )
     added = 0
+    if body.table_id is not None and len(records) >= LARGE_IMPORT:
+        snapshot(db, table.id, f"Imported {len(records)} companies")
     if records:
         stmt = (
             insert(Row)

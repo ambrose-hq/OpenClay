@@ -12,6 +12,7 @@ from api.auth import Database
 from api.columns import editable
 from api.paging import Paging
 from api.table_history import clear_history
+from api.versions import snapshot
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
 from shared.mail import cancel
@@ -113,6 +114,7 @@ def delete_rows(table_id: int, body: SelectionRows, db: Database) -> dict:
     """Delete selected rows and their local history without forgetting company facts."""
     editable(db, table_id)
     selected(db, table_id, body.row_ids)
+    snapshot(db, table_id, f"Deleted {len(body.row_ids)} rows")
     remove(db, table_id, body.row_ids)
     db.commit()
     return {"deleted": len(body.row_ids)}
@@ -189,6 +191,7 @@ def merge_rows(table_id: int, body: ApprovedMerge, db: Database) -> dict:
     kept, plan = merge_plan(db, table_id, body)
     if body.approval != plan["approval"]:
         raise HTTPException(409, "Rows changed. Preview the merge again")
+    snapshot(db, table_id, f"Merged {len(body.row_ids)} rows")
     kept.inputs = plan["inputs"]
     kept.segment_tags = plan["tags"]
     remove(db, table_id, plan["remove_ids"])
