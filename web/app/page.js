@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Account from "./account";
 import AddColumn from "./components/AddColumn";
 import Ask from "./components/Ask";
 import ColumnForm from "./components/ColumnForm";
+import Columns from "./components/Columns";
 import Email from "./components/Email";
 import GetStarted from "./components/GetStarted";
 import Grid from "./components/Grid";
@@ -12,6 +13,7 @@ import ImportResult from "./components/ImportResult";
 import Keys from "./components/Keys";
 import Note from "./components/Note";
 import Reports from "./components/Reports";
+import Rows from "./components/Rows";
 import Scenario from "./components/Scenario";
 import Schedule from "./components/Schedule";
 import StartList from "./components/StartList";
@@ -130,6 +132,13 @@ export default function Home() {
   const limits = { budget, cell_budget: each };
   const running = run?.status === "running";
   const outdated = table?.rows.filter((row) => row.outdated.length) || [];
+  // Keeps its identity while nothing changed, because the Grid reads every row anew.
+  const shown = useMemo(
+    () =>
+      table && { ...table, columns: table.columns.filter((c) => !c.hidden) },
+    [table],
+  );
+  const hidden = table ? table.columns.length - shown.columns.length : 0;
   const outdatedCount = outdated.reduce((n, row) => n + row.outdated.length, 0);
   function control(action) {
     act(async () => {
@@ -187,7 +196,9 @@ export default function Home() {
           ].map((p) => (
             <button
               key={p}
-              aria-pressed={p === page}
+              aria-pressed={
+                p === (["Columns", "Rows"].includes(page) ? "Grid" : page)
+              }
               disabled={busy}
               onClick={() => visit(p)}
             >
@@ -283,9 +294,15 @@ export default function Home() {
         )}
         {page === "Grid" && table && (
           <>
-            <h2>
-              {table.name} · {table.rows.length} rows
-            </h2>
+            <div className="title">
+              <h2>
+                {table.name} · {table.rows.length} rows
+              </h2>
+              <button onClick={() => visit("Columns")}>
+                Columns{hidden > 0 && ` (${hidden} hidden)`}
+              </button>
+              <button onClick={() => visit("Rows")}>Rows</button>
+            </div>
             {outdatedCount > 0 && run?.status !== "running" && (
               <p className="notice" role="status">
                 {outdatedCount.toLocaleString()}{" "}
@@ -329,7 +346,7 @@ export default function Home() {
             )}
             <Grid
               key={id}
-              table={table}
+              table={shown}
               inspect={(row, column) => setCell({ row, column })}
               note={setNoteRow}
               tag={(row) => {
@@ -368,6 +385,26 @@ export default function Home() {
               setPage("Grid");
               await update();
             }}
+          />
+        )}
+        {table && page === "Columns" && (
+          <Columns
+            key={id}
+            act={act}
+            table={table}
+            tableId={id}
+            changed={update}
+            back={() => visit("Grid")}
+          />
+        )}
+        {table && page === "Rows" && (
+          <Rows
+            key={id}
+            act={act}
+            table={table}
+            tableId={id}
+            changed={update}
+            back={() => visit("Grid")}
           />
         )}
         {table && page === "Email" && (

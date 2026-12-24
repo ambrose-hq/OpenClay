@@ -545,6 +545,17 @@ fieldset > section > h2 {
   margin-top: var(--s5);
   font-variant-numeric: tabular-nums;
 }
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s5);
+}
+.title h2 {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
 .grid {
   position: relative;
   isolation: isolate;

@@ -58,6 +58,14 @@ class ColumnInfo(Named):
     version: str
 
 
+class ColumnSettings(Named):
+    kind: str
+    hidden: bool
+    segments: list[str]
+    source: str | None
+    definition: dict | None
+
+
 class RunInfo(BaseModel):
     model_config = ConfigDict(extra="allow")
     id: int
@@ -86,6 +94,7 @@ class GridRow(BaseModel):
 class Grid(BaseModel):
     name: str
     fields: list[str]
+    key_field: str
     columns: list[dict]
     rows: list[GridRow]
     run: RunInfo | None

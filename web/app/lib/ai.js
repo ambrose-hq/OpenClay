@@ -25,6 +25,28 @@ export const columnName = (text) =>
     .replace(/^[^a-zA-Z]+|_+$/g, "")
     .slice(0, 63);
 
+/** What the form shows for a saved column. Undefined when the form cannot show it. */
+export function aiForm(saved) {
+  const { value_type, choices, lowest, highest } = saved;
+  const kind = choices
+    ? "category"
+    : { string: "text", number: "score", bool: "bool", list: "list" }[
+        value_type
+      ];
+  if (!kind || (kind === "score" && (lowest == null || highest == null)))
+    return;
+  return {
+    name: saved.name,
+    kind,
+    instruction: saved.instruction,
+    choices: (choices || []).join("\n"),
+    lowest: String(lowest ?? 0),
+    highest: String(highest ?? 100),
+    provider: saved.provider || "",
+    model: saved.model || "",
+  };
+}
+
 const lines = (text) => [
   ...new Map(
     text

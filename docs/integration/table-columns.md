@@ -1,5 +1,8 @@
 # Calculated columns
 
+`GET /v1/tables/{id}/columns` lists the columns in order. Each `definition` can be
+changed and sent back to the route that edits that kind of column.
+
 Use `PATCH /v1/tables/{id}/columns/{column_id}` with any of `name`, `position`
 (zero-based) and `hidden`. A successful response contains all three plus `id`.
 Grid columns arrive in display order, including hidden columns with a
