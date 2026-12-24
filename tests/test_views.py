@@ -126,3 +126,40 @@ def test_view_scope_and_validation(client, db, monkeypatch):
         f"/v1/tables/{t}", params={"confirm": "Imported table"}
     ).is_success
     assert not db.scalar(select(TableView))
+
+
+def test_export_matches_grid(client, db):
+    import csv
+
+    t, fact, *_ = setup(client)
+    for n in ["8", "100", "50"]:
+        db.add(Row(table_id=t, row_key=n, inputs={"domain": n + ".org", "count": n}))
+    db.commit()
+    run(client, db, t)
+    path = f"/v1/tables/{t}"
+    query = {
+        "filters": [{"column_id": fact["id"], "op": "gte", "value": 50}],
+        "sort": [{"column_id": fact["id"]}],
+    }
+    saved = client.post(path + "/views", json={"name": "large", "query": query}).json()[
+        "id"
+    ]
+    for params in [{"view_id": saved}, {"query": json.dumps(query)}]:
+        exported = client.get(path + "/export", params=params)
+        assert exported.is_success, exported.text
+        assert [row["count"] for row in csv.DictReader(exported.text.splitlines())] == [
+            "50",
+            "100",
+            "430",
+        ]
+    for params in [
+        {"view_id": saved, "query": "{}"},
+        {"view_id": 999999},
+        {"query": "x"},
+        {"query": json.dumps({"sort": [{"field": "unknown"}]})},
+    ]:
+        assert (
+            client.get(path + "/export", params=params).status_code
+            == client.get(path, params=params).status_code
+            != 200
+        )

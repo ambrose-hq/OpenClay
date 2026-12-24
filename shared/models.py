@@ -408,6 +408,7 @@ class Cell(WorkspaceOwned, Base):
 
 class ResponseCache(WorkspaceOwned, Base):
     __tablename__ = "response_cache"
+    model: Mapped[str | None]
     workspace_id: Mapped[int] = mapped_column(
         ForeignKey("workspaces.id"), primary_key=True, server_default="1"
     )

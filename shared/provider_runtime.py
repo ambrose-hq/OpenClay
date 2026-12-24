@@ -159,6 +159,7 @@ def cached(
         entry = ResponseCache(request_hash=digest)
         db.add(entry)
     entry.provider = provider
+    entry.model = params.get("model") if "input_tokens" in result.data else None
     entry.response = json.dumps(result.data, allow_nan=False).encode()
     entry.cost = result.cost
     entry.ttl_seconds = ttl
