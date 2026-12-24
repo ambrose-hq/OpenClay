@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import api from "../lib/api";
 import { when } from "../lib/format";
+import { days } from "../lib/outreach";
 import styles from "./Outreach.module.css";
 
 const STATUS = {
@@ -12,6 +13,10 @@ const STATUS = {
   cancelled: "Cancelled",
 };
 const MOST = 500;
+const due = (email) =>
+  email.next_attempt
+    ? when(email.next_attempt)
+    : `${days(email.wait_days)} after the one before`;
 const status = (email) =>
   email.test_mode && email.status === "sent"
     ? "Test, not sent"
@@ -79,11 +84,14 @@ export default function Sent({ table, tableId, act }) {
                 <span>
                   <strong>{e.address}</strong>
                   {e.subject}
+                  {e.step > 0 && <small>Follow-up {e.step}</small>}
                 </span>
                 <span data-status={e.status}>
                   {status(e)}
-                  <time dateTime={e.attempted_at || e.created_at}>
-                    {when(e.attempted_at || e.created_at)}
+                  <time>
+                    {e.step > 0 && e.status === "queued"
+                      ? due(e)
+                      : when(e.attempted_at || e.created_at)}
                   </time>
                 </span>
               </summary>
@@ -96,7 +104,9 @@ export default function Sent({ table, tableId, act }) {
                       change(base + "/cancel", { email_ids: [e.id] })
                     }
                   >
-                    Cancel this email
+                    {e.step > 0
+                      ? "Cancel this and later follow-ups"
+                      : "Cancel this email"}
                   </button>
                 )}
                 {blocked.includes(e.address) ? (

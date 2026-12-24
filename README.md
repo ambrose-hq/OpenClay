@@ -320,12 +320,16 @@ because every email contains an unsubscribe link to it.
 
 ```json
 {"host":"smtp.gmail.com","port":465,"username":"you@example.com","password":"your app password",
- "from_address":"you@example.com","from_name":"Your Name","postal_address":"1 Main Street, City","daily_limit":40}
+ "from_address":"you@example.com","from_name":"Your Name","postal_address":"1 Main Street, City","daily_limit":40,
+ "imap_host":"imap.gmail.com"}
 ```
 
 Use port 465 (TLS) or 587 (STARTTLS is required). The server must be public.
 Omit `password` later to keep the saved one for the same server and username.
-`POST /v1/mailbox/test` sends a test email to the from address only.
+`imap_host` is where replies arrive, read over TLS on port 993 with the same username
+and password. Only follow-ups need it, and Gmail's is filled in for you.
+`POST /v1/mailbox/test` sends a test email to the from address only, then checks that
+the incoming mail server can be opened.
 
 For Gmail, turn on 2-Step Verification, create an app password at
 [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) and
@@ -342,6 +346,14 @@ cannot create one. Changing the Google password revokes it.
    With authentication on, this requires a browser session.
 3. Follow progress with `GET /v1/tables/{id}/emails?status=queued`. Cancel with
    `POST /v1/tables/{id}/emails/cancel` and optional `email_ids`.
+
+Add up to four `follow_ups`, each with `wait_days` and a `body`, to steps 1 and 2. They
+go out in the same thread, each counted from when the one before was sent. Right before
+sending one, the worker looks in the mailbox, including spam and deleted mail, for
+anything from that person or any answer to the thread. A reply, an automatic reply or a
+bounce cancels every email still queued to them. A reply from another address counts
+only if it links to the thread, as mail programs normally do. If the mailbox can't be
+opened, the follow-up waits. Nothing in the mailbox is changed, marked as read or saved.
 
 The worker sends one email per mailbox at a time, at least 60 seconds apart,
 within the limit for any 24 hours. Temporary refusals are tried up to four times.
