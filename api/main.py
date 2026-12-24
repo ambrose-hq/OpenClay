@@ -2,6 +2,7 @@ from fastapi import Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 
+from api.ai_columns import router as ai_columns
 from api.ask import router as ask
 from api.auth import authenticate
 from api.auth import router as auth
@@ -69,6 +70,7 @@ for resource in (
     ask,
     column_groups,
     column_layout,
+    ai_columns,
     http_columns,
     http_keys,
     companies,

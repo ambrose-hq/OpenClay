@@ -1,4 +1,5 @@
 import { useState } from "react";
+import AiColumn from "./AiColumn";
 import ColumnForm from "./ColumnForm";
 import ColumnGroups from "./ColumnGroups";
 import HttpColumn from "./HttpColumn";
@@ -10,19 +11,22 @@ export default function AddColumn({ act, table, tableId, save, added }) {
       <form onSubmit={(e) => e.preventDefault()}>
         <fieldset>
           <legend>Where should the answers come from?</legend>
-          {["Research or a rule", "Another web service", "Saved columns"].map(
-            (name, i) => (
-              <label key={name}>
-                <input
-                  type="radio"
-                  name="way"
-                  checked={way === i}
-                  onChange={() => setWay(i)}
-                />
-                {name}
-              </label>
-            ),
-          )}
+          {[
+            "Research or a rule",
+            "AI, from this table",
+            "Another web service",
+            "Saved columns",
+          ].map((name, i) => (
+            <label key={name}>
+              <input
+                type="radio"
+                name="way"
+                checked={way === i}
+                onChange={() => setWay(i)}
+              />
+              {name}
+            </label>
+          ))}
         </fieldset>
       </form>
       {/* Hidden, not removed, so switching keeps what was entered. */}
@@ -30,9 +34,12 @@ export default function AddColumn({ act, table, tableId, save, added }) {
         <ColumnForm table={table} save={save} />
       </div>
       <div hidden={way !== 1}>
-        <HttpColumn act={act} table={table} tableId={tableId} added={added} />
+        <AiColumn act={act} table={table} tableId={tableId} added={added} />
       </div>
       <div hidden={way !== 2}>
+        <HttpColumn act={act} table={table} tableId={tableId} added={added} />
+      </div>
+      <div hidden={way !== 3}>
         <ColumnGroups act={act} table={table} tableId={tableId} added={added} />
       </div>
     </section>

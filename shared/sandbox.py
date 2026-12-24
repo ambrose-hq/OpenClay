@@ -160,6 +160,18 @@ class Synthetic:
                 {"json": {"supported": True, "reason": "Synthetic source check"}}
             )
         n = self.number(prompt)
+        if context.get("task") == "ai_column":
+            low = context.get("lowest", 0)
+            value = {
+                "number": low + n % (context.get("highest", low + 100) - low + 1),
+                "bool": bool(n % 2),
+                "date": "2026-01-01",
+                "string": "Test answer",
+                "list": ["Test answer"],
+            }[context["type"]]
+            if "choices" in context:
+                value = context["choices"][n % len(context["choices"])]
+            return Result({"json": {"missing": [], "value": value}})
         answer = {"value": bool(n % 2)}
         if "pages" in context:
             page = context["pages"][0]

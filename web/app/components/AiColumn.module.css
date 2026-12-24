@@ -1,0 +1,68 @@
+/* The instruction on the left, what the model wrote on the right */
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--s7);
+}
+.whole,
+.actions,
+.form fieldset {
+  grid-column: 1 / -1;
+}
+.form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+}
+/* Stays beside the button that asked for it. */
+.result {
+  position: sticky;
+  top: var(--s4);
+}
+.form summary {
+  color: var(--pen);
+  font-weight: var(--w-mid);
+  cursor: pointer;
+}
+.form details > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s4);
+  margin-top: var(--s3);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+.answers {
+  margin: var(--s4) 0 0;
+  border-top: 1px solid var(--rule);
+}
+.answers > div {
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.answers dt {
+  color: var(--ink-2);
+  font-size: var(--t-small);
+}
+.answers dd {
+  margin: var(--s1) 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.answers .blank,
+.cost {
+  color: var(--ink-2);
+}
+.cost {
+  margin-top: var(--s3);
+}
+
+@media (max-width: 60rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

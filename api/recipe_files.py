@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
+from api.ai_columns import AIColumn, ai_spec
 from api.auth import Auth, Database
 from api.columns import (
     Contacts,
@@ -32,7 +33,7 @@ LIBRARY = Path(__file__).resolve().parents[1] / "recipes"
 
 class Entry(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    definition: Contacts | HttpColumn | Research | Reasoning
+    definition: Contacts | HttpColumn | AIColumn | Research | Reasoning
     segments: dict[str, Reasoning] = Field(default_factory=dict, max_length=100)
 
 
@@ -107,6 +108,23 @@ def portable(db, name, digest, params):
             "value_type": spec["value_type"],
             "cost": spec["cost"],
         }
+    if spec.get("source") == "ai":
+        return {
+            "name": name,
+            "instruction": spec["prompt"],
+            **{
+                key: spec[key]
+                for key in (
+                    "value_type",
+                    "choices",
+                    "lowest",
+                    "highest",
+                    "provider",
+                    "model",
+                )
+                if key in spec
+            },
+        }
     if spec.get("type") not in ("research", "reasoning"):
         raise HTTPException(409, "Cannot export this legacy column type")
     body = {"name": name, "params": params}
@@ -150,6 +168,9 @@ def install(db, table, recipe):
                 cls = ReasoningColumn
             elif isinstance(body, HttpColumn):
                 spec = http_spec(db, body, table, available)
+                cls = ResearchColumn
+            elif isinstance(body, AIColumn):
+                spec = ai_spec(body, table, available, body.name)
                 cls = ResearchColumn
             else:
                 spec = (

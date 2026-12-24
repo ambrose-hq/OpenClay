@@ -30,6 +30,7 @@ def question_hash(spec, params):
 
 def domain_for(spec, fields):
     if spec.get("type") != "research" or spec.get("source") in {
+        "ai",
         "contacts",
         "http",
         "input",

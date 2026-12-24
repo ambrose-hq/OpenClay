@@ -116,9 +116,9 @@ def import_csv(
 
 
 def add_column(table_id: int, kind: str, definition: dict):
-    """Add research (name, prompt, input_field, source, or an ordered waterfall such as ["apollo","hunter","pdl","web"]) or reasoning (name, formula or prompt and depends_on; a prompt judgment that depends on industry and employees may set use_examples to show the model a few corrected answers from similar companies)."""
-    if kind not in ("research", "reasoning"):
-        raise ValueError("Choose research or reasoning")
+    """Add research (name, prompt, input_field, source, or an ordered waterfall such as ["apollo","hunter","pdl","web"]) or reasoning (name, formula or prompt and depends_on; a prompt judgment that depends on industry and employees may set use_examples to show the model a few corrected answers from similar companies) or ai (name, instruction with columns as {{column}}, value_type, and choices, lowest or highest), which writes text, a category or a score from facts already in the table."""
+    if kind not in ("research", "reasoning", "ai"):
+        raise ValueError("Choose research, reasoning or ai")
     return request("POST", f"/tables/{table_id}/{kind}", definition)
 
 
