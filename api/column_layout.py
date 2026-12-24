@@ -123,7 +123,16 @@ def dependencies(db, table_id, column_id):
         )
     ]
     schedule = db.get(Schedule, table_id, populate_existing=True)
-    scheduled = bool(schedule and column_id in schedule.settings["column_ids"])
+    scheduled = bool(
+        schedule
+        and (
+            column_id in schedule.settings["column_ids"]
+            or any(
+                w["column_id"] == column_id
+                for w in schedule.settings.get("signals", [])
+            )
+        )
+    )
     return col, {"columns": names, "views": views, "scheduled": scheduled}
 
 

@@ -2,18 +2,28 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from api.auth import Database
 from api.paging import Paging
 from api.runs import Limits
 from shared.formulas import parse
-from shared.models import CellRun, Event, Schedule, Table
+from shared.models import CellRun, Column, Event, Evidence, Schedule, Table
 from shared.runs import PlanError, plan
 from shared.sandbox import enabled
+from shared.workspaces import recipe_spec
 
 router = APIRouter(prefix="/v1/tables/{table_id}")
+
+
+SignalKind = Literal["funding", "hiring", "news"]
+
+
+class SignalWatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    column_id: int = Field(gt=0)
+    kind: SignalKind
 
 
 class Recurring(Limits):
@@ -21,6 +31,7 @@ class Recurring(Limits):
     frequency: Literal["daily", "weekly"]
     column_ids: list[int] = Field(default_factory=list)
     alert_if: str | None = Field(None, max_length=1000)
+    signals: list[SignalWatch] = Field(default_factory=list, max_length=50)
 
 
 class RecurringInfo(Recurring):
@@ -50,6 +61,25 @@ def schedule_refresh(table_id: int, body: Recurring, db: Database):
             raise ValueError("Use old and new in the alert formula")
     except (ValueError, PlanError) as exc:
         raise HTTPException(422, str(exc)) from None
+    seen = set()
+    for watch in body.signals:
+        if watch.column_id in seen or (
+            body.column_ids and watch.column_id not in body.column_ids
+        ):
+            raise HTTPException(422, "Choose one signal per scheduled column")
+        seen.add(watch.column_id)
+        col = db.scalar(
+            select(Column).filter_by(
+                table_id=table_id, id=watch.column_id, kind="research"
+            )
+        )
+        if not col or recipe_spec(db, col.recipe_version_hash).get("source") not in {
+            "web",
+            "apollo",
+            "hunter",
+            "pdl",
+        }:
+            raise HTTPException(422, "Choose a company research column for each signal")
     row = db.get(Schedule, table_id, populate_existing=True)
     if not row:
         row = Schedule(table_id=table_id)
@@ -78,7 +108,9 @@ def cancel_schedule(table_id: int, db: Database):
 
 
 @router.get("/alerts")
-def change_alerts(table_id: int, db: Database, page: Paging) -> list[dict]:
+def change_alerts(
+    table_id: int, db: Database, page: Paging, signal: SignalKind | None = None
+) -> list[dict]:
     """Read change alerts newest first with the old and new answers and links to the row, column and run."""
     table(db, table_id)
     query = (
@@ -88,7 +120,24 @@ def change_alerts(table_id: int, db: Database, page: Paging) -> list[dict]:
         )
         .order_by(Event.id.desc())
     )
+    if signal:
+        query = query.where(Event.payload.contains({"signal": signal}))
     events = page.trim(db.scalars(page.query(query)).all())
+    proof_ids = [
+        e.payload["evidence_id"] for e in events if e.payload.get("evidence_id")
+    ]
+    sources = (
+        {
+            key: {"url": url, "quote": quote, "provider": provider}
+            for key, url, quote, provider in db.execute(
+                select(
+                    Evidence.id, Evidence.source_url, Evidence.quote, Evidence.provider
+                ).where(Evidence.table_id == table_id, Evidence.id.in_(proof_ids))
+            )
+        }
+        if proof_ids
+        else {}
+    )
     values = dict(
         db.execute(
             select(CellRun.id, CellRun.value).where(
@@ -106,6 +155,11 @@ def change_alerts(table_id: int, db: Database, page: Paging) -> list[dict]:
             "id": e.id,
             "created_at": e.created_at,
             **e.payload,
+            **(
+                {"source": sources.get(e.payload["evidence_id"], e.signal_source)}
+                if "evidence_id" in e.payload
+                else {}
+            ),
             "old": values.get(e.payload["previous_result"]),
             "new": values.get(e.payload["current_result"]),
         }
