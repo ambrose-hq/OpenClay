@@ -1,0 +1,84 @@
+/* Ask a web service on the left, pick from its answer on the right */
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--s7);
+}
+.whole,
+.values,
+.attempt {
+  grid-column: 1 / -1;
+}
+.form small {
+  color: var(--ink-2);
+  font-weight: var(--w-text);
+}
+.form summary {
+  color: var(--pen);
+  font-weight: var(--w-mid);
+  cursor: pointer;
+}
+.form details > textarea {
+  width: 100%;
+  margin-top: var(--s2);
+}
+.attempt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--s3);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--rule);
+}
+.values {
+  max-height: 26rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--rule);
+}
+.values li + li {
+  border-top: 1px solid var(--rule);
+}
+.values button {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s4);
+  width: 100%;
+  padding: var(--s2);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+.values button:focus-visible {
+  outline-offset: -2px;
+}
+.values button:hover {
+  background: var(--pen-tint);
+}
+.values button[aria-pressed="true"] {
+  background: var(--pen-tint-2);
+}
+.values span {
+  color: var(--ink-2);
+  font-weight: var(--w-text);
+  overflow-wrap: anywhere;
+}
+.values b {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: var(--w-mid);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+@media (max-width: 60rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
