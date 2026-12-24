@@ -115,4 +115,6 @@ test("plain lists read as text, and people keep their details", () => {
   assert.equal(show([]), "[]");
   assert.equal(show(undefined), "—");
   assert.equal(show(0), "0");
+  assert.equal(show(true), "Yes");
+  assert.equal(show(false), "No");
 });
