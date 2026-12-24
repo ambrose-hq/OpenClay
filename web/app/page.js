@@ -6,6 +6,7 @@ import Ask from "./components/Ask";
 import ColumnForm from "./components/ColumnForm";
 import Columns from "./components/Columns";
 import Email from "./components/Email";
+import Export from "./components/Export";
 import GetStarted from "./components/GetStarted";
 import Grid from "./components/Grid";
 import History from "./components/History";
@@ -24,7 +25,7 @@ import { controlRun } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
 import { LINKS, askForStar, remember, remembered } from "./lib/start";
 
-const MORE = ["Email", "Schedule", "Reports"];
+const MORE = ["Email", "Schedule", "Reports", "Export"];
 const store = () => window.localStorage;
 
 async function loadTable(id) {
@@ -206,11 +207,6 @@ export default function Home() {
             </button>
           ))}
         </nav>
-        {id && (
-          <a className="export" href={"/api" + base + "/export"}>
-            Export
-          </a>
-        )}
         <Account open={menu} setOpen={setMenu} />
         <a
           className="github"
@@ -421,6 +417,9 @@ export default function Home() {
         )}
         {table && page === "Reports" && (
           <Reports key={id} table={table} tableId={id} act={act} />
+        )}
+        {table && page === "Export" && (
+          <Export key={id} table={table} tableId={id} act={act} />
         )}
         {page === "Get started" && started && (
           <GetStarted

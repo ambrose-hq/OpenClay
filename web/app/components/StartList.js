@@ -27,6 +27,15 @@ export default function StartList({
     "Upload a CSV": (
       <Upload act={act} table={table} tableId={tableId} imported={imported} />
     ),
+    "Google Sheets": (
+      <Upload
+        sheet
+        act={act}
+        table={table}
+        tableId={tableId}
+        imported={imported}
+      />
+    ),
     "Bring a Clay export": (
       <ClayImport act={act} open={open} clearError={clearError} />
     ),

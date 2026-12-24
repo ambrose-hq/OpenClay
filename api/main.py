@@ -39,6 +39,8 @@ from api.runs import router as runs
 from api.scenarios import router as scenarios
 from api.schedule import router as schedule
 from api.shares import router as shares
+from api.sheets import public as public_sheets
+from api.sheets import router as sheets
 from api.signin import router as signin
 from api.similar import router as similar
 from api.spec import publish
@@ -58,6 +60,7 @@ app.add_exception_handler(Replay, replay_response)
 app.add_exception_handler(HTTPException, http_error)
 app.add_exception_handler(RequestValidationError, invalid)
 app.include_router(public_reports)
+app.include_router(public_sheets)
 app.include_router(unsubscribe)
 app.include_router(auth)
 app.include_router(signin)
@@ -85,6 +88,7 @@ for resource in (
     reports,
     notes,
     shares,
+    sheets,
     integrations,
     partners,
     webhooks,
