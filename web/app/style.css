@@ -655,6 +655,7 @@ form > fieldset {
 form > p {
   max-width: 65ch;
   color: var(--ink-2);
+  overflow-wrap: anywhere;
 }
 form label {
   display: grid;
