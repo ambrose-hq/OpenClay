@@ -23,6 +23,7 @@ from shared.models import (
     Table,
 )
 from shared.runs import outdated
+from shared.signals import watchable
 
 router = APIRouter()
 
@@ -90,14 +91,17 @@ def grid(table_id: int, db: Database, page=None, definition=None):
             "kind": kind,
             "value_type": value_type or "bool",
             "hidden": hidden,
+            "signals": watchable({"source": source, "providers": providers or []}),
         }
-        for i, name, kind, hidden, value_type in db.execute(
+        for i, name, kind, hidden, value_type, source, providers in db.execute(
             select(
                 Column.id,
                 Column.name,
                 Column.kind,
                 Column.hidden,
                 RecipeVersion.spec["value_type"].astext,
+                RecipeVersion.spec["source"].astext,
+                RecipeVersion.spec["providers"],
             )
             .outerjoin(
                 RecipeVersion,
