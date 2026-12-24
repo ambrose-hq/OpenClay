@@ -42,10 +42,10 @@ class FakeInbox:
         self.folders = [b'(\\HasNoChildren) "." INBOX', b'(\\Sent) "." Sent']
         self.mail, self.refuse, self.log = {}, None, []
 
-    def arrives(self, moment, sender, folder="INBOX", **headers):
+    def arrives(self, moment, sender, folder="INBOX", body="", **headers):
         day = moment.astimezone(UTC).strftime("%d-%b-%Y %H:%M:%S +0000")
         lines = {"From": sender} | {k.replace("_", "-"): v for k, v in headers.items()}
-        raw = "".join(f"{k}: {v}\r\n" for k, v in lines.items()) + "\r\n"
+        raw = "".join(f"{k}: {v}\r\n" for k, v in lines.items()) + "\r\n" + body
         self.mail.setdefault(folder, []).append(
             (f'1 (INTERNALDATE "{day}" BODY[HEADER] {{9}}'.encode(), raw.encode())
         )
@@ -133,7 +133,17 @@ def test_follow_ups_go_out_on_time_in_one_thread(client, server, inbox, clock, d
     assert f'HEADER References "{first["Message-ID"]}"' in str(inbox.log)
 
 
-@pytest.mark.parametrize("kind", ["from them", "from an assistant", "bounce", "spam"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "from them",
+        "from an assistant",
+        "bounce",
+        "bounce without a link",
+        "bounce that names them in a header",
+        "spam",
+    ],
+)
 def test_an_answer_stops_every_email_to_that_person(
     client,
     server,  # noqa: F811
@@ -151,6 +161,13 @@ def test_an_answer_stops_every_email_to_that_person(
         inbox.arrives(clock.now, "Ann <ANN@example.org>")
     elif kind == "from an assistant":
         inbox.arrives(clock.now, "help@example.org", References="<x@y> " + first)
+    elif kind == "bounce without a link":
+        text = "Your message to <Ann@example.org> could not be delivered."
+        inbox.arrives(clock.now, "Mail <MAILER-DAEMON@mx.example.org>", body=text)
+    elif kind == "bounce that names them in a header":
+        inbox.arrives(
+            clock.now, "postmaster@example.org", X_Failed_Recipients="ann@example.org"
+        )
     elif kind == "bounce":
         inbox.arrives(clock.now, "mailer-daemon@example.org", In_Reply_To=first)
     else:
@@ -178,6 +195,10 @@ def test_other_mail_does_not_stop_a_follow_up(client, server, inbox, clock, db):
     sent = parsed(server.sent[0][2])["Message-ID"]
     clock.forward(days=1)
     inbox.arrives(clock.now, "joann@example.org", folder)
+    # Someone else's failure notice, and a person who only mentions the address.
+    failed = "Could not reach joann@example.org or ann@example.org.uk"
+    inbox.arrives(clock.now, "mailer-daemon@example.org", folder, failed)
+    inbox.arrives(clock.now, "bob@example.org", folder, "Ask ann@example.org")
     inbox.arrives(clock.now, "Me <me@example.org>", folder, References=sent)
     clock.forward(days=2)
     assert send_one(db) and len(server.sent) == 2

@@ -16,6 +16,9 @@ UNREADABLE = (imaplib.IMAP4.error, OSError, ValueError)
 FOLDER = re.compile(rb'\(([^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (.+)', re.DOTALL)
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 HEADERS = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM IN-REPLY-TO REFERENCES)])"
+# A failure notice often names only the address, without linking to our email.
+NOTICES = 'OR FROM "mailer-daemon" FROM "postmaster"'
+WHOLE = "(INTERNALDATE BODY.PEEK[]<0.50000>)"
 # The two mail servers' clocks can differ a little.
 SLACK = timedelta(minutes=2)
 
@@ -83,7 +86,16 @@ def answered(login, address, since, message_ids):
     wanted += [f"HEADER {quoted('In-Reply-To')} {quoted(i)}" for i in message_ids]
     wanted += [f"HEADER References {quoted(i)}" for i in message_ids[:1]]
     query = "OR " * (len(wanted) - 1) + " ".join(wanted)
-    query = f"SINCE {day.day}-{MONTHS[day.month - 1]}-{day.year} {query}"
+    recent = f"SINCE {day.day}-{MONTHS[day.month - 1]}-{day.year}"
+    searches = [
+        (f"{recent} {query}", HEADERS, lambda i: is_answer(i, *known)),
+        (
+            f"{recent} {NOTICES} TEXT {quoted(address)}",
+            WHOLE,
+            lambda i: is_bounce(i, address, since),
+        ),
+    ]
+    known = login["from_address"], address, since, message_ids
     box = sign_in(login)
     try:
         for name, required in folders(box):
@@ -92,22 +104,45 @@ def answered(login, address, since, message_ids):
                 if required:
                     raise imaplib.IMAP4.error("refused")
                 continue
-            hits = (ok(box.search(None, query))[0] or b"").split()
-            if not hits:
-                continue
-            for item in ok(box.fetch(b",".join(hits).decode(), HEADERS)):
-                if isinstance(item, tuple) and is_answer(
-                    item, login["from_address"], address, since, message_ids
-                ):
-                    return True
+            for query, parts, matches in searches:
+                hits = (ok(box.search(None, query))[0] or b"").split()
+                if not hits:
+                    continue
+                for item in ok(box.fetch(b",".join(hits).decode(), parts)):
+                    if isinstance(item, tuple) and matches(item):
+                        return True
         return False
     finally:
         leave(box)
 
 
-def is_answer(item, own, address, since, message_ids):
+def is_recent(item, since):
     moment = imaplib.Internaldate2tuple(item[0])
-    if moment is None or time.mktime(moment) < since.timestamp():
+    return moment is not None and time.mktime(moment) >= since.timestamp()
+
+
+def is_bounce(item, address, since):
+    """Whether a mail server says it could not deliver to exactly this address."""
+    if not is_recent(item, since):
+        return False
+    notice = message_from_bytes(item[1])
+    senders = getaddresses(notice.get_all("From", []))
+    if not any(
+        a.lower().split("@")[0] in ("mailer-daemon", "postmaster") for _, a in senders
+    ):
+        return False
+    texts = [str(notice.get("X-Failed-Recipients", ""))]
+    for part in notice.walk():
+        if part.get_content_maintype() == "text":
+            texts.append((part.get_payload(decode=True) or b"").decode("latin-1"))
+        elif part.get_content_type() == "message/delivery-status":
+            texts.append(part.as_string())
+    whole = rf"(?<![\w.+-]){re.escape(address)}(?![\w-]|\.\w)"
+    return any(re.search(whole, text, re.IGNORECASE) for text in texts)
+
+
+def is_answer(item, own, address, since, message_ids):
+    if not is_recent(item, since):
         return False
     headers = message_from_bytes(item[1])
     senders = {a.lower() for _, a in getaddresses(headers.get_all("From", []))}
