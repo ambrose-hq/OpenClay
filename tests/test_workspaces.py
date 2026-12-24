@@ -253,3 +253,40 @@ def test_worker_uses_its_own_workspace_for_receipts(client, db, hosted, monkeypa
         assert run(client, db, t)["done"] == 1
     assert seen == ["worker-a", "worker-b"]
     assert set(db.scalars(select(Receipt.workspace_id))) == expected
+
+
+def test_one_customers_long_run_does_not_hold_up_another(
+    client, db, hosted, monkeypatch
+):
+    from itertools import cycle
+
+    from worker.engine import work_one
+
+    def start(headers, rows):
+        client.headers.update(headers)
+        csv = "domain,size\n" + "".join(f"firm{i}.com,{i}\n" for i in range(rows))
+        body = {
+            "csv_text": csv,
+            "mapping": {"domain": "domain", "size": "size"},
+            "row_key_field": "domain",
+        }
+        table = client.post("/tables/import", json=body).json()["table_id"]
+        body = {"name": "headcount", "source": "input", "input_field": "size"}
+        body |= {"prompt": "Employee count", "value_type": "number"}
+        assert client.post(f"/tables/{table}/research", json=body).status_code == 201
+        limits = {"budget": "1", "cell_budget": "0.1"}
+        response = client.post(f"/tables/{table}/runs", json=limits)
+        assert response.status_code == 201, response.text
+        return f"/runs/{response.json()['id']}"
+
+    alice, bob = account(db, "alice")[1], account(db, "bob")[1]
+    long, short = start(alice, 20), start(bob, 1)
+    monkeypatch.setattr("worker.engine.random.random", cycle([0, 1, 1, 0]).__next__)
+    assert work_one(db) and work_one(db)
+    assert client.get(short).json()["status"] == "completed"
+    client.headers.update(alice)
+    assert client.get(long).json()["done"] == 1
+    # With nobody else waiting, the rest of the long run gets every turn.
+    for _ in range(19):
+        assert work_one(db)
+    assert client.get(long).json()["status"] == "completed"

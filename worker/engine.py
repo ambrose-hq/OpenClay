@@ -1,6 +1,7 @@
 """One transaction per cell. Provider receipts survive a rollback of that transaction."""
 
 import logging
+import random
 import time
 from decimal import ROUND_UP, Decimal
 
@@ -222,16 +223,29 @@ def work_one(db: Session, execute=evaluate):
         Receipt.job_id == Job.id,
         Receipt.result["_check_at"].as_float() > time.time(),
     )
-    # NO KEY UPDATE permits FK checks by the independent receipt writer.
-    job = db.scalar(
-        select(Job)
-        .join(Run)
-        .where(Run.status == "running", Job.status == "pending", ~waiting.exists())
-        .order_by(Job.run_id, Job.id)
-        .with_for_update(of=Job, skip_locked=True, key_share=True)
-        .limit(1)
-    )
-    if job is None:
+    running = db.execute(
+        select(Run.workspace_id, Run.id).where(Run.status == "running").order_by(Run.id)
+    ).all()
+    # Pick a workspace at random, so one customer's long run cannot hold up the others.
+    turn = {workspace: random.random() for workspace, _ in running}
+    for _, run_id in sorted(running, key=lambda run: turn[run[0]]):
+        # NO KEY UPDATE permits FK checks by the independent receipt writer.
+        job = db.scalar(
+            select(Job)
+            .join(Run)
+            .where(
+                Job.run_id == run_id,
+                Run.status == "running",
+                Job.status == "pending",
+                ~waiting.exists(),
+            )
+            .order_by(Job.id)
+            .with_for_update(of=Job, skip_locked=True, key_share=True)
+            .limit(1)
+        )
+        if job:
+            break
+    else:
         return False
     with workspace_scope(db, job.workspace_id):
         try:
