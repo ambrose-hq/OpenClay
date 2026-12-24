@@ -176,3 +176,42 @@ def test_match_on_an_answer_and_read_an_input(client, db):
     answer = db.scalar(select(CellRun).filter_by(column_id=result.json()["id"]))
     assert answer.value == "example.org" and len(answer.evidence_ids) == 2
     assert run(client, db, target)["skipped"] == 2
+
+
+def test_match_and_value_columns_cannot_be_deleted_until_lookups_are_removed(client):
+    source, target = imported(client), imported(client)
+    fact = add(client, source, source="input", input_field="count").json()
+    value = lookup(client, target, source).json()
+    match = lookup(
+        client,
+        target,
+        source,
+        name="matches",
+        local_field="count",
+        match_field="employees",
+        mode="count",
+        value_field=None,
+    ).json()
+    path = f"/v1/tables/{source}/columns/{fact['id']}"
+    other = f"/v1/tables/{target}/columns"
+    # Use the stable ID even after a rename.
+    assert client.patch(path, json={"name": "staff_count"}).is_success
+    for remaining in [[value, match], [match]]:
+        refs = client.get(path + "/dependencies").json()["lookups"]
+        assert refs == [
+            {
+                "table_id": target,
+                "table_name": "Imported table",
+                "column_id": c["id"],
+                "column_name": c["name"],
+            }
+            for c in remaining
+        ]
+        response = client.delete(path, params={"confirm": "staff_count"})
+        assert response.status_code == 409
+        current = remaining[0]
+        assert f"Imported table.{current['name']}" in response.json()["message"]
+        assert client.delete(
+            f"{other}/{current['id']}", params={"confirm": current["name"]}
+        ).is_success
+    assert client.delete(path, params={"confirm": "staff_count"}).status_code == 204
