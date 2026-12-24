@@ -178,6 +178,8 @@ def check_recipe_hash(mapper, connection, recipe):
 
 class Column(WorkspaceOwned, Base):
     __tablename__ = "columns"
+    hidden: Mapped[bool] = mapped_column(server_default="false")
+    position: Mapped[int | None]
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
     name: Mapped[str]
@@ -448,6 +450,7 @@ class CellRunEvidence(WorkspaceOwned, Base):
         workspace_ref("cell_run_id", "cell_runs"),
         workspace_ref("evidence_id", "evidence"),
         Index("ix_cell_run_evidence_workspace", "workspace_id"),
+        Index("ix_cell_run_evidence_evidence", "evidence_id", "workspace_id"),
     )
     cell_run_id: Mapped[int] = mapped_column(primary_key=True)
     evidence_id: Mapped[int] = mapped_column(primary_key=True)

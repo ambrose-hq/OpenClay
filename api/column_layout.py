@@ -1,0 +1,147 @@
+"""Table column layout, recipe-aware renaming and guarded removal."""
+
+import ast
+import keyword
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from api.auth import Database
+from api.columns import Name, editable, version
+from api.table_history import clear_history
+from shared.models import Column, Schedule, TableView
+from shared.workspaces import recipe_spec
+
+router = APIRouter(prefix="/v1/tables/{table_id}/columns")
+
+
+class ColumnEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name | None = None
+    hidden: bool | None = None
+    position: int | None = Field(None, ge=0)
+
+
+def columns(db, table_id, column_id):
+    items = db.scalars(
+        select(Column)
+        .filter_by(table_id=table_id)
+        .order_by(Column.position.asc().nulls_last(), Column.id)
+    ).all()
+    target = next((c for c in items if c.id == column_id), None)
+    if target is None:
+        raise HTTPException(404, "Unknown column")
+    return items, target
+
+
+def references(db, items, target):
+    for col in items:
+        for rule in [None, *col.segment_rules]:
+            key = rule["recipe_version_hash"] if rule else col.recipe_version_hash
+            spec = recipe_spec(db, key)
+            if target.name in spec.get("depends_on", []):
+                yield col, rule, spec
+
+
+def rename(db, table, items, target, name):
+    if name in table.input_fields or any(c.name == name for c in items):
+        raise HTTPException(409, "Name is already in use")
+    if keyword.iskeyword(name):
+        raise HTTPException(422, "Choose a name usable in formulas")
+    for col, rule, spec in list(references(db, items, target)):
+        params = rule["params"] if rule else col.params
+        if name in params or (
+            spec.get("use_examples") and target.name in {"industry", "employees"}
+        ):
+            raise HTTPException(409, f"Update the rule in {col.name} before renaming")
+        updated = {
+            **spec,
+            "depends_on": sorted(
+                name if dep == target.name else dep for dep in spec["depends_on"]
+            ),
+        }
+        if "formula" in spec:
+            tree = ast.parse(spec["formula"].strip(), mode="eval")
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and node.id == target.name:
+                    node.id = name
+            updated["formula"] = ast.unparse(tree)
+        key = version(db, updated)
+        if rule:
+            col.segment_rules = [
+                {**r, "recipe_version_hash": key} if r is rule else r
+                for r in col.segment_rules
+            ]
+        else:
+            col.recipe_version_hash = key
+    # Keep the research recipe and its historical fact key stable.
+    target.name = name
+
+
+@router.patch("/{column_id}")
+def update_layout(
+    table_id: int, column_id: int, body: ColumnEdit, db: Database
+) -> dict:
+    """Rename a column, change visibility or move to a zero-based position."""
+    table = editable(db, table_id)
+    items, col = columns(db, table_id, column_id)
+    if body.position is not None:
+        if body.position >= len(items):
+            raise HTTPException(422, "Position outside table")
+        items.remove(col)
+        items.insert(body.position, col)
+        for i, item in enumerate(items):
+            item.position = i
+    if body.hidden is not None:
+        col.hidden = body.hidden
+    if body.name and body.name != col.name:
+        rename(db, table, items, col, body.name)
+    result = {
+        "id": col.id,
+        "name": col.name,
+        "hidden": col.hidden,
+        "position": items.index(col),
+    }
+    db.commit()
+    return result
+
+
+def dependencies(db, table_id, column_id):
+    items, col = columns(db, table_id, column_id)
+    names = sorted({c.name for c, _, _ in references(db, items, col)})
+    views = [
+        v.name
+        for v in db.scalars(select(TableView).filter_by(table_id=table_id))
+        if any(
+            rule.get("column_id") == column_id
+            for k in ("filters", "sort")
+            for rule in v.query.get(k, [])
+        )
+    ]
+    schedule = db.get(Schedule, table_id, populate_existing=True)
+    scheduled = bool(schedule and column_id in schedule.settings["column_ids"])
+    return col, {"columns": names, "views": views, "scheduled": scheduled}
+
+
+@router.get("/{column_id}/dependencies")
+def column_dependencies(table_id: int, column_id: int, db: Database) -> dict:
+    """List rules, views and explicit schedule selections blocking removal."""
+    return dependencies(db, table_id, column_id)[1]
+
+
+@router.delete("/{column_id}", status_code=204)
+def delete_column(table_id: int, column_id: int, confirm: str, db: Database):
+    """Delete a column and its private history after confirming the column name."""
+    editable(db, table_id)
+    col, refs = dependencies(db, table_id, column_id)
+    if any(refs.values()):
+        blockers = [*refs["columns"], *("view " + v for v in refs["views"])]
+        if refs["scheduled"]:
+            blockers.append("schedule")
+        raise HTTPException(409, "Still used by " + ", ".join(blockers))
+    if confirm != col.name:
+        raise HTTPException(409, "Confirm the current column name")
+    clear_history(db, table_id, column_id=col.id)
+    db.delete(col)
+    db.commit()

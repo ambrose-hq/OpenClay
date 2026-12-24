@@ -93,6 +93,9 @@ class Frame:
                 self.values[str(row), col] = value
                 self.reasons[str(row), col] = reason or {}
 
+        if len(self.values) != len(ids):
+            raise ValueError("Some results in this snapshot were deleted")
+
     def rule(self, row, cid):
         if cid not in self.columns:
             return Rule({}, {}, {}, None)
