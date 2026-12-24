@@ -82,6 +82,8 @@ def test_proposal_charged_once_and_bound_to_workspace(client, db, monkeypatch):
         {"name": "x", "formula": "x == 1"},
         {"name": "y", "input_field": "missing", "prompt": "Question"},
         {"key": "not a recipe"},
+        {"name": "z", "instruction": "Greet {{domain}}"},
+        {"name": "z", "formula": "LEN({{domain}})", "value_type": "number"},
     ],
 )
 def test_invalid_model_recipe_falls_back(client, db, monkeypatch, column):

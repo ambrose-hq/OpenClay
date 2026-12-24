@@ -10,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from shared.changes import explain
+from shared.calculation import answer
 from shared.credentials import CredentialError
 from shared.events import changed, end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run, UsageCharge
@@ -288,7 +289,7 @@ def process_job(db, job, execute):
             row.id, {}
         )
         digest, fields, parents = inputs(row, stage, spec, history)
-        if digest != job.input_hash and "formula" in spec:
+        if digest != job.input_hash and ("formula" in spec or "calculation" in spec):
             # A failed refresh can leave an earlier result in the grid.
             # Exclude exactly the same blocked observations as the planner.
             blocked = set(
@@ -315,7 +316,7 @@ def process_job(db, job, execute):
             # Writing it again from the same facts would only cost money.
             or (
                 "selected_rows" not in planned
-                and spec.get("source") == "ai"
+                and spec.get("source") in ("ai", "calculated")
                 and history[column.id].input_hash == digest
             )
         ):
@@ -327,6 +328,12 @@ def process_job(db, job, execute):
                     db, run, row, spec, fields, parents, meter
                 )
                 mode = "refresh"
+            elif "calculation" in spec:
+                facts = {**fields, **{k: p.value for k, p in parents.items()}}
+                value, mode = answer(spec, facts), "formula"
+                if value is None:
+                    raise Unsupported
+                citations = sorted({i for p in parents.values() for i in p.evidence_ids})
             elif spec.get("source") == "ai":
                 value, citations = ai_cell(spec, fields, parents, meter)
                 mode = "replay"

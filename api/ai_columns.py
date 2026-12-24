@@ -30,13 +30,10 @@ Choice = Annotated[
 ]
 
 
-class Instruction(BaseModel):
+class Writer(BaseModel):
+    """Which model writes."""
+
     model_config = ConfigDict(extra="forbid")
-    instruction: str = Field(min_length=1, max_length=4000)
-    value_type: Literal["string", "number", "bool", "date", "list"] = "string"
-    choices: list[Choice] | None = Field(None, min_length=2, max_length=50)
-    lowest: float | None = Field(None, allow_inf_nan=False)
-    highest: float | None = Field(None, allow_inf_nan=False)
     model: str = Field(
         default_factory=lambda: os.getenv("OPENCLAY_MODEL", DEFAULT_MODEL),
         min_length=1,
@@ -46,6 +43,14 @@ class Instruction(BaseModel):
         default_factory=lambda: os.getenv("OPENCLAY_PROVIDER", "openai"),
         validate_default=True,
     )
+
+
+class Instruction(Writer):
+    instruction: str = Field(min_length=1, max_length=4000)
+    value_type: Literal["string", "number", "bool", "date", "list"] = "string"
+    choices: list[Choice] | None = Field(None, min_length=2, max_length=50)
+    lowest: float | None = Field(None, allow_inf_nan=False)
+    highest: float | None = Field(None, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def fits(self):
@@ -121,6 +126,33 @@ def edit_ai_column(table_id: int, column_id: int, body: AIColumn, db: Database):
     return save(db, table, body, spec, ResearchColumn, col)
 
 
+def known_values(db, table_id, row_ids):
+    """The table, its column names, and what the chosen rows hold now, by row."""
+    table = db.get(Table, table_id, populate_existing=True)
+    if table is None:
+        raise HTTPException(404, "Unknown table")
+    ids = list(dict.fromkeys(row_ids))
+    rows = dict(
+        db.execute(
+            select(Row.id, Row.inputs).where(Row.table_id == table_id, Row.id.in_(ids))
+        ).all()
+    )
+    if len(rows) != len(ids):
+        raise HTTPException(404, "Unknown row")
+    names = dict(
+        db.execute(select(Column.id, Column.name).filter_by(table_id=table_id)).all()
+    )
+    cells = latest(db, ids, list(names))
+    return (
+        table,
+        list(names.values()),
+        {
+            i: {**rows[i], **{names[c]: x.value for c, x in cells.get(i, {}).items()}}
+            for i in ids
+        },
+    )
+
+
 class Trial(Instruction):
     row_ids: list[int] = Field(min_length=1, max_length=5)
     budget: Money = Decimal("0.05")
@@ -129,30 +161,19 @@ class Trial(Instruction):
 @router.post("/try")
 def try_instruction(table_id: int, body: Trial, db: Database) -> dict:
     """Write answers for up to five rows within a budget, without saving them. A null value is left blank in a run."""
-    table = db.get(Table, table_id, populate_existing=True)
-    if table is None:
-        raise HTTPException(404, "Unknown table")
-    ids = list(dict.fromkeys(body.row_ids))
-    rows = db.scalars(select(Row).where(Row.table_id == table_id, Row.id.in_(ids))).all()
-    if len(rows) != len(ids):
-        raise HTTPException(404, "Unknown row")
-    names = dict(
-        db.execute(select(Column.id, Column.name).filter_by(table_id=table_id)).all()
-    )
-    spec = ai_spec(body, table, names.values(), "answer")
-    cells = latest(db, ids, list(names))
+    table, columns, rows = known_values(db, table_id, body.row_ids)
+    spec = ai_spec(body, table, columns, "answer")
     meter = PreviewMeter(db, body.budget)
     meter.column_name, meter.provider = "ai column preview", body.provider
     answers = []
-    for row in sorted(rows, key=lambda r: ids.index(r.id)):
-        found = {names[c]: item.value for c, item in cells.get(row.id, {}).items()}
+    for row_id, values in rows.items():
         try:
-            value = write(spec, {**row.inputs, **found}, meter)
+            value = write(spec, values, meter)
         except Unsupported:
             value = None
         except (ProviderError, CredentialError) as error:
             raise HTTPException(422, str(error)) from None
-        answers.append({"row_id": row.id, "value": value})
+        answers.append({"row_id": row_id, "value": value})
     return {
         "answers": answers,
         "cost": str(meter.cost),

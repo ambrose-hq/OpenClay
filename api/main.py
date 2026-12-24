@@ -8,6 +8,7 @@ from api.auth import authenticate
 from api.auth import router as auth
 from api.blame import router as blame
 from api.builder import router as builder
+from api.calculated_columns import router as calculated_columns
 from api.clay import router as clay
 from api.column_groups import router as column_groups
 from api.column_layout import router as column_layout
@@ -71,6 +72,7 @@ for resource in (
     column_groups,
     column_layout,
     ai_columns,
+    calculated_columns,
     http_columns,
     http_keys,
     companies,

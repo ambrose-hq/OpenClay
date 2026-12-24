@@ -160,6 +160,10 @@ class Synthetic:
                 {"json": {"supported": True, "reason": "Synthetic source check"}}
             )
         n = self.number(prompt)
+        if context.get("task") == "calculation":
+            name = context["columns"][0]
+            made = {"formula": 'JOIN("Sample ", {{' + name + "}})", "value_type": "string"}
+            return Result({"json": made})
         if context.get("task") == "ai_column":
             low = context.get("lowest", 0)
             value = {

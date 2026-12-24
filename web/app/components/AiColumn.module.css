@@ -1,4 +1,4 @@
-/* The instruction on the left, what the model wrote on the right */
+/* Used by AI and calculated columns. The instruction on the left, what the model wrote on the right */
 .split {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -30,6 +30,17 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s4);
   margin-top: var(--s3);
+}
+.form details > .examples {
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 0;
+}
+.examples dt {
+  color: var(--ink-2);
+}
+.examples dd {
+  margin: var(--s1) 0 0;
+  overflow-wrap: anywhere;
 }
 .actions {
   display: flex;

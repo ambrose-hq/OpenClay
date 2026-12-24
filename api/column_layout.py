@@ -70,6 +70,8 @@ def rename(db, table, items, target, name):
             updated["formula"] = ast.unparse(tree)
         if spec.get("source") == "http":
             updated["request"] = renamed(spec["request"], target.name, name)
+        if "calculation" in spec:
+            updated["calculation"] = renamed(spec["calculation"], target.name, name)
         if spec.get("source") == "ai":
             updated["prompt"] = renamed(spec["prompt"], target.name, name)
         key = version(db, updated)

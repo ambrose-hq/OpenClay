@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from api.ai_columns import AIColumn, ai_spec
 from api.auth import Auth, Database
+from api.calculated_columns import CalculatedColumn, calculated_spec
 from api.columns import (
     Contacts,
     Reasoning,
@@ -33,7 +34,10 @@ LIBRARY = Path(__file__).resolve().parents[1] / "recipes"
 
 class Entry(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    definition: Contacts | HttpColumn | AIColumn | Research | Reasoning
+    # A bare name and formula is a yes or no rule, so that type comes first.
+    definition: (
+        Contacts | HttpColumn | AIColumn | Research | Reasoning | CalculatedColumn
+    )
     segments: dict[str, Reasoning] = Field(default_factory=dict, max_length=100)
 
 
@@ -108,6 +112,12 @@ def portable(db, name, digest, params):
             "value_type": spec["value_type"],
             "cost": spec["cost"],
         }
+    if "calculation" in spec:
+        return {
+            "name": name,
+            "formula": spec["calculation"],
+            "value_type": spec["value_type"],
+        }
     if spec.get("source") == "ai":
         return {
             "name": name,
@@ -168,6 +178,9 @@ def install(db, table, recipe):
                 cls = ReasoningColumn
             elif isinstance(body, HttpColumn):
                 spec = http_spec(db, body, table, available)
+                cls = ResearchColumn
+            elif isinstance(body, CalculatedColumn):
+                spec = calculated_spec(body, table, available, body.name)
                 cls = ResearchColumn
             elif isinstance(body, AIColumn):
                 spec = ai_spec(body, table, available, body.name)

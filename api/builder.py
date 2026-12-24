@@ -12,7 +12,14 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.auth import Database
-from api.columns import Contacts, Reasoning, contact_spec, reasoning_spec, research_spec
+from api.columns import (
+    Contacts,
+    Reasoning,
+    Research,
+    contact_spec,
+    reasoning_spec,
+    research_spec,
+)
 from api.recipe_files import Recipe, install
 from api.runs import Money
 from api.scenarios import PreviewMeter
@@ -416,8 +423,10 @@ def validate_proposal(raw):
             spec = reasoning_spec(body, names)
         elif isinstance(body, Contacts):
             spec = contact_spec(body, table)
-        else:
+        elif isinstance(body, Research):
             spec = research_spec(body, table)
+        else:  # The builder was not told about the other kinds.
+            raise ValueError
         graph.add(body.name, *spec.get("depends_on", []))
     graph.prepare()
     return recipe
