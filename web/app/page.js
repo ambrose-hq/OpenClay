@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Account from "./account";
+import AddColumn from "./components/AddColumn";
 import ColumnForm from "./components/ColumnForm";
 import Email from "./components/Email";
 import Grid from "./components/Grid";
@@ -336,12 +337,24 @@ export default function Home() {
             clearError={() => setError("")}
           />
         )}
-        {table && ["Add column", "Simulate"].includes(page) && (
+        {table && page === "Add column" && (
+          <AddColumn
+            key={id}
+            act={act}
+            table={table}
+            tableId={id}
+            save={save}
+            added={async () => {
+              setPage("Grid");
+              await update();
+            }}
+          />
+        )}
+        {table && page === "Simulate" && (
           <ColumnForm
-            key={page}
             table={table}
             save={save}
-            simulate={page === "Simulate"}
+            simulate
             propose={(column, text, accept) =>
               act(
                 async () =>
