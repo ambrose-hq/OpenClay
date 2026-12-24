@@ -176,6 +176,44 @@ def snapshot(db, table_id, reason):
         )
 
 
+def purge_version_rows(db, table_id, ids):
+    """The caller holds the table lock. Lock versions against concurrent restores."""
+    versions = list(
+        db.scalars(
+            select(TableVersion.id)
+            .filter_by(table_id=table_id)
+            .order_by(TableVersion.id)
+            .with_for_update()
+        )
+    )
+    removed = set()
+    if not versions:
+        return removed
+    batches = db.scalars(
+        select(VersionPart)
+        .where(VersionPart.version_id.in_(versions))
+        .execution_options(yield_per=1)
+    )
+    for part in batches:
+        data = part.payload
+        matching = ids.intersection(r["id"] for r in data["rows"])
+        if not matching:
+            continue
+        removed.update(matching)
+        rows = [r for r in data["rows"] if r["id"] not in matching]
+        if rows:
+            part.payload = {
+                "rows": rows,
+                "cells": [c for c in data["cells"] if c["row_id"] not in matching],
+                "proof": [e for e in data["proof"] if e["row_id"] not in matching],
+            }
+        else:
+            db.delete(part)
+        # Bound memory even when many large versions contain the same row.
+        db.flush()
+    return removed
+
+
 @event.listens_for(Session, "before_flush")
 def recipe_changes(db, flush_context, instances):
     # All recipe editors share this boundary, including multi-answer columns.

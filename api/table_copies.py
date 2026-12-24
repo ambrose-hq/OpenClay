@@ -4,7 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from api.auth import Database
 from api.columns import editable
@@ -54,6 +54,19 @@ def table_versions(table_id: int, db: Database, page: Paging):
         .order_by(TableVersion.id.desc())
     )
     return page.trim(db.scalars(page.query(query)).all())
+
+
+@router.delete("/versions/{version_id}", status_code=204)
+def delete_table_version(table_id: int, version_id: int, db: Database):
+    """Permanently remove one saved version and its stored data."""
+    removed = db.scalar(
+        delete(TableVersion)
+        .where(TableVersion.table_id == table_id, TableVersion.id == version_id)
+        .returning(TableVersion.id)
+    )
+    if removed is None:
+        raise HTTPException(404, "Unknown table version")
+    db.commit()
 
 
 @router.post(

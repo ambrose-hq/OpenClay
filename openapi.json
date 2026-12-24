@@ -1129,6 +1129,30 @@
         "title": "Created",
         "type": "object"
       },
+      "DeleteRows": {
+        "additionalProperties": false,
+        "properties": {
+          "permanent": {
+            "default": false,
+            "title": "Permanent",
+            "type": "boolean"
+          },
+          "row_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Row Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "row_ids"
+        ],
+        "title": "DeleteRows",
+        "type": "object"
+      },
       "DeliveryInfo": {
         "properties": {
           "attempts": {
@@ -4644,25 +4668,6 @@
           }
         },
         "title": "Selection",
-        "type": "object"
-      },
-      "SelectionRows": {
-        "additionalProperties": false,
-        "properties": {
-          "row_ids": {
-            "items": {
-              "type": "integer"
-            },
-            "maxItems": 500,
-            "minItems": 1,
-            "title": "Row Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "row_ids"
-        ],
-        "title": "SelectionRows",
         "type": "object"
       },
       "SendItems": {
@@ -21551,7 +21556,7 @@
     },
     "/v1/tables/{table_id}/rows/delete": {
       "post": {
-        "description": "Delete selected rows and their local history without forgetting company facts.",
+        "description": "Delete rows with undo by default. Permanent deletion also removes their answers and proof from this table's versions.",
         "operationId": "delete_rows",
         "parameters": [
           {
@@ -21578,7 +21583,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SelectionRows"
+                "$ref": "#/components/schemas/DeleteRows"
               }
             }
           },
@@ -23809,6 +23814,123 @@
           }
         ],
         "summary": "Table versions"
+      }
+    },
+    "/v1/tables/{table_id}/versions/{version_id}": {
+      "delete": {
+        "description": "Permanently remove one saved version and its stored data.",
+        "operationId": "delete_table_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional for access keys. Retry an identical write within 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete table version"
       }
     },
     "/v1/tables/{table_id}/versions/{version_id}/restore": {

@@ -21,3 +21,18 @@ It never queues work. Corrections are pinned without their previous history.
 Copies and restored tables have no active schedules, incoming tokens, automatic
 runs, Google Sheets links, CRM connections or outbound messages. Input values
 such as a CRM record ID remain ordinary data.
+
+## Removing saved data
+
+DELETE `/v1/tables/{id}/versions/{version_id}` permanently deletes just that
+version and its stored data. Success returns 204. The current table and
+other versions stay intact.
+
+POST `/v1/tables/{id}/rows/delete` with `{"row_ids":[42],"permanent":true}`
+to delete the selected rows without an undo snapshot and remove their inputs,
+answers and proof from all retained versions of this table. The original row ID
+also works after a normal deletion if a version still contains it. An unknown
+ID rejects the whole request. Omitting `permanent` keeps the usual undo option.
+
+This operation is scoped to that table and those row IDs. Separately copied
+or restored tables, other rows and shared company facts have their own data.

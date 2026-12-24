@@ -181,3 +181,78 @@ def test_copy_preserves_lookup_and_saved_condition(client, db):
     assert client.get(base(other) + "/columns").json()[-1]["run_if"] == "{{fit}}"
     assert not client.get(base(other)).json()["rows"][0]["outdated"]
     assert run(client, db, other)["skipped"] == 3
+
+
+def test_delete_one_version_is_scoped_and_removes_its_parts(client, db, hosted):  # noqa: F811
+    _, owner = account(db, "alice")
+    _, stranger = account(db, "bob")
+    client.headers.update(owner)
+    t, root, ids = make(client, db)
+    for rid in ids[:2]:
+        assert client.post(root + "/delete", json={"row_ids": [rid]}).is_success
+    versions = client.get(base(t) + "/versions").json()
+    vid = versions[0]["id"]
+    url = base(t) + f"/versions/{vid}"
+    assert client.delete(url, headers=stranger).status_code == 404
+    assert client.delete(base(imported(client)) + f"/versions/{vid}").status_code == 404
+    assert client.delete(url).status_code == 204
+    assert client.delete(url).status_code == 404
+    assert not db.scalar(select(VersionPart.version_id).filter_by(version_id=vid))
+    assert client.post(url + "/restore", json={"name": "gone"}).status_code == 404
+    assert client.get(base(t) + "/versions").json() == versions[1:]
+    assert len(client.get(base(restore(client, t))).json()["rows"]) == 5
+    assert len(client.get(base(t)).json()["rows"]) == 3
+
+
+def test_permanent_deletion_removes_data_from_every_version(client, db):
+    from test_research import add
+
+    t, root, ids = make(client, db)
+    add(client, t, source="input", input_field="count")
+    assert run(client, db, t)["done"] == 5
+    path = root + "/delete"
+    for rid in [ids[4], ids[1]]:
+        assert client.post(path, json={"row_ids": [rid]}).is_success
+    versions = client.get(base(t) + "/versions").json()
+    assert len(versions) == 2
+    assert len(client.get(base(restore(client, t))).json()["rows"]) == 4
+    # Erase a live row plus one already deleted with undo.
+    erased = {ids[0], ids[1]}
+    result = client.post(path, json={"row_ids": sorted(erased), "permanent": True})
+    assert result.is_success, result.text
+    assert client.get(base(t) + "/versions").json() == versions
+    assert len(client.get(base(t)).json()["rows"]) == 2
+    for payload in db.scalars(select(VersionPart.payload)):
+        assert erased.isdisjoint(r["id"] for r in payload["rows"])
+        for key in ("cells", "proof"):
+            assert payload[key] and erased.isdisjoint(r["row_id"] for r in payload[key])
+        assert "London" not in str(payload)
+    for index, total in enumerate((2, 3)):
+        other = restore(client, t, index)
+        rows = client.get(base(other)).json()["rows"]
+        assert len(rows) == total and all(
+            r["inputs"]["id"] not in ("A", "B") for r in rows
+        )
+        assert run(client, db, other)["skipped"] == total
+
+
+def test_permanent_removal_is_atomic_and_explicit(client, db, hosted):  # noqa: F811
+    _, owner = account(db, "alice")
+    _, other = account(db, "other")
+    client.headers.update(owner)
+    t, _, fit, _ = setup(client)
+    rid = client.get(base(t)).json()["rows"][0]["id"]
+    assert client.delete(
+        base(t) + f"/columns/{fit['id']}", params={"confirm": "fit"}
+    ).is_success
+    url = base(t) + "/rows/delete"
+    body = {"row_ids": [rid], "permanent": True}
+    assert client.post(url, json=body, headers=other).status_code == 404
+    assert client.post(url, json={**body, "permanent": "yes"}).status_code == 422
+    assert (
+        client.post(url, json={**body, "row_ids": [rid, rid + 999]}).status_code == 404
+    )
+    assert len(client.get(base(restore(client, t))).json()["rows"]) == 1
+    assert client.post(url, json=body).is_success
+    assert not db.scalar(select(VersionPart.version_id))
+    assert client.get(base(restore(client, t))).json()["rows"] == []
