@@ -41,6 +41,28 @@ test("lists rows with problems first, so repeats do not bury them", () => {
   );
 });
 
+test("shows pasted text instead of line numbers", () => {
+  assert.deepEqual(
+    skippedRows({
+      duplicate_lines: [3],
+      invalid_rows: [
+        { line: 4, reason: "invalid domain" },
+        { line: 5, reason: "missing or oversized key" },
+      ],
+      pasted: ["acme.example", "www.acme.example", "acme", "x".repeat(2000)],
+    }),
+    [
+      { line: 4, typed: "acme", text: "Not a valid website address" },
+      {
+        line: 5,
+        typed: "x".repeat(2000),
+        text: "Not a valid website address",
+      },
+      { line: 3, typed: "www.acme.example", text: "Already in this list" },
+    ],
+  );
+});
+
 test("sums up an import", () => {
   const report = (inserted, repeats, problems) => ({
     inserted,

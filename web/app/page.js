@@ -11,7 +11,7 @@ import Note from "./components/Note";
 import Reports from "./components/Reports";
 import Scenario from "./components/Scenario";
 import Schedule from "./components/Schedule";
-import Upload from "./components/Upload";
+import StartList from "./components/StartList";
 import api from "./lib/api";
 import { explain } from "./lib/errors";
 import { money } from "./lib/format";
@@ -71,7 +71,7 @@ export default function Home() {
     setTables(list);
     setId(selected || "");
     setTable(data);
-    setPage(selected ? "Grid" : "Import");
+    setPage(selected ? "Grid" : "Start a list");
     setReport(imported);
     setResults([]);
     setBudget(String(Number(data?.run?.budget ?? 0)));
@@ -160,7 +160,7 @@ export default function Home() {
         <nav>
           {[
             ...(id ? ["Grid", "Add column", "Simulate", ...MORE] : []),
-            "Import",
+            "Start a list",
             "Keys",
           ].map((p) => (
             <button
@@ -327,12 +327,13 @@ export default function Home() {
         {page === "Keys" && (
           <Keys act={act} keys={keys} refresh={refreshKeys} />
         )}
-        {page === "Import" && (
-          <Upload
+        {page === "Start a list" && (
+          <StartList
             act={act}
             table={table}
             tableId={id}
             imported={(result) => open(result.table_id, result)}
+            clearError={() => setError("")}
           />
         )}
         {table && ["Add column", "Simulate"].includes(page) && (

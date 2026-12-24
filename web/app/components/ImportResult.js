@@ -25,16 +25,18 @@ export default function ImportResult({ report, close }) {
       </button>
       {!!skipped.length && (
         <div style={{ flexBasis: "100%" }}>
-          Skipped rows, by line number in your file. The header is line 1.
+          {report.pasted
+            ? "Skipped, as you typed them:"
+            : "Skipped rows, by line number in your file. The header is line 1."}
           <ul
             ref={list}
             tabIndex={-1}
             aria-label="Skipped rows"
             style={{ margin: "6px 0" }}
           >
-            {skipped.slice(0, limit).map(({ line, text }, i) => (
+            {skipped.slice(0, limit).map(({ line, typed, text }, i) => (
               <li key={i}>
-                Line {line.toLocaleString("en-US")}: {text}
+                {typed ?? "Line " + line.toLocaleString("en-US")}: {text}
               </li>
             ))}
           </ul>

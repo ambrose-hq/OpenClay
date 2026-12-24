@@ -25,7 +25,8 @@ configuration on a trusted local machine.
 
 ## Try the sample
 
-1. Choose **Import** and select [companies.csv](samples/companies.csv).
+1. Choose **Start a list**, then **Upload a CSV**, and select
+   [companies.csv](samples/companies.csv).
    Each company has a synthetic Count for testing. These values do not describe
    actual employee numbers. Keep the default field names and choose Domain as the
    domain key. Click **Import rows**. You should see 50 rows.
@@ -36,10 +37,10 @@ configuration on a trusted local machine.
    click any result for its value, source, quote, cost and past results.
 5. In **Simulate**, select `fit`. Enter `at least 500 employees` and choose
    **Suggest formula**, or enter `employees >= 500` directly. Check the formula,
-   name the scenario Large, and choose **Confirm and preview**.
+   name the scenario Large, and choose **Preview**.
    Expect 40 qualified before and 25 after, with 25 kept, 15 dropped and zero new.
 6. Review the dropped companies. Make another preview and select both scenarios to
-   compare them. Choose **Apply to all**, return to **Grid** and click **Export CSV**.
+   compare them. Choose **Apply to all rows**, return to **Grid** and click **Export CSV**.
    To undo, reopen the applied scenario before making other changes.
 
 A preview uses direct research columns. A model judgement can replay stored facts
