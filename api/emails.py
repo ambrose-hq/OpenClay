@@ -498,7 +498,9 @@ def add_opt_out(body: EmailAddress, db: Database):
     return db.scalar(select(OptOut).filter_by(address=body.email))
 
 
-@router.delete("/opt-outs/{opt_out_id}", status_code=204)
+@router.delete(
+    "/opt-outs/{opt_out_id}", status_code=204, dependencies=[Depends(manage)]
+)
 def remove_opt_out(opt_out_id: int, db: Database):
     row = db.get(OptOut, opt_out_id, populate_existing=True)
     if row is None:

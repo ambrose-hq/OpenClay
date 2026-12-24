@@ -7,7 +7,7 @@ create the rest.
     HUBSPOT_TOKEN=... python -m integrations.hubspot --table-id 1 \
         --mapping '{"employees": "numberofemployees", "fit": "openclay_fit"}' --only fit
 
-The token is a HubSpot private app token with the crm.objects.companies read and
+The token is a HubSpot service key with the crm.objects.companies read and
 write scopes, plus crm.schemas.companies.write for --create-properties.
 """
 
@@ -185,7 +185,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     token = os.getenv("HUBSPOT_TOKEN")
     if not token:
-        parser.exit(1, "Set HUBSPOT_TOKEN to a HubSpot private app token\n")
+        parser.exit(1, "Set HUBSPOT_TOKEN to a HubSpot service key\n")
     grid = actions.request("GET", f"/tables/{args.table_id}")
     try:
         result = push(HubSpot(token), grid, args.mapping, args.domain_field,

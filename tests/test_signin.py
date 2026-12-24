@@ -23,6 +23,8 @@ def browser(client, monkeypatch):
     monkeypatch.setenv("OPENCLAY_SIGNUP_EMAILS", "*")
     monkeypatch.setenv("OPENCLAY_GOOGLE_CLIENT_ID", "test-client")
     monkeypatch.setenv("OPENCLAY_GOOGLE_CLIENT_SECRET", "test-secret")
+    for name in ("HOST", "FROM", "USER", "PASSWORD"):
+        monkeypatch.setenv("OPENCLAY_SMTP_" + name, "test")
     with TestClient(
         app, base_url=ORIGIN, headers={"Origin": ORIGIN}, follow_redirects=False
     ) as b:
@@ -231,7 +233,7 @@ def test_google_id_token(browser, monkeypatch, bad):
     assert browser.get("/v1/me").status_code == (401 if bad else 200)
 
 
-def test_smtp_errors_are_private(browser, monkeypatch):
+def test_smtp_errors_are_private(browser, db, monkeypatch, caplog):
     import smtplib
 
     for name, value in {
@@ -247,7 +249,12 @@ def test_smtp_errors_are_private(browser, monkeypatch):
 
     monkeypatch.setattr(smtplib, "SMTP_SSL", fail)
     r = browser.post(MAGIC, json={"email": "test@example.org"})
-    assert r.status_code == 503 and "secret-test-only" not in r.text
+    assert r.status_code == 202
+    assert "could not be sent" in caplog.text and "test@" not in caplog.text
+    _, owner = account(db, "inviter")
+    r = browser.post("/v1/invites", json={"email": "a@example.org"}, headers=owner)
+    assert r.status_code == 503
+    assert "secret-test-only" not in r.text + caplog.text
 
 
 def test_revoked_inviter_cannot_grant_access(browser, db, mails):
@@ -296,6 +303,27 @@ def test_signup_is_invite_only(browser, db, mails, monkeypatch):
     _, owner = account(db, "lead")
     body = request_link(browser, mails, "new@example.org", "/v1/invites", headers=owner)
     assert browser.post(CONFIRM, json=body).json()["role"] == "member"
+
+
+def test_sign_in_reply_never_shows_who_has_an_account(browser, db, monkeypatch):
+    """The lookup and the email come after the reply, which is the same for everyone."""
+    from fastapi import HTTPException
+
+    monkeypatch.delenv("OPENCLAY_SIGNUP_EMAILS")
+    account(db, "member", "member")
+    sent = []
+
+    def fail(email, *_):
+        sent.append(email)
+        raise HTTPException(503, "Email delivery unavailable")
+
+    monkeypatch.setattr("api.signin.send_link", fail)
+    replies = [
+        browser.post(MAGIC, json={"email": f"{name}@example.org"})
+        for name in ("stranger", "member")
+    ]
+    assert sent == ["member@example.org"]
+    assert {(r.status_code, r.text) for r in replies} == {(202, '{"status":"accepted"}')}
 
 
 def test_google_signup_is_invite_only(browser, db, monkeypatch):
