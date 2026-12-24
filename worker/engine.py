@@ -56,6 +56,7 @@ class Meter(ProviderMode):
     start_cost = Decimal(0)  # Receipts from an earlier attempt belong to this cell too.
 
     def __init__(self, db, run, job):
+        self.daily_required = None
         self.memory = None
         self.refresh_before = run.scope.get("refresh_before")
         self.test_mode = run.scope.get("test_mode", False)
@@ -110,11 +111,15 @@ class Meter(ProviderMode):
                 if run.status != "running":
                     raise Pause("stopped")
                 outstanding = reserved(ledger, run.id)
+                if self.cost + ceiling > self.limit:
+                    raise Pause("budget")
                 if (
-                    self.cost + ceiling > self.limit
-                    or Decimal(run.checkpoint["spent"]) + outstanding + ceiling
+                    Decimal(run.checkpoint["spent"]) + outstanding + ceiling
                     > run.budget
                 ):
+                    if run.scope.get("automatic"):
+                        self.daily_required = ceiling
+                        raise Pause("daily budget")
                     raise Pause("budget")
                 try:
                     charge = reserve(
@@ -127,6 +132,7 @@ class Meter(ProviderMode):
                         run.table_id if run.scope.get("automatic") else None,
                     )
                 except DailyLimit:
+                    self.daily_required = ceiling
                     raise Pause("daily budget") from None
                 except MonthlyLimit:
                     raise Pause("monthly cap") from None
@@ -429,7 +435,9 @@ def process_job(db, job, execute):
         job.status = "unsupported"
     except (ProviderError, CredentialError, KeyError, TypeError, ValueError):
         job.status = "failed"
-    return finish(db, run, job, meter.cost, pause, meter.memory is not None)
+    return finish(
+        db, run, job, meter.cost, pause, meter.memory is not None, meter.daily_required
+    )
 
 
 def free(spec):
@@ -441,13 +449,15 @@ def free(spec):
     )
 
 
-def finish(db, run, job, cost, pause=None, memory_hit=False):
+def finish(db, run, job, cost, pause=None, memory_hit=False, daily_required=None):
     """Count one finished job towards its run, or pause the run."""
     db.flush()
     db.refresh(run, with_for_update={"key_share": True})
     state = run.checkpoint.copy()
     state["reserved"] = str(reserved(db, run.id))
     if pause:
+        if daily_required and run.status == "running":
+            state["daily_required"] = str(daily_required)
         end_run(db, run, state, pause_reason=pause)
         run.checkpoint = state
         return True

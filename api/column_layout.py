@@ -196,7 +196,9 @@ def dependencies(db, table_id, column_id):
             .order_by(Table.id, Column.id)
         )
     ]
+    automatic = db.get(Table, table_id).auto_settings
     return col, {
+        "auto_run": bool(automatic and column_id in automatic["column_ids"]),
         "columns": names,
         "views": views,
         "scheduled": scheduled,
@@ -221,6 +223,8 @@ def delete_column(table_id: int, column_id: int, confirm: str, db: Database):
             f"lookup {item['table_name']}.{item['column_name']}"
             for item in refs["lookups"]
         )
+        if refs["auto_run"]:
+            blockers.append("auto-run")
         if refs["scheduled"]:
             blockers.append("schedule")
         raise HTTPException(409, "Still used by " + ", ".join(blockers))

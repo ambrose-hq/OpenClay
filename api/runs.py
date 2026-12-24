@@ -229,7 +229,14 @@ def control(
     run = db.get(Run, run_id, with_for_update={"key_share": True})
     if not run:
         raise HTTPException(404, "Unknown run")
-    if action == "stop" and run.status == "running":
+    if action == "stop" and (
+        run.status == "running"
+        or (
+            run.status == "paused"
+            and run.scope.get("automatic")
+            and run.checkpoint.get("reason") == "daily budget"
+        )
+    ):
         run.status = "stopped"
     elif action == "resume" and run.status in ("stopped", "paused"):
         db.get(Table, run.table_id, with_for_update={"key_share": True})
