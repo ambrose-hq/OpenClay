@@ -144,7 +144,7 @@ def condition(rule, value, result):
         left, right = func.lower(value), str(rule.value).lower()
     return {
         "eq": left == right,
-        "ne": left != right,
+        "ne": (left != right) & func.nullif(func.btrim(value), "").is_not(None),
         "gt": left > right,
         "gte": left >= right,
         "lt": left < right,
