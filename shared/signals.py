@@ -114,9 +114,10 @@ def baseline(db, current, kind, proof, identity, month):
             continue
         if kind in {"news", "hiring"} and old.source_url == proof.source_url:
             return None
-        if (
-            fact(kind, old.value) == identity
-            and (event_date(old.quote) or "")[:7] == month
+        seen = (event_date(old.quote) or "")[:7]
+        # A report without a date can be about the same event.
+        if fact(kind, old.value) == identity and (
+            not seen or not month or seen == month
         ):
             return None
         if previous is None:

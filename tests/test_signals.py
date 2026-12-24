@@ -249,3 +249,37 @@ def test_resurfacing_baseline_and_reworded_article(
         assert work_one(db)
         db.commit()
     assert len(client.get(root + "/alerts").json()) == count
+
+
+@pytest.mark.parametrize("first, expected", [("$5M Series A", 0), ("$1M seed", 1)])
+def test_a_date_found_later_is_the_same_round(client, db, monkeypatch, first, expected):
+    from shared.models import Workspace
+
+    db.get(Workspace, 1).test_mode = True
+    db.commit()
+    t = imported(client)
+    col = add(client, t, value_type="string", prompt="Latest round").json()["id"]
+    answers = iter(
+        [
+            (first, "No date"),
+            ("$5M Series A", "No date"),
+            ("$5M Series A", "Raised on May 1, 2026"),
+            ("Raised USD 5 million", "No date"),
+        ]
+    )
+
+    def collect(*args):
+        value, quote = next(answers)
+        return value, "https://example.org/news", quote, "serper"
+
+    monkeypatch.setattr("worker.research.collect", collect)
+    root = f"/v1/tables/{t}"
+    body = {**OPTIONS, "signals": [{"kind": "funding", "column_id": col}]}
+    due = datetime.fromisoformat(
+        client.put(root + "/schedule", json=body).json()["next_run"]
+    )
+    for day in range(4):
+        assert tick(db, due + timedelta(days=day, seconds=1))
+        assert work_one(db)
+        db.commit()
+    assert len(client.get(root + "/alerts").json()) == expected
