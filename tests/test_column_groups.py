@@ -92,3 +92,19 @@ def test_contacts_and_default_mapping(client):
         client.get(f"/v1/tables/{target}/recipe").text
         == client.get(f"/v1/tables/{source}/recipe").text
     )
+
+
+def test_group_rejects_http_even_as_dependency(client):
+    from test_http_column import add as http
+
+    source = imported(client)
+    assert http(client, source).status_code == 201
+    formula = client.post(
+        f"/v1/tables/{source}/reasoning",
+        json={"name": "large", "formula": "staff > 100"},
+    ).json()
+    result = client.post(
+        groups(source), json={"name": "External", "column_ids": [formula["id"]]}
+    )
+    assert result.status_code == 422
+    assert client.get(ROOT).json() == []
