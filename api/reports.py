@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from api.auth import Database, Owner
 from api.columns import editable
+from api.grid import rejected
 from shared.auth import digest
 from shared.credentials import SEARCHERS
 from shared.domains import normalize_domain
@@ -76,6 +77,11 @@ def snapshot(db, table, body):
         )
         .order_by(Row.id)
     ).all()
+    # Never tell a client that a company qualifies on proof the checker rejected.
+    weak = rejected(db, table.id)
+    proven = [item for item in rows if weak.isdisjoint(item[1])]
+    left_out = len(rows) - len(proven)
+    rows = proven
     ids = {i for _, refs, _ in rows for i in refs}
     evidence = {
         e.id: e
@@ -108,21 +114,22 @@ def snapshot(db, table, body):
                 "sources": sources or ["Account review"],
             }
         )
-    return accounts
+    return accounts, left_out
 
 
 @router.post("", status_code=201)
 def publish_report(
     table_id: int, body: Publish, db: Database, owner: Owner, response: Response
 ) -> dict:
-    """Publish a read-only snapshot of qualifying accounts. Only the owner receives the new link."""
+    """Publish a read-only snapshot of qualifying accounts, without those whose proof the checker rejected. Only the owner receives the new link."""
     table = editable(db, table_id)
+    accounts, left_out = snapshot(db, table, body)
     token = secrets.token_urlsafe(32)
     report = ClientReport(
         table_id=table_id,
         digest=digest(token),
         expires_at=datetime.now(UTC) + timedelta(hours=body.expires_in_hours),
-        accounts=snapshot(db, table, body),
+        accounts=accounts,
     )
     db.add(report)
     db.flush()
@@ -131,7 +138,8 @@ def publish_report(
         "id": report.id,
         "link": "/report#" + token,
         "expires_at": report.expires_at,
-        "count": len(report.accounts),
+        "count": len(accounts),
+        "left_out": left_out,
     }
     db.commit()
     return result

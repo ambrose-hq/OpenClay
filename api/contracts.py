@@ -80,6 +80,7 @@ class GridRow(BaseModel):
     outdated: list[int] = []
     tags: list[str]
     values: dict
+    weak: list[int] = []
 
 
 class Grid(BaseModel):

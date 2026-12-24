@@ -123,7 +123,12 @@ function Write({ table, tableId, act, limit, sent }) {
   );
   const choices = [
     ["all", "Every row"],
-    ...yesNoColumns(table).map((c) => ["yes:" + c.id, `Where ${c.name} is yes`]),
+    ...yesNoColumns(table).flatMap((c) => [
+      ["yes:" + c.id, `Where ${c.name} is yes`],
+      ...(chooseRows(table, "weak:" + c.id).length
+        ? [["weak:" + c.id, `Where ${c.name} is yes, but the proof is weak`]]
+        : []),
+    ]),
     ...[...new Set(table.rows.flatMap((row) => row.tags))].map((tag) => [
       "tag:" + tag,
       `Segment ${tag}`,

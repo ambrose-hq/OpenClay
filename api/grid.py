@@ -48,6 +48,17 @@ def read_grid(table_id: int, db: Database, page: Paging):
     return grid(table_id, db, page)
 
 
+def rejected(db, table_id, rows=None):
+    """Return the ids of proof the checker rejected. Joining it to the cells here
+    makes a very slow plan just after a large import."""
+    query = select(Evidence.id).where(
+        Evidence.table_id == table_id, Evidence.verification["flagged"].as_boolean()
+    )
+    if rows is not None:
+        query = query.where(Evidence.row_id.in_(rows))
+    return set(db.scalars(query))
+
+
 def grid(table_id: int, db: Database, page=None):
     table = db.get(Table, table_id, populate_existing=True)
     if not table:
@@ -91,13 +102,15 @@ def grid(table_id: int, db: Database, page=None):
         row_filter = Cell.row_id.in_(rows)
     elif page and page.offset:
         row_filter = Cell.row_id >= items[0].id if items else False
-    for row, col, value, result, kind in db.execute(
+    weak = rejected(db, table_id, rows if page and page.limit else None)
+    for row, col, value, result, kind, proof in db.execute(
         select(
             Cell.row_id,
             Cell.column_id,
             CellRun.value,
             CellRun.id,
             CellRun.change["kind"].astext,
+            CellRun.evidence_ids,
         )
         .join(CellRun, Cell.latest_run_id == CellRun.id)
         .where(
@@ -107,6 +120,8 @@ def grid(table_id: int, db: Database, page=None):
     ):
         rows[row]["values"][col] = value
         live.setdefault(row, {})[col] = (result, kind)
+        if not weak.isdisjoint(proof):
+            rows[row].setdefault("weak", []).append(col)
     for row, cols in outdated(db, table_id, items, live).items():
         rows[row]["outdated"] = cols
     run = db.scalar(

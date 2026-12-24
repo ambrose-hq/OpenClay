@@ -1273,6 +1273,14 @@
             "additionalProperties": true,
             "title": "Values",
             "type": "object"
+          },
+          "weak": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Weak",
+            "type": "array"
           }
         },
         "required": [
@@ -14754,7 +14762,7 @@
         "summary": "List reports"
       },
       "post": {
-        "description": "Publish a read-only snapshot of qualifying accounts. Only the owner receives the new link.",
+        "description": "Publish a read-only snapshot of qualifying accounts, without those whose proof the checker rejected. Only the owner receives the new link.",
         "operationId": "publish_report",
         "parameters": [
           {
