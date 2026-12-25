@@ -1,0 +1,65 @@
+/* Cards to choose from, above the form for the chosen one */
+.choose {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: none;
+  padding-bottom: var(--s2);
+}
+.ways {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+}
+.ways label {
+  align-items: start;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  transition:
+    background-color var(--fast),
+    border-color var(--fast);
+}
+.ways label:hover {
+  border-color: var(--ink);
+}
+.ways label:has(:checked) {
+  border-color: var(--ink);
+  background: var(--field);
+}
+.ways label:has(:focus-visible) {
+  outline: 2px solid var(--pen);
+  outline-offset: 2px;
+}
+.ways input {
+  margin-top: var(--s1);
+}
+.ways input:focus-visible {
+  outline: 0;
+}
+.ways b {
+  font-weight: var(--w-mid);
+}
+.ways small {
+  display: block;
+  color: var(--ink-2);
+}
+@media (max-width: 60rem) {
+  .ways {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* On a phone only the chosen card says more, so the form stays close. */
+@media (max-width: 40rem) {
+  .ways {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+  }
+  .ways label:not(:has(:checked)) small {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .ways label:has(:checked) {
+    border-width: 3px;
+  }
+}

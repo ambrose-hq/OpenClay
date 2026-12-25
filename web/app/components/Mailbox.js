@@ -14,7 +14,7 @@ export default function Mailbox({ act, mailbox, changed }) {
     });
   };
   return (
-    <>
+    <div className={mailbox ? undefined : styles.split}>
       <form
         className={styles.form}
         onSubmit={(e) => {
@@ -205,7 +205,26 @@ export default function Mailbox({ act, mailbox, changed }) {
         </div>
       )}
       {mailbox && <OptOuts act={act} />}
-    </>
+      {!mailbox && (
+        <div>
+          <h3>How sending works</h3>
+          <ol className={styles.steps}>
+            <li>
+              <b>Connect your mailbox.</b> Emails go out from your own address,
+              and replies come back to it.
+            </li>
+            <li>
+              <b>Write one email.</b> Add details from the table, such as the
+              company name, and follow-ups if you want them.
+            </li>
+            <li>
+              <b>Read each one, then approve.</b> Nothing is sent before that.
+              Follow-ups stop when someone replies or unsubscribes.
+            </li>
+          </ol>
+        </div>
+      )}
+    </div>
   );
 }
 

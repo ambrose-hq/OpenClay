@@ -1,8 +1,17 @@
 import { useState } from "react";
+import Choose from "./Choose";
 import ClayImport from "./ClayImport";
 import CrmImport from "./CrmImport";
 import PasteList from "./PasteList";
 import Upload from "./Upload";
+
+const ABOUT = {
+  "Upload a CSV": "A file from a spreadsheet or another tool.",
+  "Google Sheets": "Reads a sheet from its share link.",
+  "Bring a Clay export": "Your Clay table, with the answers already in it.",
+  "Paste websites": "A list of website addresses is enough.",
+  "HubSpot or Salesforce": "Copies the companies. Nothing in your CRM changes.",
+};
 
 export default function StartList({
   act,
@@ -52,32 +61,18 @@ export default function StartList({
   };
   return (
     <section>
-      {/* Enter on a choice would otherwise submit this form and reload the page. */}
-      <form onSubmit={(e) => e.preventDefault()}>
-        <h2>Start a list</h2>
-        <p>
-          Bring in the companies you want to research. Nothing runs until you
-          start it.
-        </p>
-        <fieldset>
-          <legend>How do you want to start?</legend>
-          {Object.keys(ways).map((name) => (
-            <label key={name}>
-              <input
-                type="radio"
-                name="way"
-                checked={name === way}
-                onChange={() => {
-                  setWay(name);
-                  // An error from one form says nothing about the next.
-                  clearError();
-                }}
-              />
-              {name}
-            </label>
-          ))}
-        </fieldset>
-      </form>
+      <Choose
+        title="Start a list"
+        text="Bring in the companies you want to research. Nothing runs until you start it."
+        legend="How do you want to start?"
+        ways={Object.entries(ABOUT)}
+        way={way}
+        pick={(name) => {
+          setWay(name);
+          // An error from one form says nothing about the next.
+          clearError();
+        }}
+      />
       {/* Hidden, not removed, so switching keeps what was entered. */}
       {Object.entries(ways).map(([name, form]) => (
         <div key={name} hidden={name !== way}>

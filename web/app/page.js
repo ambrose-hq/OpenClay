@@ -148,6 +148,7 @@ export default function Home() {
       table && { ...table, columns: table.columns.filter((c) => !c.hidden) },
     [table],
   );
+  const rules = table?.columns.some((c) => c.kind === "reasoning");
   const hidden = table ? table.columns.length - shown.columns.length : 0;
   const outdatedCount = outdated.reduce((n, row) => n + row.outdated.length, 0);
   function control(action) {
@@ -482,7 +483,19 @@ export default function Home() {
             }}
           />
         )}
-        {table && page === "Simulate" && (
+        {table && page === "Simulate" && !rules && (
+          <div className="empty">
+            <h2>Simulate a change</h2>
+            <p>
+              Simulate shows which companies join or drop out when you change a
+              yes or no rule. This table has no rule yet, so add one first.
+            </p>
+            <button className="primary" onClick={() => visit("Add column")}>
+              Add a column
+            </button>
+          </div>
+        )}
+        {table && page === "Simulate" && rules && (
           <ColumnForm
             table={table}
             save={save}
@@ -527,6 +540,17 @@ export default function Home() {
                 ))}
                 <button>View or compare</button>
               </form>
+            )}
+            {rules && !results.length && !table.scenarios.length && (
+              <div className="empty">
+                <h3>Try a different rule before you use it</h3>
+                <p>
+                  Write a rule, such as “at least 500 employees”, and choose
+                  Preview. You see which companies would join, drop out or stay.
+                  It reuses the facts you already have, and the table changes
+                  only when you apply it.
+                </p>
+              </div>
             )}
             <div className="compare">
               {results.map((r) => (
