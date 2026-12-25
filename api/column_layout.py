@@ -64,6 +64,7 @@ def list_columns(table_id: int, db: Database, page: Paging):
             "run_if": c.run_if,
             "segments": [r["segment"] for r in c.segment_rules],
             "source": recipe_spec(db, c.recipe_version_hash).get("source"),
+            "reads": reads(db, c),
             "definition": definition(db, c),
         }
         for c in page.trim(items)
@@ -75,6 +76,19 @@ def definition(db, column):
         return portable(db, column.name, column.recipe_version_hash, column.params)
     except HTTPException:  # An early kind of column that recipes cannot hold.
         return None
+
+
+def reads(db, column):
+    versions = {r["recipe_version_hash"] for r in column.segment_rules}
+    specs = [recipe_spec(db, v) for v in {column.recipe_version_hash, *versions}]
+    return sorted(
+        {
+            name
+            for spec in specs
+            for key in ("inputs", "depends_on")
+            for name in spec.get(key) or []
+        }
+    )
 
 
 def references(db, items, target):

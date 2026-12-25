@@ -9,6 +9,7 @@ import RunWhen from "./RunWhen";
 import SendList from "./SendList";
 import styles from "./Tools.module.css";
 import WebColumn from "./WebColumn";
+import Workflow from "./Workflow";
 
 const FORMS = {
   ai: AiColumn,
@@ -304,8 +305,10 @@ export default function Columns({
   changed,
   openTable,
   back,
+  asWorkflow,
 }) {
   const base = `/v1/tables/${tableId}/columns`;
+  const [workflow, setWorkflow] = useState(asWorkflow);
   const [columns, setColumns] = useState();
   const [open, setOpen] = useState(null);
   const [said, setSaid] = useState("");
@@ -343,16 +346,44 @@ export default function Columns({
   return (
     <section>
       <h2>Columns in {table.name}</h2>
-      <p className={styles.quiet}>
-        A hidden column still works and is still exported.
-      </p>
+      <div className={styles.views} role="group" aria-label="Show columns as">
+        {["List", "Workflow"].map((name, i) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={workflow === !!i}
+            onClick={() => setWorkflow(!!i)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {!workflow && (
+        <p className={styles.quiet}>
+          A hidden column still works and is still exported.
+        </p>
+      )}
       {said && (
         <p className="notice" role="status">
           {said}
         </p>
       )}
-      {columns && !columns.length && <p>This table has no columns yet.</p>}
-      <ol className={styles.list}>
+      {workflow && columns && (
+        <Workflow
+          act={act}
+          table={table}
+          tableId={tableId}
+          columns={columns}
+          open={(id) => {
+            setSaid("");
+            setOpen(id);
+          }}
+        />
+      )}
+      {!workflow && columns && !columns.length && (
+        <p>This table has no columns yet.</p>
+      )}
+      <ol className={styles.list} hidden={workflow}>
         {columns?.map((column, i) => (
           <li key={column.id}>
             <div>
