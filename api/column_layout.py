@@ -14,7 +14,7 @@ from api.paging import Paging
 from api.recipe_files import portable
 from api.table_history import clear_history
 from shared.http_column import renamed
-from shared.models import Column, Schedule, Table, TableView
+from shared.models import Column, RecipeVersion, Schedule, Table, TableView
 from shared.workspaces import recipe_spec
 
 router = APIRouter(prefix="/v1/tables/{table_id}/columns")
@@ -175,7 +175,33 @@ def dependencies(db, table_id, column_id):
             )
         )
     )
-    return col, {"columns": names, "views": views, "scheduled": scheduled}
+    spec = RecipeVersion.spec
+    lookups = [
+        {"table_id": tid, "table_name": table, "column_id": cid, "column_name": name}
+        for tid, table, cid, name in db.execute(
+            select(Table.id, Table.name, Column.id, Column.name)
+            .select_from(Column)
+            .join(Table, Table.id == Column.table_id)
+            .join(
+                RecipeVersion,
+                (RecipeVersion.workspace_id == Column.workspace_id)
+                & (RecipeVersion.content_hash == Column.recipe_version_hash),
+            )
+            .where(
+                spec["source"].astext == "lookup",
+                spec["source_table_id"].as_integer() == table_id,
+                (spec["match_column_id"].as_integer() == column_id)
+                | (spec["value_column_id"].as_integer() == column_id),
+            )
+            .order_by(Table.id, Column.id)
+        )
+    ]
+    return col, {
+        "columns": names,
+        "views": views,
+        "scheduled": scheduled,
+        "lookups": lookups,
+    }
 
 
 @router.get("/{column_id}/dependencies")
@@ -191,6 +217,10 @@ def delete_column(table_id: int, column_id: int, confirm: str, db: Database):
     col, refs = dependencies(db, table_id, column_id)
     if any(refs.values()):
         blockers = [*refs["columns"], *("view " + v for v in refs["views"])]
+        blockers.extend(
+            f"lookup {item['table_name']}.{item['column_name']}"
+            for item in refs["lookups"]
+        )
         if refs["scheduled"]:
             blockers.append("schedule")
         raise HTTPException(409, "Still used by " + ", ".join(blockers))

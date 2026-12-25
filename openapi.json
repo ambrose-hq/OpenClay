@@ -2292,6 +2292,59 @@
         "title": "Limits",
         "type": "object"
       },
+      "Lookup": {
+        "additionalProperties": false,
+        "properties": {
+          "local_field": {
+            "minLength": 1,
+            "title": "Local Field",
+            "type": "string"
+          },
+          "match_field": {
+            "minLength": 1,
+            "title": "Match Field",
+            "type": "string"
+          },
+          "mode": {
+            "default": "first",
+            "enum": [
+              "first",
+              "count"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "source_table_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Source Table Id",
+            "type": "integer"
+          },
+          "value_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Field"
+          }
+        },
+        "required": [
+          "name",
+          "local_field",
+          "source_table_id",
+          "match_field"
+        ],
+        "title": "Lookup",
+        "type": "object"
+      },
       "Mailbox": {
         "properties": {
           "email": {
@@ -4476,6 +4529,84 @@
           "row_ids"
         ],
         "title": "SelectionRows",
+        "type": "object"
+      },
+      "SendItems": {
+        "additionalProperties": false,
+        "properties": {
+          "column_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Column Id",
+            "type": "integer"
+          },
+          "item_fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 128,
+            "minProperties": 1,
+            "title": "Item Fields",
+            "type": "object"
+          },
+          "key_type": {
+            "default": "text",
+            "enum": [
+              "text",
+              "domain"
+            ],
+            "title": "Key Type",
+            "type": "string"
+          },
+          "new_table_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Table Name"
+          },
+          "parent_fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 128,
+            "title": "Parent Fields",
+            "type": "object"
+          },
+          "row_key_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Key Field"
+          },
+          "target_table_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Table Id"
+          }
+        },
+        "required": [
+          "column_id",
+          "item_fields"
+        ],
+        "title": "SendItems",
         "type": "object"
       },
       "Settings-Output": {
@@ -18959,6 +19090,131 @@
         "summary": "Append rows"
       }
     },
+    "/v1/tables/{table_id}/lookups": {
+      "post": {
+        "description": "Match another table's input or answer, returning the first value or the number of matches.",
+        "operationId": "add_lookup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional for access keys. Retry an identical write within 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add lookup"
+      }
+    },
     "/v1/tables/{table_id}/notify/slack": {
       "post": {
         "description": "Post a filtered table summary to the workspace Slack destination.",
@@ -21702,6 +21958,133 @@
           }
         ],
         "summary": "Schedule refresh"
+      }
+    },
+    "/v1/tables/{table_id}/send": {
+      "post": {
+        "description": "Send list items to a new or existing table, skipping duplicate row keys.",
+        "operationId": "send_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional for access keys. Retry an identical write within 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendItems"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Send Items V1 Tables  Table Id  Send Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send items"
       }
     },
     "/v1/tables/{table_id}/shared-recipes/{recipe_id}": {
