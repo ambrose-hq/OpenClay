@@ -1,0 +1,169 @@
+/* The bar above the table: views, filters and the order */
+.bar {
+  display: grid;
+  /* A long view name must not make the page wider. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.row,
+.buttons,
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.view {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  color: var(--ink-2);
+  font-weight: var(--w-text);
+}
+.view select {
+  width: 14rem;
+}
+.form,
+.sure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s2) var(--s3);
+  max-width: none;
+  padding: var(--s3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--wash);
+}
+.form > label {
+  flex: 0 1 15rem;
+}
+/* On a line of its own, but not too long to read. */
+.form > p,
+.sure > p {
+  flex-basis: 100%;
+  max-width: none;
+  padding-right: max(0%, 100% - 75ch);
+}
+.sure > p {
+  overflow-wrap: anywhere;
+}
+.chips li {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--wash);
+}
+/* A saved view can hold a very long value. */
+.chips span {
+  display: -webkit-box;
+  padding: var(--s1) 0 var(--s1) var(--s3);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.chips button {
+  flex: none;
+  width: var(--control-h);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.chips button:hover {
+  background: var(--pen-tint);
+}
+.quiet {
+  color: var(--ink-2);
+}
+/* These can name a view or a filter, which may have no spaces. */
+.quiet,
+.words {
+  overflow-wrap: anywhere;
+}
+.quiet:empty {
+  display: none;
+}
+.danger {
+  border-color: var(--red);
+  color: var(--red);
+}
+.danger:hover {
+  border-color: var(--red);
+  background: var(--red-tint);
+}
+.nothing {
+  display: grid;
+  gap: var(--s3);
+  margin-top: var(--s3);
+  padding: var(--s6) var(--s4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+}
+.nothing [role="alert"] {
+  margin-top: 0;
+}
+
+/* Headings that sort. The whole heading is the target, not only its words. */
+.name {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.name .sort {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.sort:hover,
+.sort:active {
+  background: none;
+  text-decoration: underline 1px;
+  text-underline-offset: 0.2em;
+}
+.sort::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.sort:focus-visible {
+  outline: 0;
+}
+.sort:focus-visible::after {
+  outline: 2px solid var(--pen);
+  outline-offset: -2px;
+}
+.arrow {
+  flex: none;
+}
+/* Only a slow answer shows, so quick changes do not flicker. */
+.waiting table {
+  opacity: 0.55;
+  transition: opacity var(--fast) 250ms;
+}
+
+@media (max-width: 40rem) {
+  .view {
+    flex: 1 1 100%;
+  }
+  .view select {
+    flex: 1;
+    width: auto;
+  }
+  .form > label,
+  .form > .buttons {
+    flex: 1 1 100%;
+  }
+  .form > .buttons button {
+    flex: 1;
+  }
+}

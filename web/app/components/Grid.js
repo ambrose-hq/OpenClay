@@ -1,5 +1,13 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { sorts, targets } from "../lib/filters";
 import { cellOrder, isWeak, show, verdict, weakCounts } from "../lib/format";
+import styles from "./Filters.module.css";
 
 const spacer = { padding: 0, border: 0 };
 
@@ -23,11 +31,24 @@ function Labels({ children }) {
   );
 }
 
-function Heading({ column, corrected, weak }) {
+function Heading({ target, order, sort, corrected, weak }) {
+  const { name, type } = target;
   return (
-    <th className={column.value_type === "number" ? "num" : undefined}>
+    <th
+      className={type === "number" ? "num" : undefined}
+      aria-sort={order && (order === "desc" ? "descending" : "ascending")}
+    >
       <div>
-        <span>{column.name}</span>
+        <span className={styles.name}>
+          <button type="button" className={styles.sort} onClick={sort}>
+            {name}
+          </button>
+          {order && (
+            <span className={styles.arrow} aria-hidden>
+              {order === "desc" ? "↓" : "↑"}
+            </span>
+          )}
+        </span>
         <Labels>
           {corrected > 0 && `${corrected.toLocaleString()} corrected`}
           {weak > 0 && `${weak.toLocaleString()} weak`}
@@ -58,10 +79,25 @@ function Answer({ row, column, inspect }) {
   );
 }
 
-export default function Grid({ table, inspect, tag, note }) {
+/**
+ * `rows` are the ones to list. The counts in the headings are for the whole
+ * table. `query` is what the rows on screen answer.
+ */
+export default function Grid({
+  table,
+  rows,
+  query,
+  waiting,
+  sortBy,
+  inspect,
+  tag,
+  note,
+}) {
   const [first, setFirst] = useState(0);
-  const start = Math.max(0, first - 6);
-  const { rows, corrected } = table;
+  const box = useRef(null);
+  // Fewer rows can be left than were scrolled past.
+  const start = Math.max(0, Math.min(first, rows.length - 38) - 6);
+  const { corrected } = table;
   const end = Math.min(rows.length, start + 44);
   const phone = useSyncExternalStore(
     watchWidth,
@@ -79,9 +115,17 @@ export default function Grid({ table, inspect, tag, note }) {
       ),
     [table, phone],
   );
+  const known = new Map(targets(table).map((t) => [t.key, t]));
+  // Another filter or order starts at the top. The same one read again does not.
+  useLayoutEffect(() => {
+    box.current.scrollTop = 0;
+    setFirst(0);
+  }, [query]);
   return (
     <div
-      className="grid"
+      ref={box}
+      className={waiting ? "grid " + styles.waiting : "grid"}
+      aria-busy={waiting || undefined}
       onScroll={(e) => {
         const grid = e.currentTarget;
         // The styles set the height of a row, and the header is one row.
@@ -97,20 +141,28 @@ export default function Grid({ table, inspect, tag, note }) {
       <table aria-label={table.name} aria-rowcount={rows.length + 1}>
         <thead>
           <tr>
-            {cells.map(({ key, field, column }) =>
-              column ? (
+            {cells.map(({ key, column }) => {
+              const target = known.get(key);
+              if (!target)
+                return (
+                  <th key={key}>{key === "tags" ? "Segments" : "Note"}</th>
+                );
+              return (
                 <Heading
                   key={key}
-                  column={column}
-                  corrected={corrected[column.id]}
-                  weak={weak[column.id]}
+                  target={target}
+                  // One arrow at most. The words above say the rest.
+                  order={
+                    query.sort.length && sorts(query.sort[0], target)
+                      ? query.sort[0].direction
+                      : undefined
+                  }
+                  sort={() => sortBy(target)}
+                  corrected={column && corrected[column.id]}
+                  weak={column && weak[column.id]}
                 />
-              ) : (
-                <th key={key}>
-                  {field ?? (key === "tags" ? "Segments" : "Note")}
-                </th>
-              ),
-            )}
+              );
+            })}
           </tr>
         </thead>
         <tbody>

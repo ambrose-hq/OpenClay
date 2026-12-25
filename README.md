@@ -40,8 +40,8 @@ configuration on a trusted local machine.
    name the scenario Large, and choose **Preview**.
    Expect 40 qualified before and 25 after, with 25 kept, 15 dropped and zero new.
 6. Review the dropped companies. Make another preview and select both scenarios to
-   compare them. Choose **Apply to all rows**, return to **Grid** and click **Export**.
-   To undo, reopen the applied scenario before making other changes.
+   compare them. Choose **Apply to all rows**, then open **Export** and choose
+   **Download CSV**. To undo, reopen the applied scenario before making other changes.
 
 A preview uses direct research columns. A model judgement can replay stored facts
 within the preview budget. Missing or stale facts require explicit Refresh.
@@ -610,6 +610,27 @@ falls back to the local proposal and retains any actual provider cost.
 Provider failures return an error. A lost response is counted at the
 reserved ceiling. Creation uses the exact saved proposal in the same
 workspace and mode without asking the model again.
+
+### Filter, sort and save views
+
+Above the table, choose **Add filter**, then a column, a rule and a value. Rows
+must match every filter. Click a heading to sort: smallest or A first, then
+largest or Z first, then back to the order added. Empty cells always come last.
+
+Imported fields are text. If a field holds plain numbers, such as 430, you can
+filter it by number. If at least half of its filled values are plain numbers, it
+also sorts by number. Values such as 1,200 or 51-200 are not plain numbers, so
+number filters skip them and sorting by number puts them last.
+
+**Save as a view** keeps the filters and the order under a name. Everyone in the
+workspace can use, change and delete a view. A view always shows the current
+rows, and deleting one never deletes rows. Filters do not change what **Email**,
+**Reports**, **Ask** or a run use.
+
+With a filter on, **Export** offers two files: the matching rows, in the order
+on the Grid, or every row. Both include hidden columns. A live Google Sheet
+always holds the whole table. Agents use the same views through the API. See
+[table views](docs/integration/table-views.md).
 
 ### Import from Clay
 

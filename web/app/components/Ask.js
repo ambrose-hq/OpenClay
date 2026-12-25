@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import api from "../lib/api";
 import { headline, ideas, notes, reading } from "../lib/ask";
-import { money, show, verdict } from "../lib/format";
+import { isWeak, money, show, verdict } from "../lib/format";
 import styles from "./Ask.module.css";
 
 function Rows({ answer, table, inspect }) {
@@ -36,16 +36,18 @@ function Rows({ answer, table, inspect }) {
                       {value}
                     </td>
                   );
+                const weak = isWeak(known.get(row.id), column);
                 return (
                   <td
                     key={name}
                     className={
                       column.value_type === "number" ? "num" : undefined
                     }
-                    data-answer={verdict(column, value)}
+                    data-answer={verdict(column, value, weak)}
                   >
                     <button onClick={() => inspect(known.get(row.id), column)}>
                       <span className="answer">{show(value ?? undefined)}</span>
+                      {weak && <small>weak proof</small>}
                     </button>
                   </td>
                 );

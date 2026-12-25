@@ -1,10 +1,69 @@
 import { useEffect, useState } from "react";
 import api from "../lib/api";
+import { describe, download } from "../lib/filters";
 import { when } from "../lib/format";
 import { sheetFormula } from "../lib/imports";
+import filters from "./Filters.module.css";
 import styles from "./Outreach.module.css";
 
-export default function Export({ table, tableId, act }) {
+/** The CSV file, of every row or of the rows that match the Grid's filters. */
+function Download({
+  table,
+  tableId,
+  query,
+  view,
+  matching,
+  problem,
+  retry,
+  running,
+}) {
+  const filtered = query.filters.length > 0;
+  const hidden = table.columns.some((c) => c.hidden);
+  return (
+    <>
+      <p className={styles.empty}>
+        The latest answer in every column{hidden && ", including hidden ones"}.
+      </p>
+      {filtered && (
+        <p className={styles.empty + " " + filters.words} role="status">
+          The Grid is filtered:{" "}
+          {query.filters.map((f) => describe(f, table)).join(", and ")}.{" "}
+          {problem ||
+            (matching === 0
+              ? "No rows match, so only the whole table can be downloaded."
+              : matching === undefined
+                ? "Finding the rows that match…"
+                : "The file keeps the order shown there.")}
+          {running &&
+            matching > 0 &&
+            " A run is changing answers, so the file can hold a few more or fewer rows."}
+        </p>
+      )}
+      {!filtered && query.sort.length > 0 && (
+        <p className={styles.empty}>
+          The file keeps the order in which the rows were added, not the order
+          on the Grid.
+        </p>
+      )}
+      <div className={styles.actions}>
+        {filtered && !problem && matching > 0 && (
+          <a className="button" href={"/api" + download(tableId, query, view)}>
+            {matching === 1
+              ? "Download this row"
+              : `Download these ${matching.toLocaleString("en-US")} rows`}
+          </a>
+        )}
+        <a className="button" href={"/api/tables/" + tableId + "/export"}>
+          {filtered ? "Download every row" : "Download CSV"}
+        </a>
+        {filtered && problem && <button onClick={retry}>Try again</button>}
+      </div>
+    </>
+  );
+}
+
+export default function Export({ act, ...shown }) {
+  const { table, tableId } = shown;
   const base = "/v1/tables/" + tableId + "/sheet-link";
   const [made, setMade] = useState(null);
   const [owner, setOwner] = useState(true);
@@ -25,12 +84,7 @@ export default function Export({ table, tableId, act }) {
   return (
     <section className={styles.stack}>
       <h2>Export “{table.name}”</h2>
-      <p className={styles.empty}>
-        Every row, with every column’s latest answer.
-      </p>
-      <a className="button" href={"/api/tables/" + tableId + "/export"}>
-        Download CSV
-      </a>
+      <Download {...shown} />
       <div className={styles.block + " " + styles.stack}>
         <h3>Google Sheets</h3>
         {!owner ? (
@@ -42,7 +96,8 @@ export default function Export({ table, tableId, act }) {
             <p className={styles.empty}>
               Keep a Google Sheet up to date with this table. Google checks for
               changes about once an hour. Changes you make in the sheet don’t
-              come back here.
+              come back here. The sheet always holds the whole table, also when
+              the Grid is filtered.
             </p>
             {local && (
               <p className={styles.hint}>
