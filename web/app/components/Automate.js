@@ -138,11 +138,17 @@ function Receive({ act, table, tableId }) {
 function AutoRun({ act, table, tableId }) {
   const base = `/v1/tables/${tableId}/auto-run`;
   const [settings, setSettings] = useState();
+  const [member, setMember] = useState(false);
   const [chosen, setChosen] = useState([]);
   const [day, setDay] = useState("");
   const [each, setEach] = useState("");
   async function load() {
-    const saved = await api(base);
+    const [saved, me] = await Promise.all([
+      api(base),
+      // Fails when the app runs without sign-in. Then everyone can change this.
+      api("/v1/me").catch(() => null),
+    ]);
+    setMember(!!me && me.role !== "owner");
     setSettings(saved);
     if (!saved?.column_ids) return;
     setChosen(saved.column_ids);
@@ -158,6 +164,15 @@ function AutoRun({ act, table, tableId }) {
     return (
       <p className={styles.empty}>
         This table has no columns to run yet. Add one first.
+      </p>
+    );
+  if (member)
+    return (
+      <p className={styles.empty}>
+        {on
+          ? `On, up to ${money(settings.daily_budget)} a day. `
+          : "This is off. "}
+        Only a workspace owner can change it.
       </p>
     );
   return (
