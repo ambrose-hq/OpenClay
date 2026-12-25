@@ -5,13 +5,14 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import String, cast, delete, select, update
 
 from api.auth import Database
 from api.columns import editable
 from api.paging import Paging
 from api.table_history import clear_history
+from api.versions import purge_version_rows, snapshot
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
 from shared.mail import cancel
@@ -24,6 +25,10 @@ Match = Literal["text", "domain"]
 class SelectionRows(BaseModel):
     model_config = ConfigDict(extra="forbid")
     row_ids: list[int] = Field(min_length=1, max_length=500)
+
+
+class DeleteRows(SelectionRows):
+    permanent: StrictBool = False
 
 
 class MergeRows(SelectionRows):
@@ -78,7 +83,7 @@ def find_duplicates(
     return page.trim(matches[page.offset : page.offset + page.limit + 1])
 
 
-def selected(db, table_id, ids):
+def selected(db, table_id, ids, *, allow_archived=False):
     if len(ids) != len(set(ids)):
         raise HTTPException(422, "Choose distinct rows")
     items = {
@@ -90,7 +95,7 @@ def selected(db, table_id, ids):
             .with_for_update()
         )
     }
-    if len(items) != len(ids):
+    if not allow_archived and len(items) != len(ids):
         raise HTTPException(404, "Unknown row")
     return items
 
@@ -109,11 +114,21 @@ def remove(db, table_id, ids):
 
 
 @router.post("/delete")
-def delete_rows(table_id: int, body: SelectionRows, db: Database) -> dict:
-    """Delete selected rows and their local history without forgetting company facts."""
+def delete_rows(table_id: int, body: DeleteRows, db: Database) -> dict:
+    """Delete rows with undo by default. Permanent deletion also removes their answers and proof from this table's versions."""
     editable(db, table_id)
-    selected(db, table_id, body.row_ids)
-    remove(db, table_id, body.row_ids)
+    live = selected(db, table_id, body.row_ids, allow_archived=body.permanent)
+    if body.permanent:
+        # A previous undoable deletion may have left only the archived rows.
+        with db.begin_nested():
+            archived = purge_version_rows(db, table_id, set(body.row_ids))
+            if set(body.row_ids) - live.keys() - archived:
+                raise HTTPException(404, "Unknown row")
+            if live:
+                remove(db, table_id, list(live))
+    else:
+        snapshot(db, table_id, f"Deleted {len(body.row_ids)} rows")
+        remove(db, table_id, body.row_ids)
     db.commit()
     return {"deleted": len(body.row_ids)}
 
@@ -189,6 +204,7 @@ def merge_rows(table_id: int, body: ApprovedMerge, db: Database) -> dict:
     kept, plan = merge_plan(db, table_id, body)
     if body.approval != plan["approval"]:
         raise HTTPException(409, "Rows changed. Preview the merge again")
+    snapshot(db, table_id, f"Merged {len(body.row_ids)} rows")
     kept.inputs = plan["inputs"]
     kept.segment_tags = plan["tags"]
     remove(db, table_id, plan["remove_ids"])

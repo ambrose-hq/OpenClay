@@ -169,6 +169,7 @@ def grid(table_id: int, db: Database, page=None, definition=None):
     run = db.scalar(
         select(Run)
         .filter_by(table_id=table_id, scenario_id=None)
+        .where(Run.scope["archive"].as_boolean().is_not(True))
         .order_by((Run.status == "running").desc(), Run.id.desc())
         .limit(1)
     )

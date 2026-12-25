@@ -17,6 +17,7 @@ from api.columns import editable
 from api.limits import client_ip, spend
 from api.requests import lock
 from api.runs import Money
+from api.versions import LARGE_IMPORT, attribution, snapshot
 from shared.auth import digest
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
@@ -142,6 +143,9 @@ def accept(db, table_id, token, nonce, data):
                 IncomingReceipt(table_id=table_id, nonce=key, fingerprint=fingerprint)
             )
         pending = parse_rows(data, table)
+        if len(pending) >= LARGE_IMPORT:
+            with attribution(db, "Incoming webhook"):
+                snapshot(db, table_id, f"Received {len(pending)} rows")
         stmt = insert(Row)
         # The table lock serializes intake with start/resume. New keys are
         # outside a running job's pinned row list. Coalesce edits in arrival order.
