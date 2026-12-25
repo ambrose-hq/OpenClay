@@ -801,6 +801,21 @@ form.pick {
   background: var(--pen-tint);
 }
 
+/* a page with nothing on it yet */
+.empty {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+  margin-top: var(--s5);
+  padding: var(--s6);
+  border-radius: var(--radius-l);
+  background: var(--wash);
+}
+.empty p {
+  max-width: 60ch;
+  color: var(--ink-2);
+}
+
 /* saved keys */
 .keys > p {
   display: flex;
@@ -811,7 +826,7 @@ form.pick {
   padding: var(--s1) 0;
   border-bottom: 1px solid var(--rule);
 }
-.keys > h2 + p {
+.keys > h3 + p {
   margin-top: var(--s3);
   border-top: 1px solid var(--rule);
 }
