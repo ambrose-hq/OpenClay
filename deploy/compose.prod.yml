@@ -12,7 +12,7 @@ services:
     ports: !reset []
     environment:
       OPENCLAY_AUTH: "on"
-      OPENCLAY_ORIGIN: https://app.${OPENCLAY_DOMAIN}
+      OPENCLAY_ORIGIN: https://${OPENCLAY_APP_HOST:-app.${OPENCLAY_DOMAIN}}
       OPENCLAY_MCP_URL: https://mcp.${OPENCLAY_DOMAIN}/mcp
       OPENCLAY_GOOGLE_CLIENT_ID: ${OPENCLAY_GOOGLE_CLIENT_ID:-}
       OPENCLAY_GOOGLE_CLIENT_SECRET: ${OPENCLAY_GOOGLE_CLIENT_SECRET:-}
@@ -40,7 +40,7 @@ services:
       OPENCLAY_MCP_BIND: 0.0.0.0
       OPENCLAY_MCP_URL: https://mcp.${OPENCLAY_DOMAIN:?set OPENCLAY_DOMAIN}/mcp
       OPENCLAY_MCP_HOSTS: mcp.${OPENCLAY_DOMAIN}
-      OPENCLAY_AUTH_ISSUER: https://app.${OPENCLAY_DOMAIN}
+      OPENCLAY_AUTH_ISSUER: https://${OPENCLAY_APP_HOST:-app.${OPENCLAY_DOMAIN}}
     depends_on:
       api:
         condition: service_healthy
@@ -51,6 +51,7 @@ services:
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       OPENCLAY_DOMAIN: ${OPENCLAY_DOMAIN}
+      OPENCLAY_APP_HOST: ${OPENCLAY_APP_HOST:-app.${OPENCLAY_DOMAIN}}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
