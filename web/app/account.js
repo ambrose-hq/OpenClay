@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import CompanyLogin from "./components/CompanyLogin";
 import { call, localMode, signedOut } from "./session";
 
 // Shown only when the server runs with sign-in. Sends signed-out visitors to /signin.
@@ -63,6 +64,7 @@ export default function Account({ open, setOpen }) {
       {open && (
         <div className="panel">
           {owner && <Team act={act} setMessage={setMessage} invite={open === "invite"} />}
+          {owner && <CompanyLogin act={act} />}
           {owner && <AccessKeys act={act} />}
           {owner && <Integrations act={act} />}
           {owner && <Clients act={act} />}
@@ -97,7 +99,7 @@ function Team({ act, setMessage, invite }) {
                 aria-label={"Remove " + m.email}
                 onClick={() =>
                   act(async () => {
-                    if (!confirm("Remove " + m.email + "? They lose access right away.")) return;
+                    if (!confirm("Remove " + m.email + "? They lose access right away. If they use your company login, remove them there too, or they can join again.")) return;
                     await call("/members/" + m.user_id, undefined, "DELETE");
                     await load();
                   })

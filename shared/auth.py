@@ -11,7 +11,7 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def issue_token(db, workspace_id, user_id, *, kind, name=""):
+def issue_token(db, workspace_id, user_id, *, kind, name="", company=False):
     session = kind == "session"
     token = ("ocs_" if session else "ock_") + secrets.token_urlsafe(32)
     key = AccessKey(
@@ -19,6 +19,7 @@ def issue_token(db, workspace_id, user_id, *, kind, name=""):
         workspace_id=workspace_id,
         name=name,
         kind=kind,
+        company=company,
         digest=digest(token),
         suffix=token[-4:],
         expires_at=datetime.now(UTC) + timedelta(hours=12) if session else None,

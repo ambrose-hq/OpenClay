@@ -41,7 +41,14 @@ from api.auth import (
 from api.contracts import WorkspaceInfo
 from api.paging import Paging
 from shared.auth import digest, issue_token
-from shared.models import AccessKey, Membership, SignInLink, User, Workspace
+from shared.models import (
+    AccessKey,
+    CompanyLogin,
+    Membership,
+    SignInLink,
+    User,
+    Workspace,
+)
 
 
 def hosted():
@@ -91,6 +98,19 @@ class NotInvited(HTTPException):
         super().__init__(
             403, "Open Prospect is invite-only. Ask your contact for an invitation"
         )
+
+
+class CompanyOnly(HTTPException):
+    def __init__(self):
+        super().__init__(
+            403,
+            "This workspace needs your company login. Sign in again and choose it",
+        )
+
+
+def company_only(db, wid):
+    """Whether members must use the company login. Owners can always use email."""
+    return bool(db.scalar(select(CompanyLogin.required).filter_by(workspace_id=wid)))
 
 
 def may_join(db, email):
@@ -184,16 +204,26 @@ def send_if_member(db, email):
 
 @router.post("/invites", status_code=202)
 def invite(body: Mailbox, db: Database, caller: Owner):
+    if company_only(db, caller["workspace_id"]):
+        raise HTTPException(
+            409, "People join this workspace by signing in with the company login"
+        )
     return deliver(db, body.email, caller)
 
 
-def start_session(db, response, user, membership):
-    token = issue_token(db, membership.workspace_id, user.id, kind="session")
+def start_session(db, response, user, membership, company=False):
+    token = issue_token(
+        db, membership.workspace_id, user.id, kind="session", company=company
+    )
     info = user_info(user.id, user.email, membership.workspace_id, membership.role)
     db.commit()
     response.set_cookie(SESSION_COOKIE, token, max_age=12 * 3600, **COOKIE_OPTIONS)
     response.headers["Cache-Control"] = "no-store"
     return info
+
+
+def email_allowed(db, membership):
+    return membership.role == "owner" or not company_only(db, membership.workspace_id)
 
 
 def login(db, response, email, *, wid=None, subject=None):
@@ -214,7 +244,13 @@ def login(db, response, email, *, wid=None, subject=None):
     if wid is not None:
         membership = db.scalar(memberships.filter_by(workspace_id=wid))
     else:
-        membership = db.scalar(memberships.order_by(Membership.workspace_id))
+        joined = db.scalars(memberships.order_by(Membership.workspace_id)).all()
+        membership = next((m for m in joined if email_allowed(db, m)), None)
+        if joined and not membership:
+            raise CompanyOnly
+    if wid is not None and (not membership or membership.role != "owner"):
+        if company_only(db, wid):
+            raise CompanyOnly
     if not membership:
         if wid is None:
             workspace = Workspace(name="My workspace")
@@ -265,7 +301,10 @@ def logout(db: Database, request: Request, response: Response, caller: SessionUs
 
 
 @router.get("/workspaces", response_model=list[WorkspaceInfo])
-def workspaces(db: Database, caller: SessionUser, page: Paging):
+def workspaces(db: Database, request: Request, caller: SessionUser, page: Paging):
+    mine = Membership.user_id == caller["user"]["id"]
+    if request.state.company:
+        mine &= Membership.workspace_id == caller["workspace_id"]
     return page.trim(
         [
             dict(r)
@@ -273,7 +312,7 @@ def workspaces(db: Database, caller: SessionUser, page: Paging):
                 page.query(
                     select(Workspace.id, Workspace.name, Membership.role)
                     .join(Membership)
-                    .where(Membership.user_id == caller["user"]["id"])
+                    .where(mine)
                     .order_by(Workspace.id)
                 )
             ).mappings()
@@ -293,6 +332,10 @@ def switch(
     membership = db.get(Membership, (body.workspace_id, uid))
     if not membership:
         raise HTTPException(403, "Membership required")
+    if request.state.company:
+        raise HTTPException(403, "Sign in with email to open another workspace")
+    if not email_allowed(db, membership):
+        raise CompanyOnly
     revoke_session(db, request)
     return start_session(db, response, db.get(User, uid), membership)
 
@@ -404,6 +447,8 @@ def callback(request: Request, db: Database, state: str = "", code: str = ""):
     response.delete_cookie(GOOGLE_COOKIE, **COOKIE_OPTIONS)
     try:
         login(db, response, email, subject=subject)
+    except CompanyOnly:
+        return RedirectResponse(origin() + "/sign-in#company-only", 303)
     except NotInvited:
         return RedirectResponse(origin() + "/sign-in#invite-only", 303)
     return response
