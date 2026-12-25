@@ -256,7 +256,7 @@ def copied_hash(cell, row, stage, spec, old, new):
     return digest
 
 
-def materialize(db, name, metadata, batches):
+def materialize(db, name, metadata, batches, *, sample_on=None):
     fields = {
         key: metadata[key] for key in ("row_key_field", "key_type", "input_fields")
     }
@@ -291,7 +291,12 @@ def materialize(db, name, metadata, batches):
                 table_id=table.id,
                 budget=0,
                 status="completed",
-                scope={"archive": True, "row_ids": [], "stages": []},
+                scope={
+                    "archive": True,
+                    "row_ids": [],
+                    "stages": [],
+                    **({"sample_researched_on": sample_on} if sample_on else {}),
+                },
                 checkpoint={
                     "spent": "0",
                     "total": 0,

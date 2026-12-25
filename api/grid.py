@@ -22,6 +22,7 @@ from shared.models import (
     Table,
 )
 from shared.runs import outdated
+from shared.samples import sample_date
 from shared.signals import watchable
 
 router = APIRouter()
@@ -165,7 +166,8 @@ def grid(table_id: int, db: Database, page=None, definition=None):
         live.setdefault(row, {})[col] = (result, kind)
         if not weak.isdisjoint(proof):
             rows[row].setdefault("weak", []).append(col)
-    for row, cols in outdated(db, table_id, items, live).items():
+    sample_on = sample_date(db, table_id)
+    for row, cols in outdated(db, table_id, items, live, sample=bool(sample_on)).items():
         rows[row]["outdated"] = cols
     run = db.scalar(
         select(Run)
@@ -183,6 +185,7 @@ def grid(table_id: int, db: Database, page=None, definition=None):
         )
     ]
     return {
+        "sample_researched_on": sample_on,
         "name": table.name,
         "fields": table.input_fields,
         "key_field": table.row_key_field,

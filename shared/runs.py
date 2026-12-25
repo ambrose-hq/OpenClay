@@ -16,6 +16,7 @@ from shared.formulas import partial_answer
 from shared.hashing import content_hash, input_hash
 from shared.memory import matching, needs_update
 from shared.models import Cell, CellRun, Column, Job, Row, Run, Table
+from shared.samples import sample_date
 from shared.sandbox import enabled
 from shared.workspaces import recipe_spec, workspace_id
 
@@ -202,7 +203,7 @@ def latest(db, rows, columns):
     return result
 
 
-def outdated(db, table_id, rows, live):
+def outdated(db, table_id, rows, live, *, sample=False):
     """Answers a run would redo because a fact behind them changed.
 
     `live` maps row and column ids to the current result's id and change kind.
@@ -236,7 +237,8 @@ def outdated(db, table_id, rows, live):
 
     rows = [r for r in rows if any(suspect(s, live.get(r.id, {})) for s in stages)]
     columns = {c for s in stages for c in (s["id"], *s["all_deps"])}
-    mode = enabled(db)
+    # Published sample answers use the original live inputs in either workspace mode.
+    mode = not sample and enabled(db)
     result = {}
     for at in range(0, len(rows), 5000):
         batch = rows[at : at + 5000]
@@ -278,6 +280,8 @@ def start(db, table_id, options, *, choose_rows=None):
     table = db.scalar(select(Table).filter_by(id=table_id).with_for_update())
     if table is None:
         raise PlanError("Table not found")
+    if sample_date(db, table_id):
+        raise PlanError("Start your own list to run research. The sample uses saved answers.")
     if db.scalar(select(Run.id).filter_by(table_id=table_id, status="running")):
         raise PlanError("Table already running")
     if choose_rows is None:

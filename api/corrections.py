@@ -8,6 +8,7 @@ from api.auth import Auth, Database
 from api.columns import editable
 from shared.memory import correction
 from shared.models import Cell, CellRun, Column, Row, Table
+from shared.samples import sample_date
 from shared.workspaces import recipe_spec
 from worker.research import Unsupported, typed
 
@@ -74,7 +75,8 @@ def record(db, auth, table_id, row_id, column_id, body):
     )
     db.add(item)
     db.flush()
-    correction(db, original, current, item, column, row)
+    if not sample_date(db, table_id):
+        correction(db, original, current, item, column, row)
     if not original and not body:
         db.execute(delete(Cell).filter_by(row_id=row_id, column_id=column_id))
     result = {

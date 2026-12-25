@@ -1,0 +1,19 @@
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3) var(--s5);
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--s4) 0;
+  padding: var(--s4);
+  border-radius: var(--radius-l);
+  background: var(--wash);
+  border-inline-start: 4px solid var(--field-2);
+}
+.strip p {
+  margin: var(--s1) 0 0;
+  color: var(--ink-2);
+}
+.strip button {
+  white-space: normal;
+}

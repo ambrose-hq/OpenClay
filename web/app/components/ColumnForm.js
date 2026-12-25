@@ -1,8 +1,12 @@
 import { useState } from "react";
+import { sampleRule } from "../lib/sample";
 
 export default function ColumnForm({ table, save, simulate, propose }) {
   const [type, setType] = useState(simulate ? "formula" : "research");
-  const [formula, setFormula] = useState("");
+  const sample = simulate && table.sample_researched_on;
+  const [formula, setFormula] = useState(() =>
+    sample ? sampleRule(table) : "",
+  );
   const [phrase, setPhrase] = useState("");
   const research = type === "research";
   const [target, setTarget] = useState(
@@ -53,7 +57,7 @@ export default function ColumnForm({ table, save, simulate, propose }) {
         <select value={type} onChange={(e) => setType(e.target.value)}>
           {!simulate && <option value="research">Research</option>}
           <option value="formula">Formula</option>
-          <option value="judgement">Model judgement</option>
+          {!sample && <option value="judgement">Model judgement</option>}
         </select>
       </label>
       {research && (
@@ -162,7 +166,12 @@ export default function ColumnForm({ table, save, simulate, propose }) {
       {simulate && (
         <label>
           Scenario name
-          <input required name="scenario" placeholder="Larger companies" />
+          <input
+            required
+            name="scenario"
+            placeholder="Larger companies"
+            defaultValue={sample ? "Sample preview" : ""}
+          />
         </label>
       )}
       {simulate && (

@@ -40,6 +40,7 @@ from api.reports import router as reports
 from api.requests import Replay, replay_response, replay_writes
 from api.rows import router as rows
 from api.runs import router as runs
+from api.sample import router as sample
 from api.scenarios import router as scenarios
 from api.schedule import router as schedule
 from api.shares import router as shares
@@ -79,6 +80,7 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
 for resource in (
     ask,
+    sample,
     copies,
     linked_tables,
     column_groups,
