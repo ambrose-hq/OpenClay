@@ -2,6 +2,8 @@
 
 import json
 import re
+import time
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -12,6 +14,7 @@ from shared import hooks
 
 ATTIO = "https://api.attio.com/v2/objects/companies/records"
 PIPEDRIVE_FIELDS = {"name", "website", "employee_count"}
+ATTIO_SLUG = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]{0,99}")
 PAGE_SIZE = 100
 
 
@@ -24,21 +27,42 @@ def pipedrive_url(instance_url):
     return instance_url.lower().rstrip("/") + "/api/v2/organizations"
 
 
-def request(method, url, headers, body=None):
+class RequestError(ValueError):
+    def __init__(self, status):
+        self.status = status
+
+
+def retry_delay(value):
     try:
-        status, _, raw = hooks.request(
-            method,
-            url,
-            json.dumps(body, allow_nan=False).encode() if body is not None else None,
-            {"Content-Type": "application/json", **headers},
-            limit=8 * 1024 * 1024,
-            timeout=30,
+        seconds = float(value)
+    except (TypeError, ValueError):
+        try:
+            seconds = parsedate_to_datetime(value).timestamp() - time.time()
+        except (TypeError, ValueError, OverflowError):
+            seconds = 1
+    return min(5, max(0, seconds))
+
+
+def request(method, url, headers, body=None):
+    if isinstance(body, bytes):
+        payload = body
+    else:
+        headers = {"Content-Type": "application/json", **headers}
+        payload = (
+            json.dumps(body, allow_nan=False).encode() if body is not None else None
         )
-    except (OSError, urllib3.exceptions.HTTPError):
-        raise ValueError from None
-    if status != 200:
-        raise ValueError
-    return json.loads(raw)
+    for attempt in range(3):
+        try:
+            status, response_headers, raw = hooks.request(
+                method, url, payload, headers, limit=8 * 1024 * 1024, timeout=15
+            )
+        except (OSError, urllib3.exceptions.HTTPError):
+            raise ValueError from None
+        if status == 200:
+            return json.loads(raw)
+        if status != 429 or attempt == 2:
+            raise RequestError(status)
+        time.sleep(retry_delay(response_headers.get("Retry-After", 2**attempt)))
 
 
 def record_id(provider, key):
@@ -129,7 +153,7 @@ def validate_mapping(provider, mapping):
                 r"[0-9a-f]{40}", field
             ):
                 raise ValueError
-        elif not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,99}", field):
+        elif not ATTIO_SLUG.fullmatch(field):
             raise ValueError
 
 
@@ -141,10 +165,11 @@ def present(value):
     )
 
 
-def updates(provider, grid, mapping, id_field, only):
-    """Validate the whole selection before sending the first update."""
+def updates(provider, grid, mapping, id_field, only, failed):
+    """Prepare one page, skipping invalid or conflicting IDs before writing."""
     ids = {c["name"]: str(c["id"]) for c in grid["columns"]}
     pending = {}
+    conflicts = set()
     for row in grid["rows"]:
         outdated = row.get("outdated", ())
         if only is not None and (
@@ -159,35 +184,64 @@ def updates(provider, grid, mapping, id_field, only):
         current = {k: v for k, v in mapping.items() if int(ids[k]) not in outdated}
         values = {k: v for k, v in answered(row, ids, current) if present(v)}
         if values:
-            key = record_id(provider, key)
+            try:
+                key = record_id(provider, key)
+            except ValueError:
+                failed.append(failure(str(key), "Invalid record ID"))
+                continue
+            if key in conflicts:
+                continue
             if key in pending and pending[key] != values:
-                raise ValueError
+                failed.append(failure(key, "Conflicting updates"))
+                conflicts.add(key)
+                del pending[key]
+                continue
             pending[key] = values
     return pending
 
 
-def push(provider, fields, pending):
+def failure(key, message):
+    return {"record": key, "errors": [{"message": message}]}
+
+
+def update(provider, fields, key, values):
+    if provider == "pipedrive":
+        body = {k: v for k, v in values.items() if k in PIPEDRIVE_FIELDS}
+        custom = {k: v for k, v in values.items() if k not in PIPEDRIVE_FIELDS}
+        if custom:
+            body["custom_fields"] = custom
+        result = request(
+            "PATCH",
+            pipedrive_url(fields["instance_url"]) + "/" + key,
+            {"x-api-token": fields["token"]},
+            body,
+        )
+        if result["success"] is not True or str(result["data"]["id"]) != key:
+            raise ValueError
+    else:
+        # PUT replaces only supplied attributes. PATCH appends multiselects.
+        result = request(
+            "PUT",
+            ATTIO + "/" + key,
+            {"Authorization": "Bearer " + fields["token"]},
+            {"data": {"values": values}},
+        )
+        if result["data"]["id"]["record_id"] != key:
+            raise ValueError
+
+
+def push(provider, fields, pending, definitions, failed):
+    updated = 0
     for key, values in pending.items():
-        if provider == "pipedrive":
-            body = {k: v for k, v in values.items() if k in PIPEDRIVE_FIELDS}
-            custom = {k: v for k, v in values.items() if k not in PIPEDRIVE_FIELDS}
-            if custom:
-                body["custom_fields"] = custom
-            result = request(
-                "PATCH",
-                pipedrive_url(fields["instance_url"]) + "/" + key,
-                {"x-api-token": fields["token"]},
-                body,
-            )
-            if result["success"] is not True or str(result["data"]["id"]) != key:
-                raise ValueError
+        try:
+            typed = {k: definitions[k].convert(v) for k, v in values.items()}
+            update(provider, fields, key, typed)
+        except RequestError as exc:
+            if exc.status in (401, 403):
+                raise
+            failed.append(failure(key, f"CRM returned HTTP {exc.status}"))
+        except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
+            failed.append(failure(key, "Could not convert or save the answer"))
         else:
-            # PUT replaces only supplied attributes. PATCH appends multiselects.
-            result = request(
-                "PUT",
-                ATTIO + "/" + key,
-                {"Authorization": "Bearer " + fields["token"]},
-                {"data": {"values": values}},
-            )
-            if result["data"]["id"]["record_id"] != key:
-                raise ValueError
+            updated += 1
+    return updated

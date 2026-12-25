@@ -9,7 +9,7 @@ from test_research import add, run
 from test_workspace_integrations import team as team  # noqa: PLC0414
 from test_workspaces import account
 
-from integrations import company_records
+from integrations import company_records, crm_fields
 from shared import hooks
 from shared.models import Evidence, Integration, Row, Workspace
 
@@ -46,6 +46,19 @@ def test_round_trip_refresh_retry_and_proof(client, db, provider, monkeypatch):
         if provider == "pipedrive":
             assert headers["x-api-token"] == TOKEN
             base = INSTANCE + "/api/v2/organizations"
+            if "/organizationFields?" in url:
+                return response(
+                    {
+                        "success": True,
+                        "data": [
+                            {
+                                "field_code": CUSTOM,
+                                "field_name": "Answer",
+                                "field_type": "varchar",
+                            }
+                        ],
+                    }
+                )
             if method == "GET":
                 assert url.startswith(base + "?")
                 item = {
@@ -64,6 +77,19 @@ def test_round_trip_refresh_retry_and_proof(client, db, provider, monkeypatch):
         assert headers["Authorization"] == "Bearer " + TOKEN
         base = "https://api.attio.com/v2/objects/companies/records"
         identity = {"record_id": ATTIO_ID}
+        if "/attributes?" in url:
+            return response(
+                {
+                    "data": [
+                        {
+                            "api_slug": "openclay_answer",
+                            "title": "Answer",
+                            "type": "text",
+                            "is_writable": True,
+                        }
+                    ]
+                }
+            )
         if method == "POST":
             assert url == base + "/query" and json.loads(body) == {
                 "limit": 100,
@@ -103,11 +129,18 @@ def test_round_trip_refresh_retry_and_proof(client, db, provider, monkeypatch):
         value_type="string",
     ).is_success
     assert run(client, db, t)["done"] == 1
+    db.commit()
     push = f"/v1/tables/{t}/push/{provider}"
     body = {"mapping": {"answer": CUSTOM if pipe else "openclay_answer"}}
     for _ in range(2):
         result = client.post(push, json=body)
-        assert result.json() == {"updated": 1, "created": 0, "left_out": 0}
+        assert result.json() == {
+            "updated": 1,
+            "created": 0,
+            "left_out": 0,
+            "failed": [],
+            "next_cursor": None,
+        }
     expected = (
         {"custom_fields": {CUSTOM: name}}
         if pipe
@@ -213,13 +246,15 @@ def test_push_selection():
         "outdated": [6],
     }
 
+    failed = []
+
     def updates(*rows):
         data = {
             "columns": [{"id": i, "name": name} for i, name in enumerate(columns)],
             "rows": rows,
         }
         return company_records.updates(
-            "pipedrive", data, {c: c for c in columns[1:]}, "record", "gate"
+            "pipedrive", data, {c: c for c in columns[1:]}, "record", "gate", failed
         )
 
     assert updates(row, row) == {"12": {"zero": 0, "off": False}}
@@ -227,8 +262,8 @@ def test_push_selection():
         row | {"weak": [0]}, row | {"outdated": [0]}, row | {"inputs": {}}
     )
     assert not updates(row | {"values": {"0": True, "3": None, "7": [""]}})
-    with pytest.raises(ValueError):
-        updates(row, row | {"values": {"0": True, "1": 1}})
+    assert not updates(row, row | {"values": {"0": True, "1": 1}})
+    assert [item["record"] for item in failed] == ["12"]
 
 
 def test_provider_errors_do_not_echo_or_follow_redirects(
@@ -331,8 +366,21 @@ def test_retry_after_lost_acknowledgement(provider, monkeypatch):
 
     monkeypatch.setattr(hooks, "request", update)
     values = {"employee_count": 0} if pipe else {"labels": ["Qualified", "Active"]}
-    with pytest.raises(ValueError):
-        company_records.push(provider, CREDS[provider], {key: values})
-    company_records.push(provider, CREDS[provider], {key: values})
+    definitions = {
+        "employee_count": crm_fields.Field("Employees", "int"),
+        "labels": crm_fields.Field("Labels", "select", multiple=True),
+    }
+    failed = []
+    assert (
+        company_records.push(
+            provider, CREDS[provider], {key: values}, definitions, failed
+        )
+        == 0
+    )
+    assert failed[0]["record"] == key
+    assert (
+        company_records.push(provider, CREDS[provider], {key: values}, definitions, [])
+        == 1
+    )
     assert requests[0] == requests[1]
     assert saved == {"untouched": "keep", **values}
