@@ -7,6 +7,16 @@
   margin-top: var(--s2);
   color: var(--ink-2);
 }
+.views {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.views button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--wash);
+  color: var(--ink);
+}
 .buttons,
 .bar {
   display: flex;

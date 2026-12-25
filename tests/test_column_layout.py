@@ -95,6 +95,10 @@ def test_list_shows_what_each_column_does(client, db):
     assert size["source"] == "calculated" and size["definition"]["name"] == "size"
     assert staff["hidden"] and staff["definition"]["prompt"]
     assert rule["kind"] == "reasoning" and rule["segments"] == []
+    assert size["reads"] == ["employees"] and rule["reads"] == ["employees"]
+    assert staff["reads"] and set(staff["reads"]) <= set(
+        client.get(path).json()["fields"]
+    )
     # What is listed can be sent straight back to change the column.
     for column, where in (
         (staff, "columns"),

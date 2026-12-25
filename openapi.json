@@ -844,6 +844,13 @@
             "title": "Name",
             "type": "string"
           },
+          "reads": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reads",
+            "type": "array"
+          },
           "run_if": {
             "anyOf": [
               {
@@ -881,6 +888,7 @@
           "hidden",
           "segments",
           "source",
+          "reads",
           "definition"
         ],
         "title": "ColumnSettings",

@@ -271,7 +271,9 @@ export default function Home() {
       await update();
     }, data);
   }
-  const showing = ["Columns", "Rows", "Copies"].includes(page) ? "Grid" : page;
+  const showing = ["Columns", "Workflow", "Rows", "Copies"].includes(page)
+    ? "Grid"
+    : page;
   const link = (name) =>
     name && (
       <button
@@ -410,6 +412,7 @@ export default function Home() {
               <button onClick={() => visit("Columns")}>
                 Columns{hidden > 0 && ` (${hidden} hidden)`}
               </button>
+              <button onClick={() => visit("Workflow")}>Workflow</button>
               <button onClick={() => visit("Rows")}>Rows</button>
               <button onClick={() => visit("Copies")}>Copies</button>
             </div>
@@ -537,9 +540,10 @@ export default function Home() {
             }}
           />
         )}
-        {table && page === "Columns" && (
+        {table && ["Columns", "Workflow"].includes(page) && (
           <Columns
-            key={id}
+            key={page + id}
+            asWorkflow={page === "Workflow"}
             act={act}
             table={table}
             tableId={id}

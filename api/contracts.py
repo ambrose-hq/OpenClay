@@ -65,6 +65,8 @@ class ColumnSettings(Named):
     hidden: bool
     segments: list[str]
     source: str | None
+    # Every field and column it works from, in any segment. Not those of `run_if`.
+    reads: list[str]
     definition: dict | None
 
 
