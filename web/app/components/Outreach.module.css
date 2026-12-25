@@ -81,8 +81,12 @@
   gap: var(--s3);
   align-items: end;
 }
-.later label:last-child {
+.later label:last-child,
+.later p ~ label {
   grid-column: 1 / -1;
+}
+.later p {
+  align-self: center;
 }
 
 /* the email, as its reader sees it */
@@ -228,7 +232,39 @@
   border-radius: var(--radius);
 }
 
+/* what came of a batch */
+.campaign {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s6);
+}
+.campaign h3 {
+  overflow-wrap: anywhere;
+}
+.scroll {
+  overflow-x: auto;
+}
+.campaign tbody th {
+  position: static;
+  background: none;
+  color: var(--ink);
+  white-space: normal;
+}
+.campaign .scroll td {
+  border-bottom: 1px solid var(--rule);
+}
+.campaign td strong {
+  font-weight: var(--w-bold);
+}
+
 /* short lists with a button on each line */
+.boxes {
+  max-width: 60rem;
+  margin-bottom: var(--s4);
+}
+.boxes li > span {
+  display: grid;
+}
 .block {
   max-width: 34rem;
   margin-top: var(--s6);
@@ -280,6 +316,10 @@
 @media (max-width: 40rem) {
   .add {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .campaign .scroll :is(th, td) {
+    min-width: 5.5rem;
+    padding: var(--s2);
   }
   .rows li {
     flex-wrap: wrap;

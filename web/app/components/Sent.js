@@ -18,9 +18,12 @@ const due = (email) =>
     ? when(email.next_attempt)
     : `${days(email.wait_days)} after the one before`;
 const status = (email) =>
-  email.test_mode && email.status === "sent"
+  (email.unsubscribed_at && "Unsubscribed") ||
+  (email.replied_at && "Replied") ||
+  (email.bounced_at && "Bounced") ||
+  (email.test_mode && email.status === "sent"
     ? "Test, not sent"
-    : STATUS[email.status];
+    : STATUS[email.status]);
 
 export default function Sent({ table, tableId, act }) {
   const base = "/v1/tables/" + tableId + "/emails";
@@ -85,8 +88,9 @@ export default function Sent({ table, tableId, act }) {
                   <strong>{e.address}</strong>
                   {e.subject}
                   {e.step > 0 && <small>Follow-up {e.step}</small>}
+                  {!e.step && e.version && <small>Version {e.version}</small>}
                 </span>
-                <span data-status={e.status}>
+                <span data-status={e.bounced_at ? "failed" : e.status}>
                   {status(e)}
                   <time>
                     {e.step > 0 && e.status === "queued"
@@ -96,6 +100,9 @@ export default function Sent({ table, tableId, act }) {
                 </span>
               </summary>
               {e.reason && <p className={styles.hint}>{e.reason}</p>}
+              {e.from_address && (
+                <p className={styles.hint}>From {e.from_address}</p>
+              )}
               <p className={styles.body}>{e.body}</p>
               <div className={styles.actions}>
                 {e.status === "queued" && (

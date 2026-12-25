@@ -315,8 +315,8 @@ Replacing or deleting a webhook discards its pending notifications.
 
 ### Send email from your own mailbox
 
-The **Email** tab does everything below in the app. An owner connects one mailbox
-per workspace in a browser session with `PUT /v1/mailbox`. Set `OPENCLAY_ORIGIN` to the public HTTPS web origin first,
+The **Email** tab does everything below in the app. An owner connects up to 20 mailboxes
+in a browser session with `POST /v1/mailboxes`. Set `OPENCLAY_ORIGIN` to the public HTTPS web origin first,
 because every email contains an unsubscribe link to it.
 
 ```json
@@ -328,8 +328,9 @@ because every email contains an unsubscribe link to it.
 Use port 465 (TLS) or 587 (STARTTLS is required). The server must be public.
 Omit `password` later to keep the saved one for the same server and username.
 `imap_host` is where replies arrive, read over TLS on port 993 with the same username
-and password. Only follow-ups need it, and Gmail's is filled in for you.
-`POST /v1/mailbox/test` sends a test email to the from address only, then checks that
+and password. Follow-ups and results need it, and Gmail's is filled in for you.
+Change, remove or list mailboxes at `/v1/mailboxes`. `/v1/mailbox` is the first one.
+`POST /v1/mailboxes/{id}/test` sends a test email to the from address only, then checks that
 the incoming mail server can be opened.
 
 For Gmail, turn on 2-Step Verification, create an app password at
@@ -355,6 +356,19 @@ anything from that person or any answer to the thread. A reply, an automatic rep
 bounce cancels every email still queued to them. A reply from another address counts
 only if it links to the thread, as mail programs normally do. If the mailbox can't be
 opened, the follow-up waits. Nothing in the mailbox is changed, marked as read or saved.
+
+Emails are shared between the mailboxes by their daily limits. Send `mailbox_ids` to choose
+some of them. A thread stays on the mailbox that started it.
+
+To compare two first emails, add `second` with its own `subject` and `body`. Half the
+people get each one, mixed evenly over the mailboxes, with the same follow-ups. Nobody gets both.
+
+`GET /v1/tables/{id}/campaigns` has the results of each approved batch: people sent to, replied,
+bounced and unsubscribed, for each version. The worker looks for replies every 30 minutes, for
+30 days after an email. It reads who a message is from and what it answers, and the
+text only of a mail server's failure notices. Automatic replies don't count. When it finds a reply or
+a bounce, it cancels what is still queued to that person. `replies_visible` is false when a
+mailbox has no `imap_host` or was disconnected.
 
 The worker sends one email per mailbox at a time, at least 60 seconds apart,
 within the limit for any 24 hours. Temporary refusals are tried up to four times.

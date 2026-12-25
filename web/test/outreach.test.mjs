@@ -4,8 +4,10 @@ import {
   alertRule,
   byReason,
   chooseRows,
+  compare,
   contactColumns,
   pace,
+  portion,
   readRule,
 } from "../app/lib/outreach.js";
 
@@ -58,6 +60,7 @@ test("says how long a batch takes", () => {
   assert.equal(pace(1, 40), "about a minute");
   assert.equal(pace(40, 40), "about 40 minutes");
   assert.equal(pace(41, 40), "about 2 days");
+  assert.equal(pace(41, 80, 2), "about 21 minutes");
 });
 
 test("an alert choice survives saving and loading", () => {
@@ -70,4 +73,17 @@ test("an alert choice survives saving and loading", () => {
     ["formula", "new in ['a', 'b']"],
   ])
     assert.deepEqual(readRule(alertRule(kind, text)), { kind, text });
+});
+
+test("names a better version only when chance is an unlikely reason", () => {
+  const v = (sent, replied, waiting = 0) => ({ sent, replied, waiting });
+  const early = "Too early to say which one works better.";
+  assert.equal(compare([v(0, 0), v(0, 0)]), early);
+  assert.equal(compare([v(10, 4), v(10, 0)]), early);
+  assert.match(compare([v(200, 30), v(200, 10)]), /^Version A gets more/);
+  assert.match(compare([v(200, 10), v(200, 30)]), /^Version B gets more/);
+  assert.match(compare([v(200, 20), v(200, 22)]), /^No clear winner/);
+  assert.equal(compare([v(200, 20, 50), v(200, 22, 50)]), early);
+  assert.equal(portion(3, 25), "12%");
+  assert.equal(portion(0, 0), "");
 });

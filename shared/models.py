@@ -813,11 +813,32 @@ class Mailbox(WorkspaceOwned, Base):
         DateTime(timezone=True), server_default=func.now()
     )
     error: Mapped[str | None]
+    # When to look for replies again, and when that last worked.
+    next_check: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
-        UniqueConstraint("workspace_id"),
+        UniqueConstraint(
+            "workspace_id", "from_address", name="mailboxes_from_address_key"
+        ),
         CheckConstraint("port IN (465, 587)"),
         CheckConstraint("daily_limit BETWEEN 1 AND 200"),
     )
+
+
+class Campaign(WorkspaceOwned, Base):
+    """Emails approved together. `versions` holds the one or two texts as written."""
+
+    __tablename__ = "campaigns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    table_id: Mapped[int]
+    test_mode: Mapped[bool]
+    versions: Mapped[list] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    __table_args__ = (Index("ix_campaigns_table", "workspace_id", "table_id", "id"),)
 
 
 class Email(WorkspaceOwned, Base):
@@ -849,12 +870,27 @@ class Email(WorkspaceOwned, Base):
     step: Mapped[int] = mapped_column(server_default="0")
     wait_days: Mapped[int | None]
     message_id: Mapped[str | None]
+    # The mailbox it goes out from. Limits follow the address, so connecting it again
+    # does not reset them.
+    from_address: Mapped[str]
+    campaign_id: Mapped[int | None]
+    version: Mapped[str | None]
+    # What the person did, on the first email of a thread.
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bounced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
         CheckConstraint(
             "status IN ('queued','sending','sent','unknown','failed','cancelled')"
         ),
         CheckConstraint("NOT test_mode OR status = 'sent'"),
         Index("ix_emails_table", "workspace_id", "table_id", "id"),
+        Index(
+            "ix_emails_campaign",
+            "workspace_id",
+            "campaign_id",
+            postgresql_where=text("campaign_id IS NOT NULL"),
+        ),
         Index("ix_emails_attempted", "workspace_id", "attempted_at"),
         Index(
             "ix_emails_thread",

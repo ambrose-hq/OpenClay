@@ -35,11 +35,35 @@ export function byReason(skipped) {
   return [...groups].sort((a, b) => b[1].length - a[1].length);
 }
 
-/** How long a batch takes at one email a minute and `limit` a day. */
-export function pace(count, limit) {
+/** How long a batch takes when each mailbox sends one a minute, up to its limit. */
+export function pace(count, limit, mailboxes = 1) {
   const days = Math.ceil(count / limit);
   if (days > 1) return `about ${days} days`;
-  return count === 1 ? "about a minute" : `about ${count} minutes`;
+  const minutes = Math.ceil(count / mailboxes);
+  return minutes === 1 ? "about a minute" : `about ${minutes} minutes`;
+}
+
+/** A part of the people an email was sent to, like 12%. */
+export const portion = (part, sent) =>
+  sent ? Math.round((100 * part) / sent) + "%" : "";
+
+/**
+ * What to make of two versions' replies. A winner needs a gap that chance would
+ * give less than one time in twenty.
+ */
+export function compare([a, b]) {
+  const [sent, replied] = [a.sent + b.sent, a.replied + b.replied];
+  const waiting = a.waiting + b.waiting;
+  const rate = replied / sent;
+  // With fewer replies than this the comparison itself is not reliable.
+  if (Math.min(a.sent, b.sent) * Math.min(rate, 1 - rate) >= 5) {
+    const gap = a.replied / a.sent - b.replied / b.sent;
+    const spread = Math.sqrt(rate * (1 - rate) * (1 / a.sent + 1 / b.sent));
+    if (Math.abs(gap) > 1.96 * spread)
+      return `Version ${gap > 0 ? "A" : "B"} gets more replies. A gap this big is unlikely to be chance.`;
+    if (!waiting) return "No clear winner. A gap this small can be chance.";
+  }
+  return "Too early to say which one works better.";
 }
 
 const RULES = [

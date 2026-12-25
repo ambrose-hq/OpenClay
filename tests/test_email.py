@@ -710,6 +710,7 @@ def fill_queue(engine, wid):
                     message_hash="x",
                     test_mode=False,
                     address=f"p{i}-{wid}@example.org",
+                    from_address=MAILBOX["from_address"],
                     subject="Hi",
                     body="Hi",
                     unsubscribe_url="https://app.example.org/x",

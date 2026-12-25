@@ -12,6 +12,7 @@ from worker.automatic import tick_automatic
 from worker.emails import send_one
 from worker.engine import work_one
 from worker.notifications import deliver_one
+from worker.replies import check_one
 from worker.schedule import tick
 from worker.webhooks import deliver_one as deliver_webhook
 
@@ -38,13 +39,14 @@ def consume(process, idle=1):
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(max_workers=workers + 7) as pool:
+    with ThreadPoolExecutor(max_workers=workers + 8) as pool:
         tasks = [pool.submit(consume, work_one) for _ in range(workers)]
         tasks.append(pool.submit(consume, deliver_one))
         tasks.append(pool.submit(consume, deliver_webhook))
         tasks.append(pool.submit(consume, tick))
         tasks.append(pool.submit(consume, tick_automatic))
         tasks.append(pool.submit(consume, clear_expired, 300))
+        tasks.append(pool.submit(consume, check_one, 30))
         # Two, so one slow mail server does not hold up every other workspace.
         tasks += [pool.submit(consume, send_one) for _ in range(2)]
         for task in tasks:
