@@ -14,3 +14,7 @@
 !openapi.json
 
 !recipes/
+!samples/
+samples/*
+!samples/README.md
+!samples/researched-companies.json

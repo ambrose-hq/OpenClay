@@ -29,6 +29,7 @@ from shared.models import (
 )
 from shared.provider_runtime import Disallowed, LostResponse, ProviderError
 from shared.runs import SegmentConflict, inputs, latest, segment_rule
+from shared.samples import sample_date
 from shared.sandbox import ProviderMode, enabled
 from shared.similar import examples
 from shared.targets import ResearchPrices, alternatives, tipping_points
@@ -70,8 +71,9 @@ class PreviewDisallowed(PreviewFailed, Disallowed):
 
 
 class PreviewMeter(ProviderMode):
-    def __init__(self, db, budget):
-        self.test_mode = enabled(db)
+    def __init__(self, db, budget, *, sample=False):
+        self.sample = sample
+        self.test_mode = not sample and enabled(db)
         self.db = db
         self.remaining = budget
         self.cost = Decimal(0)
@@ -84,6 +86,8 @@ class PreviewMeter(ProviderMode):
         return ceiling <= self.remaining
 
     def call(self, step, ceiling, action, *, receipt=None):
+        if self.sample:
+            raise HTTPException(409, "Use a formula with the sample's saved facts")
         if ceiling > self.remaining:
             raise HTTPException(
                 409, "Preview budget insufficient for next provider call"
@@ -250,7 +254,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     spec = meta["spec"]
     deps = {name: cols[name].id for name in spec["depends_on"]}
     stage = {"version": meta["version"], "params": meta["params"], "deps": deps}
-    meter = PreviewMeter(db, budget)
+    sample = bool(sample_date(db, scenario.table_id))
+    meter = PreviewMeter(db, budget, sample=sample)
     stage["test_mode"] = meter.test_mode
     existing = {
         (r.row_id, r.column_id): r
@@ -274,7 +279,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     unknown = 0
     reused = 0
     memory = {
-        k: matching(
+        k: {} if sample else matching(
             db,
             source,
             cols[k].params,
@@ -288,6 +293,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     memory_hits = 0
     run = None
     if refresh is not None:
+        if sample:
+            raise HTTPException(409, "The sample uses saved facts only")
         run = Run(
             table_id=scenario.table_id,
             scenario_id=scenario.id,
@@ -682,7 +689,7 @@ def apply(sid: int, body: Apply, db: Database):
     if not chosen or any(r["missing"] and r["row_id"] in chosen for r in m["details"]):
         raise HTTPException(409, "Empty selection or missing facts. Refresh first")
     target = cols[m["column"]]
-    if "corrections_stamp" in m:
+    if "corrections_stamp" in m and not sample_date(db, s.table_id):
         mode = enabled(db)
         verify_corrections(
             m,

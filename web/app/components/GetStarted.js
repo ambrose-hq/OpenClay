@@ -3,9 +3,18 @@ import api from "../lib/api";
 import { steps } from "../lib/start";
 import { call, localMode } from "../session";
 import styles from "./GetStarted.module.css";
+import { SampleInvite } from "./Sample";
 
 /** The first page a new user sees. `go` opens the place where a step is done. */
-export default function GetStarted({ act, tables, opened, open, go, hide }) {
+export default function GetStarted({
+  act,
+  tables,
+  opened,
+  open,
+  go,
+  hide,
+  sample,
+}) {
   const [state, setState] = useState(null);
   useEffect(() => {
     act(async () => {
@@ -41,6 +50,7 @@ export default function GetStarted({ act, tables, opened, open, go, hide }) {
           them in any order, or skip them.
         </p>
       </div>
+      <SampleInvite open={sample} />
       <ol className={styles.cards}>
         {cards.map((card) => (
           <li key={card.id} data-done={card.done}>

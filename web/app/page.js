@@ -19,9 +19,11 @@ import Logo from "./components/Logo";
 import Note from "./components/Note";
 import Reports from "./components/Reports";
 import Rows from "./components/Rows";
+import { SampleNotice } from "./components/Sample";
 import Scenario from "./components/Scenario";
 import Schedule from "./components/Schedule";
 import StartList from "./components/StartList";
+import { openSample } from "./lib/sample";
 import api from "./lib/api";
 import { explain } from "./lib/errors";
 import {
@@ -128,6 +130,11 @@ export default function Home() {
     setBudget(String(Number(data?.run?.budget ?? 0)));
     setEach(String(Number(data?.run?.cell_budget ?? 0)));
   }
+  const sample = () => act(() => openSample(open));
+  const showRunTools =
+    table &&
+    !table.sample_researched_on &&
+    ["Grid", "Add column", "Simulate"].includes(page);
   async function update() {
     setTable(await loadTable(id));
   }
@@ -350,7 +357,13 @@ export default function Home() {
         </p>
       )}
       <fieldset disabled={busy}>
-        {table && ["Grid", "Add column", "Simulate"].includes(page) && (
+        {table?.sample_researched_on && ["Grid", "Simulate"].includes(page) && (
+          <SampleNotice
+            day={table.sample_researched_on}
+            addKeys={() => visit("Keys")}
+          />
+        )}
+        {showRunTools && (
           <div className="tools">
             <label>
               Budget ($)
@@ -610,6 +623,7 @@ export default function Home() {
         )}
         {page === "Get started" && started && (
           <GetStarted
+            sample={sample}
             act={act}
             tables={tables.length}
             opened={started}
@@ -630,6 +644,7 @@ export default function Home() {
         )}
         {page === "Start a list" && (
           <StartList
+            sample={sample}
             act={act}
             table={table}
             tableId={id}

@@ -96,6 +96,7 @@ class GridRow(BaseModel):
 
 
 class Grid(BaseModel):
+    sample_researched_on: str | None = None
     name: str
     fields: list[str]
     key_field: str

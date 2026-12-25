@@ -3,6 +3,7 @@ import Choose from "./Choose";
 import ClayImport from "./ClayImport";
 import CrmImport from "./CrmImport";
 import PasteList from "./PasteList";
+import { SampleInvite } from "./Sample";
 import Upload from "./Upload";
 
 const ABOUT = {
@@ -21,6 +22,7 @@ export default function StartList({
   imported,
   clearError,
   account,
+  sample,
 }) {
   const [way, setWay] = useState("Upload a CSV");
   // The rows are saved by now, so say so if only opening the table fails.
@@ -74,6 +76,7 @@ export default function StartList({
           clearError();
         }}
       />
+      <SampleInvite open={sample} />
       {/* Hidden, not removed, so switching keeps what was entered. */}
       {Object.entries(ways).map(([name, form]) => (
         <div key={name} hidden={name !== way}>
