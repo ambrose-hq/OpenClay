@@ -81,12 +81,18 @@ export async function pushAll(send, path, body, progress) {
   const sum = { updated: 0, created: 0, left_out: 0, failed: [] };
   let cursor;
   do {
-    const part = await send(path, { ...body, ...(cursor && { cursor }) });
+    let part;
+    try {
+      part = await send(path, { ...body, ...(cursor && { cursor }) });
+    } catch (e) {
+      if (sum.updated)
+        e.message += ` ${companies(sum.updated)} updated before it stopped.`;
+      throw e;
+    }
     if (part.test_mode) return part;
     sum.updated += part.updated;
     sum.created += part.created;
-    // Rows are left out before the first part is sent, so each part counts them all.
-    sum.left_out = part.left_out;
+    sum.left_out += part.left_out;
     sum.failed.push(...(part.failed || []));
     cursor = part.next_cursor;
     progress(sum.updated + sum.created);

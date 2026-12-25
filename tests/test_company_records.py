@@ -384,3 +384,19 @@ def test_retry_after_lost_acknowledgement(provider, monkeypatch):
     )
     assert requests[0] == requests[1]
     assert saved == {"untouched": "keep", **values}
+
+
+def test_lasting_rate_limit_ends_the_push(monkeypatch):
+    calls = []
+    monkeypatch.setattr(company_records.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        hooks, "request", lambda *a, **kw: calls.append(a) or (429, {}, b"{}")
+    )
+    definitions = {"employee_count": crm_fields.Field("Employees", "int")}
+    pending = {"17": {"employee_count": 1}, "18": {"employee_count": 2}}
+    failed = []
+    with pytest.raises(company_records.RequestError):
+        company_records.push(
+            "pipedrive", CREDS["pipedrive"], pending, definitions, failed
+        )
+    assert len(calls) == 3 and not failed

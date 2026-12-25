@@ -118,7 +118,7 @@ test("a column goes to the field with its name, or a new one in HubSpot", () => 
 test("a large table is sent in parts that add up", async () => {
   const parts = [
     { updated: 50, created: 0, left_out: 2, failed: ["7"], next_cursor: "c" },
-    { updated: 9, created: 0, left_out: 2, next_cursor: null },
+    { updated: 9, created: 0, left_out: 1, next_cursor: null },
   ];
   const sent = [];
   const send = async (path, body) => (sent.push(body), parts.shift());
@@ -127,7 +127,15 @@ test("a large table is sent in parts that add up", async () => {
   assert.deepEqual(sum, {
     updated: 59,
     created: 0,
-    left_out: 2,
+    left_out: 3,
     failed: ["7"],
   });
+  const stops = async (path, { cursor }) => {
+    if (cursor) throw new Error("Limit reached.");
+    return { updated: 25, created: 0, left_out: 0, next_cursor: "c" };
+  };
+  await assert.rejects(
+    pushAll(stops, "/p", {}, () => {}),
+    /^Error: Limit reached\. 25 companies updated before it stopped\.$/,
+  );
 });

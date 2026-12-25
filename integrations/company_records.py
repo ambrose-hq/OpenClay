@@ -237,7 +237,8 @@ def push(provider, fields, pending, definitions, failed):
             typed = {k: definitions[k].convert(v) for k, v in values.items()}
             update(provider, fields, key, typed)
         except RequestError as exc:
-            if exc.status in (401, 403):
+            # These would fail for every company, so end the push.
+            if exc.status in (401, 403, 429):
                 raise
             failed.append(failure(key, f"CRM returned HTTP {exc.status}"))
         except (ValueError, LookupError, TypeError, AttributeError, OverflowError):
