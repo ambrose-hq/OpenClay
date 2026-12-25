@@ -563,7 +563,7 @@ class Integration(WorkspaceOwned, Base):
     __table_args__ = (
         UniqueConstraint("workspace_id", "provider"),
         UniqueConstraint("workspace_id", "id"),
-        CheckConstraint("provider IN ('hubspot','salesforce','slack')"),
+        CheckConstraint("provider IN ('hubspot','salesforce','slack','pipedrive','attio')"),
     )
 
 

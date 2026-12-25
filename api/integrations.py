@@ -14,14 +14,14 @@ from api.contracts import DestinationInfo
 from api.grid import grid
 from api.keys import KeyRoute
 from api.paging import Paging
-from integrations import hubspot, salesforce, slack
+from integrations import company_records, hubspot, salesforce, slack
 from shared.integrations import decrypt, encrypt
 from shared.models import Integration
 from shared.sandbox import enabled
 from shared.workspaces import workspace_id
 
 router = APIRouter(prefix="/v1", route_class=KeyRoute)
-Provider = Literal["hubspot", "salesforce", "slack"]
+Provider = Literal["hubspot", "salesforce", "slack", "pipedrive", "attio"]
 
 
 def manage(auth: Auth):
@@ -55,6 +55,8 @@ def validate(provider, body):
     }
     expected = {
         "hubspot": {"token"},
+        "pipedrive": {"token", "instance_url"},
+        "attio": {"token"},
         "salesforce": {"instance_url", "client_id", "client_secret"},
         "slack": {"webhook_url"},
     }
@@ -74,6 +76,8 @@ def validate(provider, body):
                 or url.fragment
             ):
                 raise invalid
+        elif provider == "pipedrive":
+            company_records.pipedrive_url(fields["instance_url"])
         elif provider == "slack":
             url = urlsplit(slack.check_url(fields["webhook_url"]))
             if (
@@ -183,6 +187,13 @@ class HubSpotPush(Push):
     create_properties: bool = False
 
 
+class RecordPush(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mapping: dict[str, str] = Field(min_length=1, max_length=256)
+    id_field: str | None = Field(None, min_length=1, max_length=256)
+    only: str | None = None
+
+
 class Notify(BaseModel):
     model_config = ConfigDict(extra="forbid")
     only: str | None = None
@@ -262,6 +273,48 @@ def push_hubspot(table_id: int, body: HubSpotPush, db: Database):
 @router.post("/tables/{table_id}/push/salesforce")
 def push_salesforce(table_id: int, body: Push, db: Database):
     return push(db, table_id, "salesforce", body)
+
+
+def push_records(db, table_id, provider, body):
+    data, fields = inputs(db, table_id, provider, body)
+    key = body.id_field or provider + "_id"
+    if key not in data["fields"]:
+        raise HTTPException(422, "Choose an existing record ID field")
+    try:
+        company_records.validate_mapping(provider, body.mapping)
+        pending = company_records.updates(provider, data, body.mapping, key, body.only)
+    except ValueError:
+        raise HTTPException(
+            422, "Check the destination fields and record IDs"
+        ) from None
+    if fields is None:
+        return {"test_mode": True, "rows": len(data["rows"])}
+    try:
+        company_records.push(provider, fields, pending)
+    except (ValueError, LookupError, TypeError, AttributeError):
+        raise HTTPException(502, f"{provider} push failed") from None
+    return {
+        "updated": len(pending),
+        "created": 0,
+        "left_out": hubspot.left_out(data, body.only),
+    }
+
+
+@router.post("/tables/{table_id}/push/pipedrive", dependencies=[Depends(manage)])
+def push_pipedrive(table_id: int, body: RecordPush, db: Database):
+    """Owner session required. Update organizations by pipedrive_id or id_field.
+    Map columns to name, website, employee_count or custom field hashes.
+    """
+    return push_records(db, table_id, "pipedrive", body)
+
+
+@router.post("/tables/{table_id}/push/attio", dependencies=[Depends(manage)])
+def push_attio(table_id: int, body: RecordPush, db: Database):
+    """Owner session required. Update companies by attio_id or id_field.
+    Map columns to writable attribute slugs. Supplied multiselect values replace
+    the previous selection.
+    """
+    return push_records(db, table_id, "attio", body)
 
 
 @router.post("/tables/{table_id}/notify/slack")
