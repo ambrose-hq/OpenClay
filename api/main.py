@@ -14,6 +14,7 @@ from api.column_groups import router as column_groups
 from api.column_layout import router as column_layout
 from api.columns import router as columns
 from api.companies import router as companies
+from api.company_login import router as company_login
 from api.company_search import router as company_search
 from api.corrections import router as corrections
 from api.crm_import import router as crm_import
@@ -69,6 +70,7 @@ app.include_router(public_sheets)
 app.include_router(unsubscribe)
 app.include_router(auth)
 app.include_router(signin)
+app.include_router(company_login)
 app.include_router(oauth)
 for resource in (router, tables, grid, columns, keys, scenarios, runs):
     app.include_router(

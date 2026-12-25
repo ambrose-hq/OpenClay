@@ -156,6 +156,18 @@ The following paths omit the proxy's `/api` prefix.
 - Owners can use `GET /v1/members`, `DELETE /v1/members/{user_id}`,
   `GET /v1/invites` and `POST /v1/invites/cancel` with `{"email":"…"}`. Removing a
   member ends their sessions, access keys and connected agents at once.
+- An owner can let the company sign in with its own OpenID Connect provider, such
+  as Okta, Microsoft Entra ID or Google Workspace. Set it up under Company login in
+  the account menu, or send `domain`, `issuer`, `client_id` and `client_secret` to
+  `PUT /v1/company-login`. Register the returned `callback_url` with the provider.
+  Add the returned DNS TXT record and call `POST /v1/company-login/verify`: nobody
+  can sign in this way before that. Keep the record, because another workspace can
+  claim the domain once it is gone. People from the domain join as members, never
+  as owners, and get a session for that workspace only. After one successful
+  sign-in, `PATCH /v1/company-login` with `{"required":true}` makes it the only way
+  in for members. Owners can always sign in by email. Use your own tenant's issuer
+  with Entra ID, not `common`, and add the `email` claim to its ID token. To remove
+  someone for good, remove them at the provider too.
 - `GET /v1/workspaces` lists the signed-in user's memberships. Send
   `{"workspace_id":2}` to `POST /v1/workspaces/switch` to rotate the session.
   `POST /v1/auth/logout` revokes the session and clears the cookie.

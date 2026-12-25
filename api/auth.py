@@ -97,6 +97,7 @@ def authenticate(
     if not record:
         raise invalid
     key, role, email = record
+    request.state.company = model is AccessKey and key.company
     identity = user_info(key.user_id, email, key.workspace_id, role)
     with workspace_scope(db, key.workspace_id), attribution(db, email):
         if model is AccessKey and key.kind == "access":
