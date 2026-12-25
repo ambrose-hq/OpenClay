@@ -8,10 +8,7 @@ import HttpColumn from "./HttpColumn";
 import WebColumn from "./WebColumn";
 
 const WAYS = [
-  [
-    "The web",
-    "Searches for each row and keeps the page and quote behind every answer.",
-  ],
+  ["The web", "Answers a question about each row from pages on the web."],
   [
     "A field, a supplier or a rule",
     "Uses an imported field, a data supplier or your own yes or no rule.",
