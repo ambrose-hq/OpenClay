@@ -76,15 +76,18 @@ def allowed(stage, row, history, blocked=()):
         return False
 
 
-def plan(db: Session, table_id: int, requested: list[int]):
+def plan(db: Session, table_id: int, requested: list[int], *, recipes=None):
+    if recipes is None:
+        recipes = {}
     columns = db.scalars(
         select(Column).filter_by(table_id=table_id).order_by(Column.id)
     ).all()
     names = {col.name: col.id for col in columns}
 
     def dependencies(version):
-        spec = recipe_spec(db, version)
-        deps = spec.get("depends_on", [])
+        if version not in recipes:
+            recipes[version] = recipe_spec(db, version)
+        deps = recipes[version].get("depends_on", [])
         if not isinstance(deps, list) or any(
             not isinstance(d, str) or d not in names for d in deps
         ):
@@ -114,7 +117,7 @@ def plan(db: Session, table_id: int, requested: list[int]):
             **condition,
             **(
                 {"lookup": True}
-                if recipe_spec(db, col.recipe_version_hash).get("source") == "lookup"
+                if recipes[col.recipe_version_hash].get("source") == "lookup"
                 else {}
             ),
             "id": col.id,
@@ -205,15 +208,28 @@ def outdated(db, table_id, rows, live):
     `live` maps row and column ids to the current result's id and change kind.
     Results written after all their facts are current, so only the rest are hashed.
     """
+    specs = {}
     try:
-        stages = [s for s in plan(db, table_id, []) if s["all_deps"] or s.get("lookup")]
+        stages = plan(db, table_id, [], recipes=specs)
     except PlanError:
         return {}
+
+    # Imported fields have no result ID to compare with the answer's ID.
+    reads_inputs = {
+        s["id"]
+        for s in stages
+        if specs[s["version"]].get("inputs")
+        and specs[s["version"]].get("source") in ("ai", "calculated", "input")
+    }
+    stages = [
+        s for s in stages if s["all_deps"] or s.get("lookup") or s["id"] in reads_inputs
+    ]
 
     def suspect(stage, cells):
         own, kind = cells.get(stage["id"], (None, "user_correction"))
         return kind != "user_correction" and (
             stage.get("lookup")
+            or stage["id"] in reads_inputs
             or kind == "correction_removed"
             or any(d not in cells or cells[d][0] > own for d in stage["all_deps"])
         )
@@ -221,14 +237,13 @@ def outdated(db, table_id, rows, live):
     rows = [r for r in rows if any(suspect(s, live.get(r.id, {})) for s in stages)]
     columns = {c for s in stages for c in (s["id"], *s["all_deps"])}
     mode = enabled(db)
-    specs = {}
     result = {}
     for at in range(0, len(rows), 5000):
         batch = rows[at : at + 5000]
         history = latest(db, [r.id for r in batch], columns)
         linked = {
             s["id"]: lookups.matches(
-                db, recipe_spec(db, s["version"]), batch, history, s["deps"]
+                db, specs[s["version"]], batch, history, s["deps"]
             )
             for s in stages
             if s.get("lookup")
@@ -249,8 +264,6 @@ def outdated(db, table_id, rows, live):
                 if not carried and not suspect(stage, live[row.id]):
                     continue
                 version = rule["version"]
-                if version not in specs:
-                    specs[version] = recipe_spec(db, version)
                 if stage["id"] in linked:
                     rule = lookups.bind(rule, linked[stage["id"]].get(row.id))
                 digest = inputs(row, rule, specs[version], cells)[0]
@@ -387,6 +400,12 @@ def enqueue(db, run):
     db.flush()
 
 
+def blank_input(fields):
+    return any(
+        v is None or (isinstance(v, str) and not v.strip()) for v in fields.values()
+    )
+
+
 def column_batch(db, run, state, stage, cursor, deps, specs):
     ids = stage.get("selected_rows", run.scope["row_ids"])
     # Never make the rest of a column claimable until its sample passes.
@@ -472,18 +491,17 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
                 effective = lookups.bind(effective, linked.get(row.id))
             digest, fields, parents = inputs(row, effective, spec, upstream, blocked)
             current = upstream.get(stage["id"])
+            local = spec.get("source") in ("ai", "calculated")
             if (
                 len(parents) != len(effective["deps"])
-                and partial_answer(
-                    spec,
-                    effective["params"],
-                    {**fields, **{name: p.value for name, p in parents.items()}},
-                )
-                is None
-            ):
-                # A previous formula value is no longer supported. Leave its
-                # immutable history intact, but don't show it as today's answer.
-                if current and ("formula" in spec or "calculation" in spec):
+                or (local and blank_input(fields))
+            ) and partial_answer(
+                spec,
+                effective["params"],
+                {**fields, **{name: p.value for name, p in parents.items()}},
+            ) is None:
+                # Clear only the live pointer and keep the immutable history.
+                if current and (local or "formula" in spec or "calculation" in spec):
                     clear.append(row.id)
                 state["unsupported"] += 1
                 db.add(

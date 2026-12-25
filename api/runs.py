@@ -268,7 +268,7 @@ def control(
 def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
     """Estimate costs from model history or configured rates (rough=true for assumed token counts). Local answers and memory hits are free. Unknown totals return null."""
     from shared.memory import matching, needs_update
-    from shared.runs import allowed, inputs, latest, reusable_results
+    from shared.runs import allowed, blank_input, inputs, latest, reusable_results
     from shared.sandbox import ProviderMode
     from shared.targets import RunPrices
 
@@ -322,9 +322,11 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
                 except SegmentConflict:
                     continue
                 recipes[row.id] = specs[effective["version"]]
-                digest = inputs(
+                digest, fields, _ = inputs(
                     row, effective, recipes[row.id], history.get(row.id, {})
-                )[0]
+                )
+                if recipes[row.id].get("source") == "ai" and blank_input(fields):
+                    continue
                 if (
                     selected is None
                     and current

@@ -199,7 +199,17 @@ def expected_hash(row, column, spec, test_mode):
     )[0]
 
 
-def is_current(db, row, column, cols, facts, test_mode, recipes):
+def is_current(db, row, column, cols, facts, test_mode, recipes, checked):
+    """Share validation between the baseline and proposed rule on this row."""
+    if column.id not in checked:
+        checked[column.id] = False
+        checked[column.id] = matches_row(
+            db, row, column, cols, facts, test_mode, recipes, checked
+        )
+    return checked[column.id]
+
+
+def matches_row(db, row, column, cols, facts, test_mode, recipes, checked):
     """Whether a worked-out answer still matches its recipe and everything it was made from."""
     fact = facts.get(column.id)
     if fact is None:
@@ -225,7 +235,7 @@ def is_current(db, row, column, cols, facts, test_mode, recipes):
         "deps": {name: cols[name].id for name in names},
     }
     return fact.input_hash == inputs(row, stage, spec, facts)[0] and all(
-        is_current(db, row, cols[name], cols, facts, test_mode, recipes)
+        is_current(db, row, cols[name], cols, facts, test_mode, recipes, checked)
         for name in names
         if cols[name].id in facts
     )
@@ -290,6 +300,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
 
     for row in rows:
         original = live.get(row.id, {})
+        checked = {}
         current = original.get(target.id)
         before = bool(current and current.value)
         # A tag edit may change the effective rule before the next normal run.
@@ -318,7 +329,14 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                                 )
                             if not (
                                 is_current(
-                                    db, row, column, cols, original, meter.test_mode, recipes
+                                    db,
+                                    row,
+                                    column,
+                                    cols,
+                                    original,
+                                    meter.test_mode,
+                                    recipes,
+                                    checked,
                                 )
                                 if specs[name].get("depends_on")
                                 else fact.input_hash
@@ -343,7 +361,9 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 parents[cid] = existing[row.id, cid]
             expected = expected_hash(row, item, specs[name], meter.test_mode)
             if cid in parents and not (
-                is_current(db, row, item, cols, original, meter.test_mode, recipes)
+                is_current(
+                    db, row, item, cols, original, meter.test_mode, recipes, checked
+                )
                 if specs[name].get("depends_on")
                 else parents[cid].corrected or parents[cid].input_hash == expected
             ):
