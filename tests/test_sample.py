@@ -165,3 +165,27 @@ def test_unavailable_or_corrupt_sample_is_atomic(client, db, snapshot):
     assert client.post(PATH).status_code == 503
     assert not client.get("/v1/tables").json()
     assert db.scalar(select(RecipeVersion).filter_by(workspace_id=wid)) is None
+
+
+def test_published_sample_opens_with_accepted_proof(client, db, hosted):
+    """The file we ship. A change to recipes or input hashes must not age it."""
+    _, viewer = account(db, "reader")
+    client.headers.update(viewer)
+    t = install(client)
+    grid = client.get(f"/v1/tables/{t}").json()
+    shown = [c for c in grid["columns"] if not c["hidden"]]
+    assert len(grid["rows"]) >= 10
+    for row in grid["rows"]:
+        assert not row["outdated"] and not row.get("weak")
+        assert all(row["values"][str(c["id"])] is not None for c in shown)
+    proof = db.scalars(select(Evidence).filter_by(table_id=t)).all()
+    assert all(p.quote and p.source_url.startswith("https://") for p in proof)
+    verdicts = {row["values"][str(shown[-1]["id"])] for row in grid["rows"]}
+    assert verdicts == {True, False}
+    rule = {"name": "good_fit", "formula": "employees >= 500"}
+    result = client.post(
+        f"/v1/tables/{t}/simulate", json={"name": "Smaller", "criterion": rule}
+    )
+    summary = result.json()["summary"]
+    assert summary["after"] > summary["before"] > 0
+    assert summary["reused_pct"] == 100 and float(summary["refresh_cost"]) == 0

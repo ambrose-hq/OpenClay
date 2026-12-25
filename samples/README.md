@@ -15,3 +15,7 @@ Export current answers from a completed live table with a formula criterion over
 Before publishing, check each answer against its quote and public source. Confirm redistribution rights for each source. Exclude personal contact details, credentials and private workspace information, including in recipe prompts and row inputs.
 
 The API returns 503 if the file is missing on first open. Existing samples retain their own data and research date until deleted.
+
+## Sources
+
+Every quote keeps the address of the page it came from. Quotes from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), not this project's licence. The others are short quotes from the companies' own websites. The companies are not connected with this project.

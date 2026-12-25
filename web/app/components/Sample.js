@@ -20,10 +20,21 @@ export function SampleNotice({ day, addKeys }) {
     <aside className={styles.strip}>
       <div>
         <strong>
-          Sample table · Researched{" "}
+          Sample table, researched on{" "}
           <time dateTime={day}>{researchDate(day)}</time>
         </strong>
         <p>Open an answer to read its proof, or try a new rule in Simulate.</p>
+        <p>
+          Quotes come from each company’s website, and from Wikipedia under{" "}
+          <a
+            href="https://creativecommons.org/licenses/by-sa/4.0/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            CC BY-SA 4.0
+          </a>
+          .
+        </p>
       </div>
       <button type="button" onClick={addKeys}>
         Add keys to research your own list

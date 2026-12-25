@@ -1,0 +1,1811 @@
+{
+ "name": "Sample: software companies",
+ "researched_on": "2026-12-25",
+ "recipes": [
+  {
+   "content_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+   "spec": {
+    "fact": "about.headquarters",
+    "type": "research",
+    "tools": [],
+    "answer": "headquarters",
+    "inputs": [],
+    "prompt": "Where is the headquarters? Give the city and country. Answer Remote if the company says it has no headquarters.",
+    "source": "answer",
+    "fact_key": "headquarters",
+    "depends_on": [
+     "about"
+    ],
+    "value_type": "string"
+   }
+  },
+  {
+   "content_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+   "spec": {
+    "fact": "about.what_it_does",
+    "type": "research",
+    "tools": [],
+    "answer": "what_it_does",
+    "inputs": [],
+    "prompt": "What does the company's main product do? Answer in one short, plain sentence.",
+    "source": "answer",
+    "fact_key": "what_it_does",
+    "depends_on": [
+     "about"
+    ],
+    "value_type": "string"
+   }
+  },
+  {
+   "content_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+   "spec": {
+    "fact": "about.employees",
+    "type": "research",
+    "tools": [],
+    "answer": "employees",
+    "inputs": [],
+    "prompt": "How many people work at the company? Use the latest number.",
+    "source": "answer",
+    "fact_key": "employees",
+    "depends_on": [
+     "about"
+    ],
+    "value_type": "number"
+   }
+  },
+  {
+   "content_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+   "spec": {
+    "type": "reasoning",
+    "inputs": [],
+    "formula": "employees >= minimum",
+    "depends_on": [
+     "employees"
+    ]
+   }
+  },
+  {
+   "content_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+   "spec": {
+    "type": "research",
+    "model": "glm-5.2",
+    "tools": [
+     "search",
+     "fetch",
+     "chat"
+    ],
+    "inputs": [
+     "domain"
+    ],
+    "prompt": "Company facts. Use only the company's own website, its official filings or Wikipedia.",
+    "source": "web",
+    "answers": [
+     {
+      "name": "what_it_does",
+      "prompt": "What does the company's main product do? Answer in one short, plain sentence.",
+      "value_type": "string"
+     },
+     {
+      "name": "employees",
+      "prompt": "How many people work at the company? Use the latest number.",
+      "value_type": "number"
+     },
+     {
+      "name": "headquarters",
+      "prompt": "Where is the headquarters? Give the city and country. Answer Remote if the company says it has no headquarters.",
+      "value_type": "string"
+     }
+    ],
+    "checker": true,
+    "fact_key": "about",
+    "provider": "adaption",
+    "value_type": "list"
+   }
+  }
+ ],
+ "definition": {
+  "row_key_field": "domain",
+  "key_type": "domain",
+  "input_fields": [
+   "company",
+   "domain"
+  ],
+  "columns": [
+   {
+    "id": 11,
+    "name": "about",
+    "kind": "research",
+    "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+    "params": {},
+    "segment_rules": [],
+    "hidden": true,
+    "position": null,
+    "run_if": null
+   },
+   {
+    "id": 12,
+    "name": "what_it_does",
+    "kind": "research",
+    "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+    "params": {},
+    "segment_rules": [],
+    "hidden": false,
+    "position": null,
+    "run_if": null
+   },
+   {
+    "id": 13,
+    "name": "employees",
+    "kind": "research",
+    "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+    "params": {},
+    "segment_rules": [],
+    "hidden": false,
+    "position": null,
+    "run_if": null
+   },
+   {
+    "id": 14,
+    "name": "headquarters",
+    "kind": "research",
+    "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+    "params": {},
+    "segment_rules": [],
+    "hidden": false,
+    "position": null,
+    "run_if": null
+   },
+   {
+    "id": 16,
+    "name": "good_fit",
+    "kind": "reasoning",
+    "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+    "params": {
+     "minimum": 1000
+    },
+    "segment_rules": [],
+    "hidden": false,
+    "position": null,
+    "run_if": null
+   }
+  ]
+ },
+ "batches": [
+  {
+   "rows": [
+    {
+     "id": 13,
+     "row_key": "datadoghq.com",
+     "inputs": {
+      "domain": "datadoghq.com",
+      "company": "Datadog"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 14,
+     "row_key": "cloudflare.com",
+     "inputs": {
+      "domain": "cloudflare.com",
+      "company": "Cloudflare"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 25,
+     "row_key": "algolia.com",
+     "inputs": {
+      "domain": "algolia.com",
+      "company": "Algolia"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 29,
+     "row_key": "sonarsource.com",
+     "inputs": {
+      "domain": "sonarsource.com",
+      "company": "Sonar"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 33,
+     "row_key": "okta.com",
+     "inputs": {
+      "domain": "okta.com",
+      "company": "Okta"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 34,
+     "row_key": "dynatrace.com",
+     "inputs": {
+      "domain": "dynatrace.com",
+      "company": "Dynatrace"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 36,
+     "row_key": "pagerduty.com",
+     "inputs": {
+      "domain": "pagerduty.com",
+      "company": "PagerDuty"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 40,
+     "row_key": "browserstack.com",
+     "inputs": {
+      "domain": "browserstack.com",
+      "company": "BrowserStack"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 42,
+     "row_key": "vercel.com",
+     "inputs": {
+      "domain": "vercel.com",
+      "company": "Vercel"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 44,
+     "row_key": "buffer.com",
+     "inputs": {
+      "domain": "buffer.com",
+      "company": "Buffer"
+     },
+     "segment_tags": []
+    },
+    {
+     "id": 48,
+     "row_key": "twilio.com",
+     "inputs": {
+      "domain": "twilio.com",
+      "company": "Twilio"
+     },
+     "segment_tags": []
+    }
+   ],
+   "cells": [
+    {
+     "row_id": 13,
+     "column_id": 11,
+     "input_hash": "8f78c6b3c469aec434586039623d97379c4cbc2fb50ae0852f73f7dc5b767859",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Datadog provides an observability service for cloud-scale applications, monitoring servers, databases, tools, and services through a SaaS-based data analytics platform.",
+      "employees: 8100",
+      "headquarters: New York City, USA"
+     ],
+     "evidence_ids": [
+      116,
+      117,
+      118
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:31:08.092929+00:00"
+    },
+    {
+     "row_id": 14,
+     "column_id": 11,
+     "input_hash": "29ab209428f7dcd3648f9d1cc0aa959ad80e2074b99eb01c0897d604b1dd949f",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Cloudflare provides a platform for building, securing, and scaling applications without managing infrastructure.",
+      "employees: 5156",
+      "headquarters: San Francisco, United States"
+     ],
+     "evidence_ids": [
+      124,
+      125,
+      126
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:31:32.541945+00:00"
+    },
+    {
+     "row_id": 25,
+     "column_id": 11,
+     "input_hash": "0345624a02fbda411f6d52dc40f77aff484f792fce4987413fe83279fe94cb56",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Algolia's main product is a web search platform for individual websites.",
+      "employees: 800",
+      "headquarters: San Francisco, United States"
+     ],
+     "evidence_ids": [
+      136,
+      137,
+      138
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:32:27.905808+00:00"
+    },
+    {
+     "row_id": 29,
+     "column_id": 11,
+     "input_hash": "0acf9490c1873b21eb2bf54e34e10f6a8422418eaace03c6f4ae49cb7ad7ae93",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Sonar's main product analyzes code to detect quality and security issues, helping developers deliver high-quality and secure software.",
+      "employees: 800",
+      "headquarters: Geneva, Switzerland"
+     ],
+     "evidence_ids": [
+      150,
+      151,
+      152
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:33:45.347524+00:00"
+    },
+    {
+     "row_id": 33,
+     "column_id": 11,
+     "input_hash": "0e2dced6a8e854813efde6e992da2b3d3e615f0fcd13b59ec0afd2e68062852f",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Okta provides cloud-based identity and access management solutions that securely connect the right people to the right technologies at the right time.",
+      "employees: 6366",
+      "headquarters: San Francisco, United States"
+     ],
+     "evidence_ids": [
+      156,
+      157,
+      158
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:33:55.481834+00:00"
+    },
+    {
+     "row_id": 34,
+     "column_id": 11,
+     "input_hash": "9fd2c27a72a77dbd6c8f3b608e88640988cdbc9db0d0979c51c3ef776ef06de4",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Dynatrace's unified observability platform helps organizations understand their systems, data, and business to analyze, automate, and innovate faster.",
+      "employees: 5600",
+      "headquarters: Boston, United States of America"
+     ],
+     "evidence_ids": [
+      165,
+      166,
+      167
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:34:07.881316+00:00"
+    },
+    {
+     "row_id": 36,
+     "column_id": 11,
+     "input_hash": "38d075cbd714d270e5fb482f7bcc9815805f4254242ce38dbfaadb3cfd81ed2e",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: PagerDuty's main product is an AI-first platform for reliability that automates incident detection, investigation and remediation using blended teams of agents and humans.",
+      "employees: 1242",
+      "headquarters: San Francisco, United States"
+     ],
+     "evidence_ids": [
+      173,
+      174,
+      175
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:36:06.349169+00:00"
+    },
+    {
+     "row_id": 40,
+     "column_id": 11,
+     "input_hash": "f0ea947e44961d3213ed5d0ef587c2206bbeb36e2730fa5496da163ba758b0ee",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: BrowserStack's cloud platform lets developer teams test their websites and mobile applications for functionality, performance, and visual appeal.",
+      "employees: 1200",
+      "headquarters: Mumbai, India"
+     ],
+     "evidence_ids": [
+      182,
+      183,
+      184
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:36:06.645605+00:00"
+    },
+    {
+     "row_id": 42,
+     "column_id": 11,
+     "input_hash": "262a98b378f23812aad8357cbb22dd5c301886746315345d49aff1cfdb9705ff",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Vercel provides developer tools, frameworks, and cloud infrastructure to build and maintain websites.",
+      "employees: 550",
+      "headquarters: San Francisco, United States"
+     ],
+     "evidence_ids": [
+      188,
+      189,
+      190
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:36:07.031807+00:00"
+    },
+    {
+     "row_id": 13,
+     "column_id": 12,
+     "input_hash": "862fac39901fd884775b66575513487e6f9e89e8e78173dc2e0552bd64767fe8",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Datadog provides an observability service for cloud-scale applications, monitoring servers, databases, tools, and services through a SaaS-based data analytics platform.",
+     "evidence_ids": [
+      116
+     ],
+     "model": null,
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:36:59.971350+00:00"
+    },
+    {
+     "row_id": 13,
+     "column_id": 13,
+     "input_hash": "dbe6f2bca2463f21687bdd1c529d47b4f9182c0d9815fe0566b96029389f3ef9",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 8100,
+     "evidence_ids": [
+      117
+     ],
+     "model": null,
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:36:59.972770+00:00"
+    },
+    {
+     "row_id": 13,
+     "column_id": 14,
+     "input_hash": "33c1b3525623395d69b01609a64bbff3ce3a5ae37590500dee3857dc9e9bdb67",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "New York City, USA",
+     "evidence_ids": [
+      118
+     ],
+     "model": null,
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:36:59.978754+00:00"
+    },
+    {
+     "row_id": 14,
+     "column_id": 12,
+     "input_hash": "f6ac155bbdc79c963b7c25a820a82ea0a0eccaeec7df93f53e3ca708ff6000b6",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Cloudflare provides a platform for building, securing, and scaling applications without managing infrastructure.",
+     "evidence_ids": [
+      124
+     ],
+     "model": null,
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:36:59.980014+00:00"
+    },
+    {
+     "row_id": 14,
+     "column_id": 13,
+     "input_hash": "210262441b1f8e779733025364e2748faf9f973a80a17a2ae8ccb907c5a04b80",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 5156,
+     "evidence_ids": [
+      125
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:36:59.984123+00:00"
+    },
+    {
+     "row_id": 14,
+     "column_id": 14,
+     "input_hash": "d74dd80070d651e025395d8235c331b0cc16bcb590a6504280fd735b5d3e5090",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "San Francisco, United States",
+     "evidence_ids": [
+      126
+     ],
+     "model": null,
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:36:59.986181+00:00"
+    },
+    {
+     "row_id": 25,
+     "column_id": 12,
+     "input_hash": "1c4300165f4e6bfaa8101c9d3d83169242ad7a6a320d31579a23d9c51854328b",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Algolia's main product is a web search platform for individual websites.",
+     "evidence_ids": [
+      136
+     ],
+     "model": null,
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:37:00.014577+00:00"
+    },
+    {
+     "row_id": 25,
+     "column_id": 13,
+     "input_hash": "c330576631fdd29316faef575c757c70cdd61e9c52ea46fa1fc6f354510e99f6",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 800,
+     "evidence_ids": [
+      137
+     ],
+     "model": null,
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:37:00.017012+00:00"
+    },
+    {
+     "row_id": 25,
+     "column_id": 14,
+     "input_hash": "7679627b49d268605854908108abf5876a389cb5aa428052595b087132599f3b",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "San Francisco, United States",
+     "evidence_ids": [
+      138
+     ],
+     "model": null,
+     "segment": null,
+     "change": null,
+     "created_at": "2026-12-25T19:37:00.019710+00:00"
+    },
+    {
+     "row_id": 29,
+     "column_id": 12,
+     "input_hash": "669bb9b2729115cb2982b55c673c281e0246c6627699e0a110c2b05fc899a8ab",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Sonar's main product analyzes code to detect quality and security issues, helping developers deliver high-quality and secure software.",
+     "evidence_ids": [
+      150
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.035405+00:00"
+    },
+    {
+     "row_id": 33,
+     "column_id": 12,
+     "input_hash": "c82d6e5d76a09dd2b56af92c24957917c19cc6422dce029f9b3acb330a5e0a3c",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Okta provides cloud-based identity and access management solutions that securely connect the right people to the right technologies at the right time.",
+     "evidence_ids": [
+      156
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.046249+00:00"
+    },
+    {
+     "row_id": 34,
+     "column_id": 12,
+     "input_hash": "cd16206729c6d3c85a4cdd844cfaacbe40ed75cba562bb9154d8bfc5850d2e63",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Dynatrace's unified observability platform helps organizations understand their systems, data, and business to analyze, automate, and innovate faster.",
+     "evidence_ids": [
+      165
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.049937+00:00"
+    },
+    {
+     "row_id": 36,
+     "column_id": 12,
+     "input_hash": "e62253c795bc552f645a62b1127603ed26103e52a762fd13feec899bc52853c1",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "PagerDuty's main product is an AI-first platform for reliability that automates incident detection, investigation and remediation using blended teams of agents and humans.",
+     "evidence_ids": [
+      173
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.054632+00:00"
+    },
+    {
+     "row_id": 40,
+     "column_id": 12,
+     "input_hash": "82e833c15cffaf70729bbd656f0d39afd4fa4939598470bf71a52e802fbca077",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "BrowserStack's cloud platform lets developer teams test their websites and mobile applications for functionality, performance, and visual appeal.",
+     "evidence_ids": [
+      182
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.064268+00:00"
+    },
+    {
+     "row_id": 42,
+     "column_id": 12,
+     "input_hash": "670e3bf8e6526a7f7b5fa7b7dd80e8f4f6bf964fe248adc3bffb9694124bf361",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Vercel provides developer tools, frameworks, and cloud infrastructure to build and maintain websites.",
+     "evidence_ids": [
+      188
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.070014+00:00"
+    },
+    {
+     "row_id": 29,
+     "column_id": 13,
+     "input_hash": "34510805d1529bbf1a7be34e4e0fec9684d4dde375f2d0cac9e2bdb9fe63b48e",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 800,
+     "evidence_ids": [
+      151
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.071462+00:00"
+    },
+    {
+     "row_id": 33,
+     "column_id": 13,
+     "input_hash": "a4d64ec4dd3f17031c9407c17f9837d5685b7e2c17f6b1110dccaffaa9066faa",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 6366,
+     "evidence_ids": [
+      157
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.082001+00:00"
+    },
+    {
+     "row_id": 34,
+     "column_id": 13,
+     "input_hash": "8d5a48d85f97b122e16f4b114dbee43269bedddebfa91d62d7f60460c050eded",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 5600,
+     "evidence_ids": [
+      166
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.084199+00:00"
+    },
+    {
+     "row_id": 36,
+     "column_id": 13,
+     "input_hash": "f61ec459c0c6f8341a8083321300f16dabfa4643bdff3df6a8179827f4097651",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 1242,
+     "evidence_ids": [
+      174
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.089299+00:00"
+    },
+    {
+     "row_id": 40,
+     "column_id": 13,
+     "input_hash": "4f3b8488d4d6b666ae6fc9ab0cf15821a7050f07ca26b952f751abcc03e1e4cb",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 1200,
+     "evidence_ids": [
+      183
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.099192+00:00"
+    },
+    {
+     "row_id": 42,
+     "column_id": 13,
+     "input_hash": "4777d55a49725b539534092b2df17db77a697cba672c147109e8a1053a89c48e",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 550,
+     "evidence_ids": [
+      189
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.104205+00:00"
+    },
+    {
+     "row_id": 29,
+     "column_id": 14,
+     "input_hash": "bc83ba43bec95297478f20c12b39230986f4ae99f789f4716629ca9cfc26a7c6",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "Geneva, Switzerland",
+     "evidence_ids": [
+      152
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.107647+00:00"
+    },
+    {
+     "row_id": 33,
+     "column_id": 14,
+     "input_hash": "344fdbbbf2e6e202bbeb4c83888dea22008d38a9d899e6db110e35d3504fd4f3",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "San Francisco, United States",
+     "evidence_ids": [
+      158
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.119805+00:00"
+    },
+    {
+     "row_id": 34,
+     "column_id": 14,
+     "input_hash": "43bca54a1694504a43b21ba3d85084f7873637fa32018e75a612037f9e678d51",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "Boston, United States of America",
+     "evidence_ids": [
+      167
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.123526+00:00"
+    },
+    {
+     "row_id": 36,
+     "column_id": 14,
+     "input_hash": "1f455ec69225ea1d32cc5720de079f227d194df5178b3197bb505d2d8ca2eb57",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "San Francisco, United States",
+     "evidence_ids": [
+      175
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.128191+00:00"
+    },
+    {
+     "row_id": 40,
+     "column_id": 14,
+     "input_hash": "5bb53f63c4028874fc1dab55092eede02790603b05f392b92546eab1c61e1e78",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "Mumbai, India",
+     "evidence_ids": [
+      184
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.138074+00:00"
+    },
+    {
+     "row_id": 42,
+     "column_id": 14,
+     "input_hash": "742d455c7c3a68687ade86bce6204ac20e0b10392d663629e65cd61931d68af3",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "San Francisco, United States",
+     "evidence_ids": [
+      190
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:37:00.143020+00:00"
+    },
+    {
+     "row_id": 44,
+     "column_id": 11,
+     "input_hash": "69ea4b79e1ab9521054adb7517df53a990fbeac5a98a1bb452189de26e81bae3",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Buffer is a software application for managing social media accounts, allowing users to schedule posts, analyze results, and engage with their community.",
+      "employees: 80",
+      "headquarters: Remote"
+     ],
+     "evidence_ids": [
+      202,
+      203,
+      204
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:38:01.654219+00:00"
+    },
+    {
+     "row_id": 48,
+     "column_id": 11,
+     "input_hash": "5168225cee3add0bb127ca267f0f892843b4f546b1d1a15d2a5d36a70d438439",
+     "recipe_version_hash": "e732e1497a25c4d6ff572718cf7c312c4c5acb6086a1003304bd4f02ae94d5d8",
+     "value": [
+      "what_it_does: Twilio provides programmable communication tools for making and receiving phone calls, sending and receiving text messages, and performing other communication functions using conversational AI and its web service APIs.",
+      "employees: 5587",
+      "headquarters: San Francisco, United States"
+     ],
+     "evidence_ids": [
+      209,
+      210,
+      211
+     ],
+     "model": "glm-5.2",
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:38:17.602184+00:00"
+    },
+    {
+     "row_id": 44,
+     "column_id": 13,
+     "input_hash": "61b1c6cc49331000dafa503857cdb9aeb09a837f053a58ce943dde00c1335dd8",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 80,
+     "evidence_ids": [
+      203
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:39:18.380794+00:00"
+    },
+    {
+     "row_id": 44,
+     "column_id": 14,
+     "input_hash": "37bd3970379044419b3fa287542d18486cf5d619d124f76e47e29a67c5dc9c17",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "Remote",
+     "evidence_ids": [
+      204
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:39:18.386107+00:00"
+    },
+    {
+     "row_id": 48,
+     "column_id": 13,
+     "input_hash": "737645ef41b701e5859bd640b9b3e523df3fe527ed8f1d7800327a897d786e1a",
+     "recipe_version_hash": "51a1845ded4652af2f0a22b041ac1cfa323a03af82487f16c1dca4f3d7e7d0b9",
+     "value": 5587,
+     "evidence_ids": [
+      210
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:39:18.409129+00:00"
+    },
+    {
+     "row_id": 48,
+     "column_id": 14,
+     "input_hash": "7b87004ee39d6e006f355ef7a5805e0a0a240b32886effa46b2808eef34e22da",
+     "recipe_version_hash": "2963b4054cb698f4d9bdd24aff9c4009df08fa8c774e186556e1ee81f6b6e794",
+     "value": "San Francisco, United States",
+     "evidence_ids": [
+      211
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:39:18.412684+00:00"
+    },
+    {
+     "row_id": 44,
+     "column_id": 12,
+     "input_hash": "e1f5a61aebc039c46498db406edbac78f2c1904c7c923f5fa03a736f10898c86",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Buffer is a software application for managing social media accounts, allowing users to schedule posts, analyze results, and engage with their community.",
+     "evidence_ids": [
+      202
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:39:18.444114+00:00"
+    },
+    {
+     "row_id": 48,
+     "column_id": 12,
+     "input_hash": "bd7ce728a4c57bc85ea6efe98b4cf88121b9d0e63276bd8f304328dd72b574cc",
+     "recipe_version_hash": "3540371eb00774cd3b9684a31bf13e19e1f27f94a53a03ab49efff8e0a5dcdbf",
+     "value": "Twilio provides programmable communication tools for making and receiving phone calls, sending and receiving text messages, and performing other communication functions using conversational AI and its web service APIs.",
+     "evidence_ids": [
+      209
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "initial"
+     },
+     "created_at": "2026-12-25T19:39:18.481612+00:00"
+    },
+    {
+     "row_id": 14,
+     "column_id": 16,
+     "input_hash": "78cd164f872beee13eb93519464f9cd5a029f10f32205fe5d5fe3cc31238c71f",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": true,
+     "evidence_ids": [
+      125
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 267
+     },
+     "created_at": "2026-12-25T19:41:57.654363+00:00"
+    },
+    {
+     "row_id": 13,
+     "column_id": 16,
+     "input_hash": "ebdd5b7405a2f2ccccd9a8a4598c22251de5b07ac05c86f7d0f5be4426867dcf",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": true,
+     "evidence_ids": [
+      117
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 266
+     },
+     "created_at": "2026-12-25T19:41:57.654110+00:00"
+    },
+    {
+     "row_id": 25,
+     "column_id": 16,
+     "input_hash": "a98f5c672b37fa3b929c6ded05c5d1a13cb446cae3b03f0d54eea92b42c495ea",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": false,
+     "evidence_ids": [
+      137
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 272
+     },
+     "created_at": "2026-12-25T19:41:57.655251+00:00"
+    },
+    {
+     "row_id": 34,
+     "column_id": 16,
+     "input_hash": "de6a2835c3855b0969cc6b4225f159f0f608ed64cbf4d1a4b697d926737304ef",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": true,
+     "evidence_ids": [
+      166
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 278
+     },
+     "created_at": "2026-12-25T19:41:57.665460+00:00"
+    },
+    {
+     "row_id": 29,
+     "column_id": 16,
+     "input_hash": "5389344d530978e4b4aa53e5584fd464a5ee7bade0a42806a4753f993f1b2668",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": false,
+     "evidence_ids": [
+      151
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 273
+     },
+     "created_at": "2026-12-25T19:41:57.666967+00:00"
+    },
+    {
+     "row_id": 33,
+     "column_id": 16,
+     "input_hash": "4be769304fbd5a61d56a85bd4f0b945ce20c6dca5616a056d44ce54ddcfd0ced",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": true,
+     "evidence_ids": [
+      157
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 277
+     },
+     "created_at": "2026-12-25T19:41:57.667181+00:00"
+    },
+    {
+     "row_id": 36,
+     "column_id": 16,
+     "input_hash": "40c5fa178b623ea0bb168c3c07fbf57c53d68ebcfd0cd4ed1c64fd50938558ea",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": true,
+     "evidence_ids": [
+      174
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 280
+     },
+     "created_at": "2026-12-25T19:41:57.708646+00:00"
+    },
+    {
+     "row_id": 40,
+     "column_id": 16,
+     "input_hash": "f95cf92b9e5ddf6cbc26d359a44b03b4bd9b4bc7241206f77ec4f3432d94052b",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": true,
+     "evidence_ids": [
+      183
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 284
+     },
+     "created_at": "2026-12-25T19:41:57.729715+00:00"
+    },
+    {
+     "row_id": 42,
+     "column_id": 16,
+     "input_hash": "2e9296fa58bdacd693da841230b0be6eaea9f2570010bed1dafbc2f99b2a6f33",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": false,
+     "evidence_ids": [
+      189
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 286
+     },
+     "created_at": "2026-12-25T19:41:57.734691+00:00"
+    },
+    {
+     "row_id": 44,
+     "column_id": 16,
+     "input_hash": "9c6890568d35e5c9ab62a78b2f3532fd42b750c5c0ac9d1cede64fcd84b67bbf",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": false,
+     "evidence_ids": [
+      203
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 314
+     },
+     "created_at": "2026-12-25T19:41:57.737810+00:00"
+    },
+    {
+     "row_id": 48,
+     "column_id": 16,
+     "input_hash": "548d8691a525658612e1a20d9ba6213b072f9e5c1c06a2a9114f8187c3f95675",
+     "recipe_version_hash": "8afe460732691ddac8c6868e6dafc612e1af4429287fa6790ac12de4f02ededb",
+     "value": true,
+     "evidence_ids": [
+      210
+     ],
+     "model": null,
+     "segment": null,
+     "change": {
+      "kind": "criteria_change",
+      "previous_id": 317
+     },
+     "created_at": "2026-12-25T19:41:57.741306+00:00"
+    }
+   ],
+   "proof": [
+    {
+     "id": 116,
+     "row_id": 13,
+     "value": "Datadog provides an observability service for cloud-scale applications, monitoring servers, databases, tools, and services through a SaaS-based data analytics platform.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://en.wikipedia.org/wiki/Datadog",
+     "quote": "Datadog, Inc. is an American company that provides an observability service for cloud-scale applications, providing monitoring of servers, databases, tools, and services, through a SaaS-based data analytics platform.",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.0012346",
+      "model": "glm-5.2",
+      "reason": "The quote from Wikipedia directly describes Datadog's main product as an observability service for cloud-scale applications that monitors servers, databases, tools, and services through a SaaS-based data analytics platform, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:31:43.012073+00:00"
+    },
+    {
+     "id": 117,
+     "row_id": 13,
+     "value": 8100,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/Datadog",
+     "quote": "Number of employees | 8,100 (2025)",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.0011536",
+      "model": "glm-5.2",
+      "reason": "The quote states 8,100 employees for 2025, which is in the past as of 2026-12-25, and matches the answer of 8100 from Datadog's Wikipedia page.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:32:02.948933+00:00"
+    },
+    {
+     "id": 118,
+     "row_id": 13,
+     "value": "New York City, USA",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/Datadog",
+     "quote": "Headquarters | New York City, U.S.",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.0011266",
+      "model": "glm-5.2",
+      "reason": "The quote 'Headquarters | New York City, U.S.' directly supports the answer 'New York City, USA', with U.S. being a standard abbreviation for the USA.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:32:22.902961+00:00"
+    },
+    {
+     "id": 124,
+     "row_id": 14,
+     "value": "Cloudflare provides a platform for building, securing, and scaling applications without managing infrastructure.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://www.cloudflare.com/",
+     "quote": "One platform for your apps, agents, and workforce. Build, secure, and scale without managing infrastructure.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0010842",
+      "model": "glm-5.2",
+      "reason": "The quote directly states 'Build, secure, and scale without managing infrastructure' from Cloudflare's own website, matching the answer about what the company's main product does.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:32:13.090291+00:00"
+    },
+    {
+     "id": 125,
+     "row_id": 14,
+     "value": 5156,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/Cloudflare",
+     "quote": "Number of employees | 5,156 (2025)",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0010080",
+      "model": "glm-5.2",
+      "reason": "The quote from Cloudflare's Wikipedia page states 5,156 employees as of 2025, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:32:30.373724+00:00"
+    },
+    {
+     "id": 126,
+     "row_id": 14,
+     "value": "San Francisco, United States",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/Cloudflare",
+     "quote": "Headquarters | San Francisco, California, U.S.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0010704",
+      "model": "glm-5.2",
+      "reason": "The quote states 'San Francisco, California, U.S.' which matches the answer 'San Francisco, United States', with California being a U.S. state confirming the country.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:32:45.333466+00:00"
+    },
+    {
+     "id": 136,
+     "row_id": 25,
+     "value": "Algolia's main product is a web search platform for individual websites.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://en.wikipedia.org/wiki/Algolia",
+     "quote": "Its main product is a web search platform for individual websites.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0009336",
+      "model": "glm-5.2",
+      "reason": "The quote directly states Algolia's main product is a web search platform for individual websites, which matches the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:33:10.211107+00:00"
+    },
+    {
+     "id": 137,
+     "row_id": 25,
+     "value": 800,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/Algolia",
+     "quote": "Number of employees | 800+",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0009570",
+      "model": "glm-5.2",
+      "reason": "The Wikipedia quote states 'Number of employees | 800+', which matches the answer of 800 and is from a Wikipedia page about Algolia, consistent with the subject site.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:33:25.424620+00:00"
+    },
+    {
+     "id": 138,
+     "row_id": 25,
+     "value": "San Francisco, United States",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/Algolia",
+     "quote": "Headquarters | San Francisco, California, U.S.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0009808",
+      "model": "glm-5.2",
+      "reason": "The quote states 'San Francisco, California, U.S.' which matches the answer 'San Francisco, United States'. California is a U.S. state, confirming the country.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:33:35.842051+00:00"
+    },
+    {
+     "id": 150,
+     "row_id": 29,
+     "value": "Sonar's main product analyzes code to detect quality and security issues, helping developers deliver high-quality and secure software.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://www.sonarsource.com/company/about/",
+     "quote": "Sonar helps developers deliver high quality and secure software by analyzing code they write, AI-generated code, and code leveraged from third parties (like open source libraries).",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.001128",
+      "model": "glm-5.2",
+      "reason": "The quote from the company's own website states that Sonar helps developers deliver high quality and secure software by analyzing code, which directly supports the answer about what the main product does.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:34:17.935856+00:00"
+    },
+    {
+     "id": 151,
+     "row_id": 29,
+     "value": 800,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/Sonar_(company)",
+     "quote": "Number of employees | 800[3] (2026)",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0010532",
+      "model": "glm-5.2",
+      "reason": "The quote states the company has 800 employees as of 2026, matching the answer. The Wikipedia page is about Sonar, which matches the subject site.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:34:32.900377+00:00"
+    },
+    {
+     "id": 152,
+     "row_id": 29,
+     "value": "Geneva, Switzerland",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/Sonar_(company)",
+     "quote": "Headquarters | Geneva, Switzerland",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0010220",
+      "model": "glm-5.2",
+      "reason": "The quote 'Headquarters | Geneva, Switzerland' directly states the headquarters location as Geneva, Switzerland, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:34:50.257757+00:00"
+    },
+    {
+     "id": 156,
+     "row_id": 33,
+     "value": "Okta provides cloud-based identity and access management solutions that securely connect the right people to the right technologies at the right time.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://www.okta.com/company/",
+     "quote": "Okta is The World's Identity Company™. We provide cloud-based identity and access management (IAM) solutions that securely connect the right people to the right technologies at the right time.",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.0010926",
+      "model": "glm-5.2",
+      "reason": "The quote directly states that Okta provides cloud-based identity and access management solutions that securely connect the right people to the right technologies at the right time, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:34:35.411893+00:00"
+    },
+    {
+     "id": 157,
+     "row_id": 33,
+     "value": 6366,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/Okta,_Inc.",
+     "quote": "Number of employees | 6,366 (2026)",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0010224",
+      "model": "glm-5.2",
+      "reason": "The quote states 6,366 employees in 2026, which matches the answer of 6366, and comes from the Okta Wikipedia page.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:34:52.846809+00:00"
+    },
+    {
+     "id": 158,
+     "row_id": 33,
+     "value": "San Francisco, United States",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/Okta,_Inc.",
+     "quote": "Headquarters | 100 First Plaza San Francisco, California, U.S.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0010582",
+      "model": "glm-5.2",
+      "reason": "The quote lists the headquarters in San Francisco, California, U.S., which matches the answer of San Francisco, United States. San Francisco is a well-known city in the United States.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:35:07.932096+00:00"
+    },
+    {
+     "id": 165,
+     "row_id": 34,
+     "value": "Dynatrace's unified observability platform helps organizations understand their systems, data, and business to analyze, automate, and innovate faster.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://www.dynatrace.com/company/",
+     "quote": "Our game-changing unified observability platform enables you to understand your systems, your data, and your business like never before, so you can analyze, automate, and innovate faster.",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.0009794",
+      "model": "glm-5.2",
+      "reason": "The quote directly describes Dynatrace's unified observability platform and its purpose, matching the answer closely.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:35:05.692607+00:00"
+    },
+    {
+     "id": 166,
+     "row_id": 34,
+     "value": 5600,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://www.dynatrace.com/careers/locations/",
+     "quote": "Our team of 5,600+ people works from 60+ offices and remotely in different countries.",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.0010068",
+      "model": "glm-5.2",
+      "reason": "The quote states the company has 5,600+ people, which matches the answer of 5600. The source URL is from dynatrace.com, matching the subject's website.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:35:22.926014+00:00"
+    },
+    {
+     "id": 167,
+     "row_id": 34,
+     "value": "Boston, United States of America",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://www.dynatrace.com/company/locations/",
+     "quote": "Massachusetts (Headquarters) Dynatrace LLC 280 Congress Street, 11th Floor Boston, MA, 02210 United States of America",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0009526",
+      "model": "glm-5.2",
+      "reason": "The quote states the headquarters is in Boston, Massachusetts, United States of America, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:35:40.489418+00:00"
+    },
+    {
+     "id": 173,
+     "row_id": 36,
+     "value": "PagerDuty's main product is an AI-first platform for reliability that automates incident detection, investigation and remediation using blended teams of agents and humans.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://www.pagerduty.com/pricing/",
+     "quote": "Our new flagship product. An AI-first platform for reliability including automated incident detection, investigation and remediation by blended teams of agents + humans.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0E-8",
+      "model": "glm-5.2",
+      "reason": "The quote directly describes the company's main product as an AI-first platform for reliability with automated incident detection, investigation and remediation by blended teams of agents and humans, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:06.373916+00:00"
+    },
+    {
+     "id": 174,
+     "row_id": 36,
+     "value": 1242,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/PagerDuty",
+     "quote": "Number of employees | 1,242 (2025)",
+     "provider": "serper",
+     "verification": {
+      "cost": "0E-8",
+      "model": "glm-5.2",
+      "reason": "The quote from PagerDuty's Wikipedia page states the number of employees is 1,242 as of 2025, which matches the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:06.374235+00:00"
+    },
+    {
+     "id": 175,
+     "row_id": 36,
+     "value": "San Francisco, United States",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/PagerDuty",
+     "quote": "Headquarters | San Francisco, California, United States",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.00102100",
+      "model": "glm-5.2",
+      "reason": "The quote states the headquarters is in San Francisco, California, United States, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:07.125768+00:00"
+    },
+    {
+     "id": 182,
+     "row_id": 40,
+     "value": "BrowserStack's cloud platform lets developer teams test their websites and mobile applications for functionality, performance, and visual appeal.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://www.browserstack.com/company",
+     "quote": "BrowserStack provides developer teams instant access to a cloud platform that allows them to test their websites and mobile applications for functionality, performance, and visual appeal so they can release bug-free software faster and at scale.",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.00111260",
+      "model": "glm-5.2",
+      "reason": "The quote from the company's own website directly states that BrowserStack provides a cloud platform for testing websites and mobile applications for functionality, performance, and visual appeal, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:16.276113+00:00"
+    },
+    {
+     "id": 183,
+     "row_id": 40,
+     "value": 1200,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/BrowserStack",
+     "quote": "Number of employees | 1200+ (March 2025)[1]",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.00104240",
+      "model": "glm-5.2",
+      "reason": "The Wikipedia quote states '1200+ (March 2025)', which supports the answer of 1200 employees, and the source URL confirms it is about BrowserStack.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:29.895811+00:00"
+    },
+    {
+     "id": 184,
+     "row_id": 40,
+     "value": "Mumbai, India",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/BrowserStack",
+     "quote": "Headquarters | Mumbai, India",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.00101440",
+      "model": "glm-5.2",
+      "reason": "The quote 'Headquarters | Mumbai, India' from the Wikipedia page for BrowserStack directly matches the answer 'Mumbai, India'.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:44.792435+00:00"
+    },
+    {
+     "id": 188,
+     "row_id": 42,
+     "value": "Vercel provides developer tools, frameworks, and cloud infrastructure to build and maintain websites.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://en.wikipedia.org/wiki/Vercel",
+     "quote": "Vercel provides developer tools, frameworks, and cloud infrastructure to build and maintain websites.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0009038",
+      "model": "glm-5.2",
+      "reason": "The quote directly matches the answer about Vercel's main product providing developer tools, frameworks, and cloud infrastructure to build and maintain websites.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:37.473261+00:00"
+    },
+    {
+     "id": 189,
+     "row_id": 42,
+     "value": 550,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/Vercel",
+     "quote": "Number of employees | 550 (2025)",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0009922",
+      "model": "glm-5.2",
+      "reason": "The quote from Vercel's Wikipedia page states 'Number of employees | 550 (2025)', which matches the answer of 550 employees. The date 2025 is in the past relative to today (2026-12-25), making it the latest available number.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:50.215048+00:00"
+    },
+    {
+     "id": 190,
+     "row_id": 42,
+     "value": "San Francisco, United States",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/Vercel",
+     "quote": "Headquarters | San Francisco, California, U.S.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.0009370",
+      "model": "glm-5.2",
+      "reason": "The quote states the headquarters is in San Francisco, California, U.S., which matches the answer of San Francisco, United States. California is a U.S. state, so the country is recognized.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:36:55.367373+00:00"
+    },
+    {
+     "id": 202,
+     "row_id": 44,
+     "value": "Buffer is a software application for managing social media accounts, allowing users to schedule posts, analyze results, and engage with their community.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://en.wikipedia.org/wiki/Buffer_(application)",
+     "quote": "Buffer is a software application for the web and mobile, designed to manage accounts in social networks, by providing the means for a user to schedule posts to Bluesky, YouTube, Twitter, Facebook, Mastodon, Instagram, Threads, Pinterest, TikTok and LinkedIn, as well as analyze their results and engage with their community.",
+     "provider": "serper",
+     "verification": {
+      "cost": "0.00110360",
+      "model": "glm-5.2",
+      "reason": "The quote from Wikipedia confirms Buffer is a software application for managing social media accounts that allows scheduling posts, analyzing results, and engaging with the community, matching the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:38:05.422351+00:00"
+    },
+    {
+     "id": 203,
+     "row_id": 44,
+     "value": 80,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://buffer.com/about",
+     "quote": "TeammatesAcross 15 countries 80",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.00098340",
+      "model": "glm-5.2",
+      "reason": "The quote '80' appears on the company's about page alongside 'Teammates' and 'Across 15 countries', indicating 80 people work at the company.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:38:20.130613+00:00"
+    },
+    {
+     "id": 204,
+     "row_id": 44,
+     "value": "Remote",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://buffer.com/about",
+     "quote": "We're an optimistic and gratitude-filled group of remote workers scattered around the world",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.00096040",
+      "model": "glm-5.2",
+      "reason": "The quote describes the company as 'remote workers scattered around the world,' which supports the answer that the headquarters is Remote.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:38:35.307641+00:00"
+    },
+    {
+     "id": 209,
+     "row_id": 48,
+     "value": "Twilio provides programmable communication tools for making and receiving phone calls, sending and receiving text messages, and performing other communication functions using conversational AI and its web service APIs.",
+     "value_type": "string",
+     "fact_key": "about.what_it_does",
+     "source_url": "https://en.wikipedia.org/wiki/Twilio",
+     "quote": "Twilio Inc. is an American cloud communications and customer engagement company based in San Francisco, California, which provides programmable communication tools for making and receiving phone calls, sending and receiving text messages, and performing other communication functions using conversational AI and its web service APIs.",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0E-8",
+      "model": "glm-5.2",
+      "reason": "The quote directly states that Twilio provides programmable communication tools for making and receiving phone calls, sending and receiving text messages, and performing other communication functions using conversational AI and its web service APIs, which matches the answer.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:38:17.633560+00:00"
+    },
+    {
+     "id": 210,
+     "row_id": 48,
+     "value": 5587,
+     "value_type": "number",
+     "fact_key": "about.employees",
+     "source_url": "https://en.wikipedia.org/wiki/Twilio",
+     "quote": "Employees | 5,587 (2025)",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.00101020",
+      "model": "glm-5.2",
+      "reason": "The Wikipedia quote states 'Employees | 5,587 (2025)', which matches the answer of 5587 and is about Twilio per the source URL.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:38:30.167602+00:00"
+    },
+    {
+     "id": 211,
+     "row_id": 48,
+     "value": "San Francisco, United States",
+     "value_type": "string",
+     "fact_key": "about.headquarters",
+     "source_url": "https://en.wikipedia.org/wiki/Twilio",
+     "quote": "Headquarters | Rincon Center San Francisco, California, U.S.",
+     "provider": "youcom",
+     "verification": {
+      "cost": "0.00099020",
+      "model": "glm-5.2",
+      "reason": "The quote states the headquarters is in San Francisco, California, U.S., which matches the answer of San Francisco, United States.",
+      "flagged": false,
+      "provider": "adaption"
+     },
+     "fetched_at": "2026-12-25T19:38:45.139416+00:00"
+    }
+   ]
+  }
+ ]
+}
