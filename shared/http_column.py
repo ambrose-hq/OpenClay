@@ -14,7 +14,8 @@ from shared.integrations import decrypt
 from shared.models import HttpSecret
 from shared.provider_runtime import ProviderError, Result, Throttled, cached, stored
 
-PLACE = re.compile(r"\{\{\s*(secret\.)?([^{}]+?)\s*\}\}")
+# Never goes back over what it has read, so a long text takes no longer than its length.
+PLACE = re.compile(r"\{\{\s*+(secret\.)?+((?:[^{}\s]++|\s++(?!\}\}))*+)\s*+\}\}")
 LIMIT = 500_000
 
 
@@ -131,9 +132,9 @@ def send(request, secrets):
         # PostgreSQL cannot store a zero character.
         reply = None if status == 404 else json.loads(text.replace("\\u0000", ""))
         json.dumps(reply, allow_nan=False)
+        return {"status": status, "reply": hidden(reply, secrets)}
     except (ValueError, RecursionError):
         raise ProviderError("The website did not reply with JSON") from None
-    return {"status": status, "reply": hidden(reply, secrets)}
 
 
 def hidden(reply, secrets):

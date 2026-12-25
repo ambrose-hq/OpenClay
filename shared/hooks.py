@@ -6,6 +6,7 @@ import time
 from urllib.parse import urlsplit
 
 import urllib3
+from urllib3.connection import HTTPSConnection
 
 
 def public(address):
@@ -46,6 +47,27 @@ def destination(url):
     return target
 
 
+def within(timeout):
+    """A connection that ends on time, also when the reply comes a few bytes at a time."""
+    end = time.monotonic() + timeout
+
+    class Connection(HTTPSConnection):
+        def connect(self):
+            super().connect()
+            sock, receive = self.sock, self.sock.recv_into
+
+            def recv_into(*args):
+                # A timeout covers one read, so give each read only the time left.
+                if (left := end - time.monotonic()) <= 0:
+                    raise TimeoutError
+                sock.settimeout(left)
+                return receive(*args)
+
+            sock.recv_into = recv_into
+
+    return Connection
+
+
 def request(method, url, body, headers, limit=0, timeout=10):
     """Send once to a public HTTPS address. Read the reply only up to `limit` bytes."""
     target = destination(url)
@@ -57,11 +79,11 @@ def request(method, url, body, headers, limit=0, timeout=10):
         raise ValueError
     path = target._replace(scheme="", netloc="", path=target.path or "/").geturl()
     # Pin the validated address while verifying TLS against the original hostname.
-    with (
-        urllib3.HTTPSConnectionPool(
-            addresses[0], server_hostname=host, assert_hostname=host
-        ) as pool,
-        pool.urlopen(
+    with urllib3.HTTPSConnectionPool(
+        addresses[0], server_hostname=host, assert_hostname=host
+    ) as pool:
+        pool.ConnectionCls = within(timeout)
+        with pool.urlopen(
             method,
             path,
             body=body,
@@ -70,17 +92,15 @@ def request(method, url, body, headers, limit=0, timeout=10):
             redirect=False,
             retries=False,
             timeout=urllib3.Timeout(total=timeout),
-        ) as response,
-    ):
-        if not limit:
-            return response.status, {}, b""
-        raw = bytearray()
-        deadline = time.monotonic() + timeout
-        while chunk := response.read1(65536, decode_content=False):
-            raw.extend(chunk)
-            if len(raw) > limit or time.monotonic() > deadline:
-                raise ValueError
-        return response.status, response.headers, bytes(raw)
+        ) as response:
+            if not limit:
+                return response.status, {}, b""
+            raw = bytearray()
+            while chunk := response.read1(65536, decode_content=False):
+                raw.extend(chunk)
+                if len(raw) > limit:
+                    raise ValueError
+            return response.status, response.headers, bytes(raw)
 
 
 def post(url, body, headers):

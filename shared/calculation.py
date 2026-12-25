@@ -8,6 +8,7 @@ from functools import lru_cache
 from shared.http_column import PLACE, plain
 
 LONGEST = 5000
+ROOM = 1_000_000  # The most text to hold at once while working out one answer.
 MARK = "zzcolumn"  # Stands in for a column while the formula is read.
 MARKED = re.compile(MARK + r"(\d+)q")
 AMOUNT = re.compile(r"-?[$€£₹]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?%?")
@@ -91,7 +92,12 @@ def parse(formula):
             fewest, most = FUNCTIONS[name]
             if not fewest <= len(node.args) <= most:
                 raise ValueError(f"{name} has the wrong number of values")
-        elif isinstance(node, ast.Name) and id(node) not in called:
+        # A person can type the text that stands in for a column. It must name one.
+        typed = getattr(node, "id", getattr(node, "value", None))
+        for position in MARKED.findall(typed) if isinstance(typed, str) else ():
+            if not (len(position) < 5 and int(position) < len(names)):
+                raise ValueError(f"A formula cannot contain {MARK}{position[:9]}q")
+        if isinstance(node, ast.Name) and id(node) not in called:
             if not MARKED.fullmatch(node.id) and node.id.lower() not in ("true", "false"):
                 raise ValueError(
                     f"Put quotes around the text {node.id[:50]}, or insert it as a column"
@@ -127,6 +133,13 @@ def written(value):
     if isinstance(value, list):
         return ", ".join(written(v) for v in value)
     return plain(value)
+
+
+def held(value):
+    """About how much text a value holds."""
+    if isinstance(value, list):
+        return sum(map(held, value))
+    return len(value) if isinstance(value, str) else 10
 
 
 def short(text):
@@ -171,6 +184,8 @@ def has(whole, part):
 def call(name, args):
     """Every function here needs all its values. A blank one leaves the row blank."""
     if any(a is None for a in args):
+        return None
+    if held(args) > ROOM:
         return None
     first = args[0]
     if name in ("SUM", "MIN", "MAX"):
@@ -226,7 +241,7 @@ def calculate(formula, values):
         match node:
             case ast.Constant(value=str(text)):
                 gaps = [column(n) for n in MARKED.findall(text)]
-                if None in gaps:
+                if None in gaps or held(gaps) > ROOM:
                     return None
                 return MARKED.sub(lambda m: written(column(m[1])), text)
             case ast.Constant(value=v):
@@ -237,7 +252,7 @@ def calculate(formula, values):
                 return name.lower() == "true"
             case ast.List(elts=items):
                 parts = [read(item) for item in items]
-                return None if None in parts else parts
+                return None if None in parts or held(parts) > ROOM else parts
             case ast.UnaryOp(op=ast.Not(), operand=item):
                 value = read(item)
                 return not value if isinstance(value, bool) else None
