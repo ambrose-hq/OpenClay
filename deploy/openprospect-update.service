@@ -1,0 +1,10 @@
+[Unit]
+Description=Update Open Prospect to the newest tested version
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+WorkingDirectory=/opt/openprospect
+ExecStart=/bin/sh deploy/update.sh

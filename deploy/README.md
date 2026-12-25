@@ -66,7 +66,24 @@ docker compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file deplo
 
 ## Update
 
+The server can update itself. Every two minutes it looks for a newer commit on
+`main` whose tests have passed. It builds that commit, takes a backup and then
+restarts the services, which takes the site down for a few seconds. If a step
+fails, it goes back to the version that was running and does not try that commit
+again. The server only reads from GitHub, so GitHub holds no key to it.
+
+To turn this on, keep the repository in `/opt/openprospect`, owned by root, and run:
 ```sh
-git pull && docker compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file deploy/.env up -d --build
+sudo cp deploy/openprospect-update.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now openprospect-update.timer
 ```
-Migrations run when the API starts. Take a backup before upgrading.
+To see what it did, to pause it, and to see which version is live:
+```sh
+journalctl -u openprospect-update -n 50
+sudo systemctl disable --now openprospect-update.timer
+sudo git -C /opt/openprospect log -1 --oneline
+```
+Without the timer, run `sudo sh deploy/update.sh` to update once. Migrations run
+when the API starts. If a failed update had already changed the database, the log
+says so: restore the backup that was taken just before it.
