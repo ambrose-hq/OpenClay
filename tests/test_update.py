@@ -1,0 +1,116 @@
+"""The server's own updates, run with a real repository and stand-ins for Docker and GitHub."""
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).parent.parent / "deploy" / "update.sh"
+
+pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+
+
+@pytest.fixture
+def server(tmp_path):
+    return Server(tmp_path)
+
+
+class Server:
+    def __init__(self, tmp):
+        self.main, self.live, self.bin, self.log = (tmp / name for name in ("main", "live", "bin", "log"))
+        self.env = {
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "HOME": str(tmp),
+            **{f"GIT_{who}_{what}": "test@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")},
+        }
+        self.bin.mkdir()
+        self.git(tmp, "init", "-q", "-b", "main", str(self.main))
+        (self.main / "deploy").mkdir()
+        shutil.copy(SCRIPT, self.main / "deploy")
+        self.first = self.push("first")
+        self.git(tmp, "clone", "-q", str(self.main), str(self.live))
+        self.passed(self.first)
+        self.docker("")
+
+    def git(self, folder, *args):
+        done = subprocess.run(["git", *args], cwd=folder, env=self.env, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def push(self, text):
+        (self.main / "version").write_text(text)
+        self.git(self.main, "add", "-A")
+        self.git(self.main, "commit", "-q", "-m", text)
+        return self.git(self.main, "rev-parse", "HEAD")
+
+    def stand_in(self, name, body):
+        (self.bin / name).write_text(f"#!/bin/sh\n{body}\n")
+        (self.bin / name).chmod(0o755)
+
+    def passed(self, commit):
+        self.stand_in("curl", f"echo '{json.dumps({'workflow_runs': [{'head_sha': commit}] if commit else []})}'")
+
+    def docker(self, broken):
+        """Log every call with the version it ran on. `broken` is a shell test for calls that fail."""
+        self.stand_in("docker", f'echo "$(cat version): $*" >> "{self.log}"\n{broken}\nexit 0')
+
+    def update(self):
+        """Run once: the exit code, the version now in place and the Docker calls."""
+        self.log.write_text("")
+        code = subprocess.run(["sh", "deploy/update.sh"], cwd=self.live, env=self.env, capture_output=True).returncode
+        calls = [line.replace(COMPOSE, "") for line in self.log.read_text().splitlines()]
+        return code, self.git(self.live, "rev-parse", "HEAD"), calls
+
+
+COMPOSE = "compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file deploy/.env "
+START = ["up -d --wait --wait-timeout 300", "restart caddy backup"]
+
+
+def test_a_tested_commit_goes_live_after_a_backup(server):
+    second = server.push("second")
+    server.passed(second)
+    code, live, calls = server.update()
+    assert (code, live) == (0, second)
+    steps = ["build", "exec -T backup sh /backup.sh once", *START]
+    assert calls[:4] == [f"second: {step}" for step in steps]
+    assert server.update() == (0, second, [])
+
+
+def test_nothing_happens_until_tests_pass(server):
+    second = server.push("second")
+    server.passed(None)
+    assert server.update() == (0, server.first, [])
+    server.passed(server.first)
+    assert server.update() == (0, server.first, [])
+    # Tests passed for the second commit while a third is still being tested.
+    server.push("third")
+    server.passed(second)
+    assert server.update()[:2] == (0, second)
+
+
+def test_it_never_goes_back_to_an_older_commit(server):
+    second = server.push("second")
+    server.passed(second)
+    server.update()
+    server.push("third")
+    server.passed(server.first)
+    assert server.update() == (0, second, [])
+
+
+@pytest.mark.parametrize("step", ["build", "backup.sh", "up -d"])
+def test_a_bad_commit_is_undone_and_tried_only_once(server, step):
+    second = server.push("second")
+    server.passed(second)
+    server.docker(f'case "$(cat version) $*" in second*"{step}"*) exit 1;; esac')
+    code, live, calls = server.update()
+    assert (code, live) == (1, server.first)
+    assert calls[-3:] == [f"first: {call}" for call in ["build", *START]]
+    # A failed build or backup must leave the running version alone.
+    assert any(call.startswith("second: up") for call in calls) is (step == "up -d")
+    assert server.update() == (0, server.first, [])
+
+    third = server.push("third")
+    server.passed(third)
+    assert server.update()[:2] == (0, third)
