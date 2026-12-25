@@ -1,4 +1,5 @@
-const day = (time) =>
+/** A date in the reader's own way of writing it. */
+export const day = (time) =>
   new Date(time).toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",

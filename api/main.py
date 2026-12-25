@@ -19,6 +19,7 @@ from api.company_search import router as company_search
 from api.corrections import router as corrections
 from api.crm_import import router as crm_import
 from api.csv_io import router
+from api.customers import public as invite_requests
 from api.customers import router as customers
 from api.emails import mailbox, unsubscribe
 from api.emails import router as emails
@@ -73,6 +74,7 @@ app.include_router(unsubscribe)
 app.include_router(auth)
 app.include_router(signin)
 app.include_router(company_login)
+app.include_router(invite_requests)
 app.include_router(oauth)
 for resource in (router, tables, grid, columns, keys, scenarios, runs):
     app.include_router(

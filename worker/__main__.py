@@ -11,6 +11,7 @@ from shared.provider_runtime import clear_expired
 from worker.automatic import tick_automatic
 from worker.emails import send_one
 from worker.engine import work_one
+from worker.invite_requests import forget_old
 from worker.notifications import deliver_one
 from worker.replies import check_one
 from worker.schedule import tick
@@ -39,7 +40,7 @@ def consume(process, idle=1):
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(max_workers=workers + 8) as pool:
+    with ThreadPoolExecutor(max_workers=workers + 9) as pool:
         tasks = [pool.submit(consume, work_one) for _ in range(workers)]
         tasks.append(pool.submit(consume, deliver_one))
         tasks.append(pool.submit(consume, deliver_webhook))
@@ -47,6 +48,7 @@ if __name__ == "__main__":
         tasks.append(pool.submit(consume, tick_automatic))
         tasks.append(pool.submit(consume, clear_expired, 300))
         tasks.append(pool.submit(consume, check_one, 30))
+        tasks.append(pool.submit(consume, forget_old, 3600))
         # Two, so one slow mail server does not hold up every other workspace.
         tasks += [pool.submit(consume, send_one) for _ in range(2)]
         for task in tasks:
