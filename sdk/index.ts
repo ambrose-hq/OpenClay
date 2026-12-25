@@ -22,7 +22,7 @@ export type Selection = {
 };
 export type Estimate = { rough?: boolean; rows: number; cells: number; memory_hits: number; unpriced_cells: number; estimated_cost: string | null };
 export type Limits = { budget: string; cell_budget: string };
-export type Signal = { column_id: number; kind: "funding" | "hiring" | "news" | "job_change" };
+export type Signal = { column_id: number; kind: "funding" | "hiring" | "news" | "job_change" | "new_hire" | "promotion" | "question" };
 export type Schedule = Limits & { frequency: "daily" | "weekly"; column_ids?: number[]; alert_if?: string; signals?: Signal[] };
 export type ScheduleInfo = Schedule & { next_run: string; test_mode: boolean };
 export type Alert = {

@@ -77,6 +77,7 @@ def grid_columns(db, table_id):
             "signals": watchable(
                 {
                     "source": source,
+                    "value_type": value_type,
                     "providers": providers or [],
                     "answers": answers,
                     "depends_on": depends_on,

@@ -10,6 +10,7 @@ from shared.credentials import CredentialError
 from shared.integrations import decrypt
 from shared.models import Event, Integration, SlackDelivery
 from shared.sandbox import enabled
+from shared.signals import PEOPLE
 from shared.workspaces import workspace_scope
 
 
@@ -19,7 +20,9 @@ def message(event):
         text = f"Run {data.get('run_id')} finished. {data.get('done', 0)} completed, {data.get('failed', 0)} failed."
     else:
         text = "Alert raised."
-        if data.get("signal") in ("funding", "hiring", "news", "job_change"):
+        if data.get("signal") == "question":
+            text = f"Your question was answered with yes on row {data['row_id']}, column {data['column_id']}. Observed {data['observed_at'][:10]}."
+        elif data.get("signal") in ("funding", "hiring", "news", *PEOPLE):
             kind = data["signal"].replace("_", " ").capitalize()
             text = f"{kind} signal on row {data['row_id']}, column {data['column_id']}. Observed {data['observed_at'][:10]}."
         elif isinstance(data.get("alert_id"), int):

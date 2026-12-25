@@ -94,8 +94,10 @@ python -m clients estimate-run --table-id 7 --first 5 --only blank --run-if '[{"
 
 To watch a company, check the column's `signals` in `read_table`. Pass a list
 like `[{"column_id":12,"kind":"funding"}]` to `schedule_refresh`. Use one
-kind per column. The other kinds are `news`, `hiring` and `job_change`.
-Job changes require a contacts column with Apollo.
+kind per column. The other kinds are `news`, `hiring`, `question`, `job_change`,
+`new_hire` and `promotion`. The last three require a contacts column with Apollo.
+`question` watches a yes or no question to the web, and alerts when the answer
+becomes yes. Any question you can write works, so add a column for it first.
 
 Use an owner access key for `import_crm`. Member keys and delegated OAuth
 tokens cannot import. Only a signed-in owner can manage the connection.

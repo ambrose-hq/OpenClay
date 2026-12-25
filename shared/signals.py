@@ -1,17 +1,18 @@
 """Scheduled company signals. Keep raw research off outbound events."""
 
 import re
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select, true
 from sqlalchemy.dialects.postgresql import insert
 
 from shared.domains import normalize_domain
 from shared.formulas import formula_value
 from shared.hashing import content_hash
 from shared.memory import domain_for
-from shared.models import CellRun, Event, Evidence, Row
+from shared.models import CellRun, Event, Evidence, Job, Row
+from shared.seniority import is_promotion
 from shared.workspaces import recipe_spec, workspace_id
 
 DATES = re.compile(
@@ -25,15 +26,25 @@ MONEY = re.compile(
 )
 
 
+# How long ago something can have happened and still be news.
+RECENT = timedelta(days=90)
+PEOPLE = ("job_change", "new_hire", "promotion")
+
+
+def recent(day):
+    return bool(day) and date.fromisoformat(day) >= datetime.now(UTC).date() - RECENT
+
+
 def watchable(spec):
     """The kinds of event a column can be watched for."""
     if spec.get("source") == "contacts":
-        return ["job_change"] if "apollo" in spec.get("providers", []) else []
+        return list(PEOPLE) if "apollo" in spec.get("providers", []) else []
     # An alert compares one answer that rests on one proof of its own.
     if spec.get("answers") or spec.get("depends_on"):
         return []
     if spec.get("source") in {"web", "apollo", "hunter", "pdl"}:
-        return ["funding", "hiring", "news"]
+        yes_or_no = spec["source"] == "web" and spec.get("value_type") == "bool"
+        return ["funding", "hiring", "news"] + ["question"] * yes_or_no
     return []
 
 
@@ -152,10 +163,16 @@ def watch(db, run, kind, previous, current):
     proof = proof_for(db, current)
     if not proof:
         return
+    if kind == "question":
+        return answered_yes(db, run, previous, current, proof)
+    if previous is None:
+        return
     if previous.input_hash != current.input_hash:
         return
-    if kind == "job_change":
-        return job_changes(db, run, previous, current, proof)
+    if kind == "new_hire":
+        return new_hires(db, run, previous, current, proof)
+    if kind in PEOPLE:
+        return job_changes(db, run, kind, previous, current, proof)
     day = event_date(proof.quote)
     identity = fact(kind, current.value)
     previous = baseline(db, current, kind, proof, identity, (day or "")[:7])
@@ -166,13 +183,84 @@ def watch(db, run, kind, previous, current):
     spec = recipe_spec(db, current.recipe_version_hash)
     if spec.get("source") not in {"web", "apollo", "hunter", "pdl"}:
         return
-    fields = db.get(Row, current.row_id).inputs
-    company = domain_for(spec, fields) or normalized(
-        fields.get(spec["inputs"][0]) or ""
-    )
+    company = company_of(db, spec, current)
     if not company:
         return
     record(db, run, previous, current, proof, kind, company, identity, day, {})
+
+
+def company_of(db, spec, current):
+    fields = db.get(Row, current.row_id).inputs
+    return domain_for(spec, fields) or normalized(fields.get(spec["inputs"][0]) or "")
+
+
+def answered_yes(db, run, previous, current, proof):
+    """A question's answer became yes. Before, it was no or could not be found."""
+    day = event_date(proof.quote)
+    if current.value is not True or (day and not recent(day)):
+        return
+    if previous is None:
+        # Only a check that found nothing makes the first yes a change.
+        looked = select(Job.id).where(
+            Job.row_id == current.row_id,
+            Job.column_id == current.column_id,
+            Job.input_hash == current.input_hash,
+            Job.run_id != run.id,
+            Job.status == "unsupported",
+        )
+        if not db.scalar(looked.limit(1)):
+            return
+    elif previous.value is True or previous.input_hash != current.input_hash:
+        return
+    for quote, url in db.execute(
+        select(Evidence.quote, Evidence.source_url)
+        .join(CellRun, Evidence.id == CellRun.evidence_ids[0].as_integer())
+        .where(
+            CellRun.row_id == current.row_id,
+            CellRun.column_id == current.column_id,
+            CellRun.input_hash == current.input_hash,
+            CellRun.scenario_id.is_(None),
+            CellRun.id < current.id,
+            CellRun.value == func.to_jsonb(true()),
+        )
+    ):
+        seen = event_date(quote)
+        # A report without a date can be about the same event.
+        if url == proof.source_url or not seen or not day or seen[:7] == day[:7]:
+            return
+    if not qualifies(
+        run.scope.get("alert_if"), previous.value if previous else None, True
+    ):
+        return
+    spec = recipe_spec(db, current.recipe_version_hash)
+    if company := company_of(db, spec, current):
+        question = normalized(spec["prompt"])
+        record(
+            db, run, previous, current, proof, "question", company, question, day, {}
+        )
+
+
+def new_hires(db, run, previous, current, proof):
+    """People who were added since the last answer. Each joined within the last weeks."""
+    spec = recipe_spec(db, current.recipe_version_hash)
+    domain = normalize_domain(db.get(Row, current.row_id).inputs[spec["inputs"][0]])
+    for i, person in enumerate(current.value):
+        if i < len(previous.value or []) or not recent(person.get("event_date")):
+            continue
+        if not qualifies(run.scope.get("alert_if"), None, person["title"]):
+            continue
+        record(
+            db,
+            run,
+            previous,
+            current,
+            proof,
+            "new_hire",
+            domain,
+            normalized(person["name"]),
+            person["event_date"],
+            {"index": i, "domain": domain},
+        )
 
 
 def position(person, domain):
@@ -183,7 +271,7 @@ def position(person, domain):
     }
 
 
-def job_changes(db, run, previous, current, proof):
+def job_changes(db, run, kind, previous, current, proof):
     if not proof_for(db, previous):
         return
     spec = recipe_spec(db, current.recipe_version_hash)
@@ -202,6 +290,15 @@ def job_changes(db, run, previous, current, proof):
             new["title"]
         ):
             continue
+        day = after.get("event_date")
+        if kind == "promotion":
+            if old["company"] != new["company"]:
+                continue
+            if not is_promotion(old["title"], new["title"]):
+                continue
+            # Without a date, two sources can just name the same job differently.
+            if not (recent(day) if day else before.get("source") == "apollo"):
+                continue
         if not qualifies(run.scope.get("alert_if"), old["title"], new["title"]):
             continue
         identity = [normalized(new["name"]), new["company"], normalized(new["title"])]
@@ -211,10 +308,10 @@ def job_changes(db, run, previous, current, proof):
             previous,
             current,
             proof,
-            "job_change",
+            kind,
             domain,
             identity,
-            after.get("event_date"),
+            day,
             {"index": i, "domain": domain},
         )
 
@@ -227,7 +324,7 @@ def record(db, run, previous, current, proof, kind, company, identity, day, deta
         "run_id": run.id,
         "column_id": current.column_id,
         "row_id": current.row_id,
-        "previous_result": previous.id,
+        "previous_result": previous.id if previous else None,
         "current_result": current.id,
         "signal": kind,
         "event_date": day,

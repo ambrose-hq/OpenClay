@@ -5098,7 +5098,10 @@
               "funding",
               "hiring",
               "news",
-              "job_change"
+              "job_change",
+              "new_hire",
+              "promotion",
+              "question"
             ],
             "title": "Kind",
             "type": "string"
@@ -16336,7 +16339,10 @@
                     "funding",
                     "hiring",
                     "news",
-                    "job_change"
+                    "job_change",
+                    "new_hire",
+                    "promotion",
+                    "question"
                   ],
                   "type": "string"
                 },

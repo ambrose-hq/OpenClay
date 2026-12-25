@@ -59,6 +59,7 @@ class Meter(ProviderMode):
     def __init__(self, db, run, job):
         self.daily_required = None
         self.memory = None
+        self.people = None
         self.refresh_before = run.scope.get("refresh_before")
         self.test_mode = run.scope.get("test_mode", False)
         self.bind = db.get_bind()
@@ -428,6 +429,8 @@ def process_job(db, job, execute):
                     ),
                     **provenance,
                     **({"memory": meter.memory} if meter.memory else {}),
+                    # Who was seen in a role, to notice someone new.
+                    **({"people": meter.people} if meter.people is not None else {}),
                 },
                 table_id=row.table_id,
                 row_id=row.id,

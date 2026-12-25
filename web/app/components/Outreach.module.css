@@ -59,6 +59,14 @@
   align-items: center;
   font-weight: var(--w-text);
 }
+.own {
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+}
+.own label {
+  width: 100%;
+}
 .details,
 .actions {
   display: flex;

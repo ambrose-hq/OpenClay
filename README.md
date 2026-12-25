@@ -586,6 +586,17 @@ reuse the normal budget and monthly cap checks. GET `/v1/tables/{table_id}/alert
 to read change references. Subscribed webhooks and Slack receive
 `alert.raised` through the event queue. Initial values do not raise alerts.
 
+Add `"signals":[{"column_id":1,"kind":"funding"}]` to watch a column for one kind of event,
+with one alert per event and a source for each. `funding`, `hiring` and `news` work on
+company research. `question` works on a yes or no question to the web. It alerts when the answer becomes yes,
+unless the cited passage is dated more than 90 days ago.
+
+The others need a contacts column with Apollo. `job_change` follows each person already found.
+`promotion` does too, but alerts only when the new title at the same company is more senior.
+`new_hire` looks for people in the column's role. The first check only notes who is there.
+Later checks pay to look up new people, at most the column's `limit` at a time, and add those who
+joined the company in the last 90 days. A person without a start date is not reported.
+
 ### Portable recipes
 
 GET `/v1/recipes` for six [starter recipes](recipes/) for tables with a

@@ -47,7 +47,7 @@ def end_run(
 
 
 def changed(db, run, previous, current):
-    if not run.scope.get("refresh_before") or previous is None:
+    if not run.scope.get("refresh_before"):
         return
     selected = run.scope["column_ids"]
     if selected and current.column_id not in selected:
@@ -55,6 +55,8 @@ def changed(db, run, previous, current):
     for signal in run.scope.get("signals", []):
         if signal["column_id"] == current.column_id:
             return watch(db, run, signal["kind"], previous, current)
+    if previous is None:  # A first answer is not a change.
+        return
     if previous.value == current.value or not qualifies(
         run.scope.get("alert_if"), previous.value, current.value
     ):

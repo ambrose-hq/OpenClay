@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { change, day, watching } from "../app/lib/signals.js";
+import { change, columnName, day, watching } from "../app/lib/signals.js";
 
 test("keeps only watches a chosen column allows", () => {
   const table = {
@@ -33,6 +33,14 @@ test("says what changed", () => {
     change({ ...alert, new: { ...person, company: "b.org" } }, "c").is,
     "Head of Sales at b.org",
   );
+  assert.deepEqual(
+    change({ signal: "new_hire", old: null, new: person }, "c"),
+    {
+      about: "Ada Obi",
+      was: "",
+      is: "Head of Sales",
+    },
+  );
   assert.deepEqual(change({ old: 1, new: 2 }, "staff"), {
     about: "staff",
     was: "1",
@@ -43,4 +51,15 @@ test("says what changed", () => {
 test("an event keeps its own date in every time zone", () => {
   assert.match(day("2026-05-01"), /1/);
   assert.doesNotMatch(day("2026-05-01"), /30/);
+});
+
+test("names a column after its question", () => {
+  const question = "Has the company opened a new office in Germany?";
+  assert.equal(columnName(question, []), "opened_new_office_germany");
+  assert.equal(
+    columnName(question, ["Opened_new_office_germany"]),
+    "opened_new_office_germany_2",
+  );
+  assert.equal(columnName("2026 plans?", []), "plans");
+  assert.equal(columnName("上市了吗", ["domain"]), "question");
 });
