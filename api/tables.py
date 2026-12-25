@@ -41,7 +41,8 @@ def delete_table(table_id: int, confirm: str, db: Database):
     from api.shares import withdraw_table
     from shared.mail import cancel
     from shared.models import (
-        Cell,
+        Campaign,
+    Cell,
         CellRun,
         CellRunEvidence,
         Column,
@@ -88,7 +89,14 @@ def delete_table(table_id: int, confirm: str, db: Database):
     db.execute(
         update(Email)
         .where(Email.table_id == table_id)
-        .values(address=cast(Email.id, String), subject="", body="", unsubscribe_url="")
+        .values(
+            address=cast(Email.id, String),
+            subject="",
+            body="",
+            unsubscribe_url="",
+            campaign_id=None,
+        )
     )
+    db.execute(delete(Campaign).filter_by(table_id=table_id))
     db.delete(table)
     db.commit()

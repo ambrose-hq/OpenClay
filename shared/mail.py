@@ -194,6 +194,28 @@ def cancel(db, reason, *conditions):
     return states.count("cancelled")
 
 
+def record(db, address, what):
+    """Note what a person did on the last email that reached them."""
+    last = (
+        select(Email.id)
+        .where(
+            Email.workspace_id == workspace_id(db),
+            Email.address == address,
+            Email.step == 0,
+            Email.status == "sent",
+            ~Email.test_mode,
+        )
+        .order_by(Email.attempted_at.desc())
+        .limit(1)
+    )
+    db.execute(
+        update(Email)
+        .where(Email.id == last.scalar_subquery(), getattr(Email, what).is_(None))
+        .values({what: func.now()})
+        .execution_options(synchronize_session=False)
+    )
+
+
 def opt_out(db, address, source):
     db.execute(
         insert(OptOut)
@@ -202,5 +224,7 @@ def opt_out(db, address, source):
     )
     # Record it first. Cancelling can wait for an email that is being sent.
     db.commit()
+    if source == "unsubscribed":
+        record(db, address, "unsubscribed_at")
     cancel(db, "Opted out", Email.address == address)
     db.commit()

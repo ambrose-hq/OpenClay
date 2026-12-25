@@ -8,54 +8,63 @@ import {
   pace,
   yesNoColumns,
 } from "../lib/outreach";
-import Mailbox from "./Mailbox";
+import Mailboxes, { Mailbox } from "./Mailbox";
 import styles from "./Outreach.module.css";
+import Results from "./Results";
 import Sent from "./Sent";
 
 const MOST = 500;
 const MOST_FOLLOW_UPS = 4;
 
 export default function Email({ table, tableId, act }) {
-  // undefined while loading, null when no mailbox is connected
-  const [mailbox, setMailbox] = useState();
+  // undefined while loading
+  const [mailboxes, setMailboxes] = useState();
   const [owner, setOwner] = useState(true);
   const [view, setView] = useState("Write");
   async function load() {
     try {
-      setMailbox(await api("/v1/mailbox"));
+      setMailboxes(await api("/v1/mailboxes"));
     } catch (error) {
-      if (error.message === "Owner session required") setOwner(false);
-      else if (error.message !== "Connect a mailbox first") throw error;
-      setMailbox(null);
+      if (error.message !== "Owner session required") throw error;
+      setOwner(false);
+      setMailboxes([]);
     }
   }
   useEffect(() => {
     act(load);
   }, []);
-  if (mailbox === undefined) return null;
-  const connect = owner && !mailbox;
+  if (mailboxes === undefined) return null;
+  const connect = owner && !mailboxes.length;
+  const paused = mailboxes.filter((m) => m.error);
   return (
     <section>
       <h2>Email</h2>
       {connect ? (
-        <Mailbox act={act} mailbox={null} changed={load} />
+        <Mailbox act={act} changed={load} />
       ) : (
         <>
           <div className={styles.views} role="group" aria-label="Email">
-            {["Write", "Sent", ...(owner ? ["Mailbox"] : [])].map((name) => (
-              <button
-                key={name}
-                aria-pressed={name === view}
-                onClick={() => setView(name)}
-              >
-                {name}
-              </button>
-            ))}
+            {["Write", "Results", "Sent", ...(owner ? ["Mailboxes"] : [])].map(
+              (name) => (
+                <button
+                  key={name}
+                  aria-pressed={name === view}
+                  onClick={() => setView(name)}
+                >
+                  {name}
+                </button>
+              ),
+            )}
           </div>
-          {mailbox?.error && (
+          {paused.length > 0 && view !== "Mailboxes" && (
             <div className="notice">
-              Sending is paused. {mailbox.error}
-              <button onClick={() => setView("Mailbox")}>Check mailbox</button>
+              {paused.length === mailboxes.length
+                ? "Sending is paused. "
+                : `Sending from ${paused[0].from_address} is paused. `}
+              {paused[0].error}
+              <button onClick={() => setView("Mailboxes")}>
+                Check mailboxes
+              </button>
             </div>
           )}
           {view === "Write" && (
@@ -63,15 +72,16 @@ export default function Email({ table, tableId, act }) {
               table={table}
               tableId={tableId}
               act={act}
-              limit={mailbox?.daily_limit}
+              mailboxes={mailboxes}
               sent={() => setView("Sent")}
             />
           )}
+          {view === "Results" && <Results tableId={tableId} act={act} />}
           {view === "Sent" && (
             <Sent table={table} tableId={tableId} act={act} />
           )}
-          {view === "Mailbox" && (
-            <Mailbox act={act} mailbox={mailbox} changed={load} />
+          {view === "Mailboxes" && (
+            <Mailboxes act={act} mailboxes={mailboxes} changed={load} />
           )}
         </>
       )}
@@ -79,7 +89,7 @@ export default function Email({ table, tableId, act }) {
   );
 }
 
-function Write({ table, tableId, act, limit, sent }) {
+function Write({ table, tableId, act, mailboxes, sent }) {
   const base = "/v1/tables/" + tableId + "/emails";
   const saved = "email:" + tableId;
   const people = contactColumns(table);
@@ -97,7 +107,10 @@ function Write({ table, tableId, act, limit, sent }) {
       left: [],
       subject: "",
       body: "",
+      second: null,
       later: [],
+      // Mailboxes not to use for this email.
+      without: [],
     };
     // Keep an unsent email when someone looks at another page.
     const kept = JSON.parse(sessionStorage.getItem(saved) || "null");
@@ -107,7 +120,8 @@ function Write({ table, tableId, act, limit, sent }) {
   });
   const [preview, setPreview] = useState(null);
   const [at, setAt] = useState(0);
-  // The message box used last, where a detail is added: -1 is the first email.
+  // The message box used last, where a detail is added: -1 is the first email, and
+  // -2 its second version.
   const writing = useRef(-1);
   const boxes = useRef({});
   const beside = useRef();
@@ -148,12 +162,21 @@ function Write({ table, tableId, act, limit, sent }) {
     ...table.fields,
     ...table.columns.filter((c) => !people.includes(c)).map((c) => c.name),
   ];
+  const using = mailboxes.filter((m) => !draft.without.includes(m.id));
+  // A paused one is passed over while another works.
+  const working = using.filter((m) => !m.error);
+  const senders = working.length ? working : using;
+  const limit = senders.reduce((sum, m) => sum + m.daily_limit, 0);
   const request = (without) => ({
     ...(fromPeople
       ? { recipient_column_id: Number(draft.to.slice(7)) }
       : { recipient_field: draft.to.slice(6) }),
     subject: draft.subject,
     body: draft.body,
+    ...(draft.second && { second: draft.second }),
+    ...(using.length < mailboxes.length && {
+      mailbox_ids: using.map((m) => m.id),
+    }),
     follow_ups: draft.later.map(({ wait_days, body }) => ({
       wait_days: Number(wait_days),
       body,
@@ -178,12 +201,14 @@ function Write({ table, tableId, act, limit, sent }) {
       later: draft.later.map((f, n) => (n === i ? { ...f, ...part } : f)),
     });
   function insert(name) {
-    const i = draft.later[writing.current] ? writing.current : -1;
+    const last = writing.current;
+    const i = (last === -2 ? draft.second : draft.later[last]) ? last : -1;
     const box = boxes.current[i];
     const { selectionStart: start, selectionEnd: end, value } = box;
     const added = `{{${name}}}`;
     const body = value.slice(0, start) + added + value.slice(end);
-    if (i < 0) change({ body });
+    if (i === -1) change({ body });
+    else if (i === -2) change({ second: { ...draft.second, body } });
     else changeLater(i, { body });
     requestAnimationFrame(() => {
       box.focus();
@@ -241,8 +266,31 @@ function Write({ table, tableId, act, limit, sent }) {
             ))}
           </select>
         </label>
+        {mailboxes.length > 1 && (
+          <fieldset className={styles.choice}>
+            <legend>Send from</legend>
+            {mailboxes.map((m) => (
+              <label key={m.id}>
+                <input
+                  type="checkbox"
+                  checked={using.includes(m)}
+                  // At least one is needed.
+                  disabled={using.length === 1 && using.includes(m)}
+                  onChange={(e) =>
+                    change({
+                      without: e.target.checked
+                        ? draft.without.filter((id) => id !== m.id)
+                        : [...draft.without, m.id],
+                    })
+                  }
+                />
+                {m.from_address}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <label>
-          Subject
+          {draft.second ? "Subject, version A" : "Subject"}
           <input
             required
             maxLength={300}
@@ -251,14 +299,61 @@ function Write({ table, tableId, act, limit, sent }) {
           />
         </label>
         <label>
-          Message
+          {draft.second ? "Message, version A" : "Message"}
           <textarea
             {...message(-1)}
-            rows={11}
+            rows={draft.second ? 7 : 11}
             value={draft.body}
             onChange={(e) => change({ body: e.target.value })}
           />
         </label>
+        {draft.second ? (
+          <fieldset className={styles.later}>
+            <legend>Version B</legend>
+            <p>Half the people get this one. Nobody gets both.</p>
+            <button type="button" onClick={() => change({ second: null })}>
+              Remove
+            </button>
+            <label>
+              Subject
+              <input
+                required
+                maxLength={300}
+                value={draft.second.subject}
+                onChange={(e) =>
+                  change({
+                    second: { ...draft.second, subject: e.target.value },
+                  })
+                }
+              />
+            </label>
+            <label>
+              Message
+              <textarea
+                {...message(-2)}
+                rows={7}
+                value={draft.second.body}
+                onChange={(e) =>
+                  change({ second: { ...draft.second, body: e.target.value } })
+                }
+              />
+            </label>
+          </fieldset>
+        ) : (
+          <div className={styles.actions}>
+            <button
+              type="button"
+              onClick={() =>
+                change({
+                  second: { subject: draft.subject, body: draft.body },
+                })
+              }
+            >
+              Try a second version
+            </button>
+            <span>See which one gets more replies.</span>
+          </div>
+        )}
         {draft.later.map((f, i) => (
           <fieldset key={i} className={styles.later}>
             <legend>Follow-up {i + 1}</legend>
@@ -333,6 +428,7 @@ function Write({ table, tableId, act, limit, sent }) {
             <div className={styles.pager}>
               <h3>
                 Email {at + 1} of {count}
+                {letter.version && `, version ${letter.version}`}
               </h3>
               <button disabled={!at} onClick={() => setAt(at - 1)}>
                 Previous
@@ -345,7 +441,7 @@ function Write({ table, tableId, act, limit, sent }) {
               <dl>
                 <dt>From</dt>
                 <dd>
-                  {preview.from_name} &lt;{preview.from_address}&gt;
+                  {letter.from_name} &lt;{letter.from_address}&gt;
                 </dd>
                 <dt>To</dt>
                 <dd>{letter.to}</dd>
@@ -357,9 +453,7 @@ function Write({ table, tableId, act, limit, sent }) {
               <p>{letter.body}</p>
               {letter.follow_ups.map((f, i) => (
                 <div key={i}>
-                  <h4>
-                    {days(f.wait_days)} later, if they haven’t replied
-                  </h4>
+                  <h4>{days(f.wait_days)} later, if they haven’t replied</h4>
                   <p>{f.body}</p>
                 </div>
               ))}
@@ -370,7 +464,9 @@ function Write({ table, tableId, act, limit, sent }) {
           </>
         )}
         {preview && !count && (
-          <p className={styles.empty}>There is nobody to email in these rows.</p>
+          <p className={styles.empty}>
+            There is nobody to email in these rows.
+          </p>
         )}
         {preview && (left.length > 0 || preview.skipped.length > 0) && (
           <div className={styles.skipped}>
@@ -410,9 +506,11 @@ function Write({ table, tableId, act, limit, sent }) {
             <p>
               {preview.test_mode
                 ? "Test mode is on, so nothing really goes out."
-                : "One goes out each minute" +
+                : (senders.length > 1
+                    ? "Each mailbox sends one a minute"
+                    : "One goes out each minute") +
                   (limit
-                    ? `, up to ${limit} a day. This takes ${pace(count, limit)}.`
+                    ? `, up to ${limit} a day${senders.length > 1 ? " together" : ""}. This takes ${pace(count, limit, senders.length)}.`
                     : ".") +
                   " You can cancel the ones still waiting."}
               {draft.later.length > 0 &&

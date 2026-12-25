@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session
 
 from shared.credentials import CredentialError
@@ -20,7 +20,10 @@ WAITING = "Your mailbox could not be opened to look for a reply. Trying again so
 
 def ready(now):
     """A live mailbox with work, no email in progress, its pause over and quota left."""
-    own = Email.workspace_id == Mailbox.workspace_id
+    own = and_(
+        Email.workspace_id == Mailbox.workspace_id,
+        Email.from_address == Mailbox.from_address,
+    )
     due = select(Email.id).where(
         own, Email.status == "queued", Email.next_attempt <= now
     )
@@ -52,6 +55,21 @@ def ready(now):
     )
 
 
+def login_for(mailbox):
+    """What a connection needs. Raises CredentialError when the password is unreadable."""
+    return {
+        "mailbox_id": mailbox.id,
+        "workspace_id": mailbox.workspace_id,
+        "host": mailbox.host,
+        "port": mailbox.port,
+        "imap_host": mailbox.imap_host,
+        "username": mailbox.username,
+        "password": decrypt(mailbox),
+        "from_name": mailbox.from_name,
+        "from_address": mailbox.from_address,
+    }
+
+
 def claim(db):
     """Return whether there was work and the details of an email now marked as sending."""
     now = clock(db)
@@ -77,7 +95,11 @@ def claim(db):
             return False, None
         email = db.scalar(
             select(Email)
-            .where(Email.status == "queued", Email.next_attempt <= now)
+            .where(
+                Email.status == "queued",
+                Email.next_attempt <= now,
+                Email.from_address == mailbox.from_address,
+            )
             .order_by(Email.next_attempt, Email.id)
             .limit(1)
             .with_for_update(skip_locked=True)
@@ -89,7 +111,7 @@ def claim(db):
             db.flush()
             return True, None
         try:
-            password = decrypt(mailbox)
+            login = login_for(mailbox)
         except CredentialError:
             mailbox.error = "Enter the mailbox password again."
             db.flush()
@@ -97,18 +119,7 @@ def claim(db):
         email.status, email.attempted_at = "sending", now
         mailbox.next_send = now + SPACING
         db.flush()
-        return True, {
-            "email_id": email.id,
-            "workspace_id": mailbox.workspace_id,
-            "mailbox_id": mailbox.id,
-            "host": mailbox.host,
-            "port": mailbox.port,
-            "imap_host": mailbox.imap_host,
-            "username": mailbox.username,
-            "password": password,
-            "from_name": mailbox.from_name,
-            "from_address": mailbox.from_address,
-        }
+        return True, {"email_id": email.id, **login}
 
 
 def hold(db, job, email, earlier):

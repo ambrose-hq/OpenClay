@@ -4,7 +4,104 @@ import styles from "./Outreach.module.css";
 
 const GMAIL = { host: "smtp.gmail.com", port: 465 };
 
-export default function Mailbox({ act, mailbox, changed }) {
+/** Every connected mailbox, and the people never to email. */
+export default function Mailboxes({ act, mailboxes, changed }) {
+  // The id of the one being changed, or "new".
+  const [open, setOpen] = useState(mailboxes.length === 1 && mailboxes[0].id);
+  const [message, setMessage] = useState("");
+  const say = (fn, done) => {
+    setMessage("");
+    act(async () => {
+      setMessage((await fn()) || done);
+    });
+  };
+  const most = mailboxes.reduce((sum, m) => sum + m.daily_limit, 0);
+  return (
+    <>
+      <p className={styles.empty}>
+        {mailboxes.length === 1
+          ? "Emails go out from this mailbox. Connect another to share the sending between them."
+          : `New emails are shared between these ${mailboxes.length} mailboxes, up to ${most} a day together.`}
+      </p>
+      <ul className={`${styles.rows} ${styles.boxes}`}>
+        {mailboxes.map((m) => (
+          <li key={m.id}>
+            <span>
+              <strong>{m.from_address}</strong>
+              <small>
+                {m.error
+                  ? "Paused. " + m.error
+                  : `Up to ${m.daily_limit} a day`}
+                {!m.imap_host && ". Can’t see replies"}
+              </small>
+            </span>
+            <button
+              onClick={() =>
+                say(
+                  async () => {
+                    const url = "/v1/mailboxes/" + m.id + "/test";
+                    const { test_mode } = await api(url, undefined, "POST");
+                    await changed();
+                    return test_mode && "Test mode is on, so nothing was sent.";
+                  },
+                  "Test sent to " + m.from_address + ".",
+                )
+              }
+            >
+              Send a test
+            </button>
+            <button
+              aria-expanded={open === m.id}
+              onClick={() => setOpen(open === m.id ? null : m.id)}
+            >
+              Change
+            </button>
+            <button
+              onClick={() =>
+                confirm(
+                  `Disconnect ${m.from_address}? Emails still waiting to go out from it are cancelled.`,
+                ) &&
+                act(async () => {
+                  await api("/v1/mailboxes/" + m.id, null, "DELETE");
+                  setOpen(null);
+                  await changed();
+                })
+              }
+            >
+              Disconnect
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className={styles.actions}>
+        <button
+          aria-expanded={open === "new"}
+          onClick={() => setOpen(open === "new" ? null : "new")}
+        >
+          Connect another mailbox
+        </button>
+        {message && <span role="status">{message}</span>}
+      </div>
+      {open && (
+        <Mailbox
+          key={open}
+          act={act}
+          mailbox={mailboxes.find((m) => m.id === open)}
+          another={open === "new" ? mailboxes[0] : null}
+          changed={async (id) => {
+            await changed();
+            setOpen(id);
+          }}
+        />
+      )}
+      <OptOuts act={act} />
+    </>
+  );
+}
+
+/** The form for one mailbox. `another` is one to copy the sender's details from. */
+export function Mailbox({ act, mailbox, another, changed }) {
+  const known = mailbox || another;
   const [gmail, setGmail] = useState(!mailbox || mailbox.host === GMAIL.host);
   const [message, setMessage] = useState("");
   const say = (fn, done) => {
@@ -14,7 +111,7 @@ export default function Mailbox({ act, mailbox, changed }) {
     });
   };
   return (
-    <div className={mailbox ? undefined : styles.split}>
+    <div className={known ? undefined : styles.split}>
       <form
         className={styles.form}
         onSubmit={(e) => {
@@ -24,8 +121,8 @@ export default function Mailbox({ act, mailbox, changed }) {
             new FormData(form),
           );
           say(async () => {
-            await api(
-              "/v1/mailbox",
+            const saved = await api(
+              "/v1/mailboxes" + (mailbox ? "/" + mailbox.id : ""),
               {
                 ...rest,
                 imap_host: rest.imap_host || null,
@@ -34,18 +131,21 @@ export default function Mailbox({ act, mailbox, changed }) {
                 daily_limit: Number(rest.daily_limit),
                 ...(password && { password }),
               },
-              "PUT",
+              mailbox ? "PUT" : "POST",
             );
             form.elements.password.value = "";
-            await changed();
+            await changed(saved.id);
           }, "Saved. Send yourself a test email to check it.");
         }}
       >
-        <p>
-          {mailbox
-            ? "Emails go out from this mailbox."
-            : "Connect your own mailbox to email the companies in your lists. You see and approve every email first."}
-        </p>
+        {known ? (
+          <h3>{mailbox ? mailbox.from_address : "Another mailbox"}</h3>
+        ) : (
+          <p>
+            Connect your own mailbox to email the companies in your lists. You
+            see and approve every email first.
+          </p>
+        )}
         <fieldset className={styles.choice}>
           <legend>Mailbox</legend>
           {[
@@ -70,7 +170,7 @@ export default function Mailbox({ act, mailbox, changed }) {
             required
             maxLength={100}
             autoComplete="name"
-            defaultValue={mailbox?.from_name}
+            defaultValue={known?.from_name}
           />
         </label>
         <label>
@@ -110,14 +210,14 @@ export default function Mailbox({ act, mailbox, changed }) {
               />
             </label>
             <label>
-              Incoming mail server, for follow-ups
+              Incoming mail server, for replies
               <input
                 name="imap_host"
                 placeholder="imap.example.com"
                 defaultValue={mailbox?.imap_host}
               />
               <small>
-                Follow-up emails need it, to stop when someone replies. It uses
+                Shows who replied, and stops follow-ups when they do. It uses
                 the same username and password.
               </small>
             </label>
@@ -153,7 +253,7 @@ export default function Mailbox({ act, mailbox, changed }) {
             rows={2}
             required
             maxLength={500}
-            defaultValue={mailbox?.postal_address}
+            defaultValue={known?.postal_address}
           />
           <small>
             Shown at the end of every email, next to the unsubscribe link. Many
@@ -173,39 +273,9 @@ export default function Mailbox({ act, mailbox, changed }) {
           <small>Sending slowly keeps you out of spam folders.</small>
         </label>
         <button>{mailbox ? "Save changes" : "Connect mailbox"}</button>
+        {message && <p role="status">{message}</p>}
       </form>
-      {mailbox && (
-        <div className={styles.actions}>
-          <button
-            onClick={() =>
-              say(
-                async () =>
-                  (await api("/v1/mailbox/test", undefined, "POST"))
-                    .test_mode && "Test mode is on, so nothing was sent.",
-                "Test sent to " + mailbox.from_address + ".",
-              )
-            }
-          >
-            Send me a test email
-          </button>
-          <button
-            onClick={() =>
-              confirm(
-                "Disconnect this mailbox? Emails still waiting are cancelled.",
-              ) &&
-              act(async () => {
-                await api("/v1/mailbox", null, "DELETE");
-                await changed();
-              })
-            }
-          >
-            Disconnect
-          </button>
-          {message && <span role="status">{message}</span>}
-        </div>
-      )}
-      {mailbox && <OptOuts act={act} />}
-      {!mailbox && (
+      {!known && (
         <div>
           <h3>How sending works</h3>
           <ol className={styles.steps}>
@@ -220,6 +290,10 @@ export default function Mailbox({ act, mailbox, changed }) {
             <li>
               <b>Read each one, then approve.</b> Nothing is sent before that.
               Follow-ups stop when someone replies or unsubscribes.
+            </li>
+            <li>
+              <b>See what came of it.</b> Results shows who replied, who bounced
+              and who unsubscribed.
             </li>
           </ol>
         </div>

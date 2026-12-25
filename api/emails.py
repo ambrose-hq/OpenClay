@@ -12,8 +12,9 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    model_validator,
 )
-from sqlalchemy import null, select, text
+from sqlalchemy import func, null, or_, select, text
 
 from api.auth import Auth, Database, origin
 from api.columns import editable
@@ -32,20 +33,30 @@ from shared.mail import (
     footer,
     opt_out,
     read_token,
+    record,
     resolve,
     transmit,
     unsubscribe_link,
 )
-from shared.models import Cell, CellRun, Column, Email, Mailbox, OptOut, Row, Table
+from shared.models import (
+    Campaign,
+    Cell,
+    CellRun,
+    Column,
+    Email,
+    Mailbox,
+    OptOut,
+    Row,
+    Table,
+)
 from shared.sandbox import enabled
 from shared.workspaces import workspace_id, workspace_scope
 
-mailbox = APIRouter(
-    prefix="/v1/mailbox", route_class=KeyRoute, dependencies=[Depends(manage)]
-)
+mailbox = APIRouter(prefix="/v1", route_class=KeyRoute, dependencies=[Depends(manage)])
 router = APIRouter(prefix="/v1")
 unsubscribe = APIRouter(prefix="/v1/unsubscribe")
 
+MOST_MAILBOXES = 20
 LINK = "[personal link, added when sent]"
 PLACEHOLDER = re.compile(r"\{\{([^{}]+)\}\}")
 LINE_BREAK = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
@@ -106,21 +117,59 @@ class MailboxInfo(BaseModel):
     error: str | None
 
 
-def connected(db, *, lock=False):
-    query = select(Mailbox)
-    row = db.scalar(query.with_for_update() if lock else query)
-    if row is None:
+class ConnectedMailbox(MailboxInfo):
+    id: int
+    checked_at: datetime | None
+
+
+def mailboxes(db, *, lock=False):
+    """The workspace's mailboxes, the first one connected first."""
+    query = select(Mailbox).order_by(Mailbox.id)
+    rows = db.scalars(query.with_for_update() if lock else query).all()
+    if not rows:
         raise HTTPException(404, "Connect a mailbox first")
+    return rows
+
+
+def one_mailbox(db, mailbox_id, *, lock=False):
+    row = next((r for r in mailboxes(db, lock=lock) if r.id == mailbox_id), None)
+    if row is None:
+        raise HTTPException(404, "Unknown mailbox")
     return row
 
 
-@mailbox.get("", response_model=MailboxInfo)
+@mailbox.get("/mailbox", response_model=MailboxInfo)
 def read_mailbox(db: Database):
-    return connected(db)
+    return mailboxes(db)[0]
 
 
-@mailbox.put("", response_model=MailboxInfo)
+@mailbox.get("/mailboxes", response_model=list[ConnectedMailbox])
+def list_mailboxes(db: Database):
+    return db.scalars(select(Mailbox).order_by(Mailbox.id)).all()
+
+
+@mailbox.put("/mailbox", response_model=MailboxInfo)
 def save_mailbox(body: NewMailbox, db: Database):
+    return save(body, db, lambda rows: rows[0] if rows else None)
+
+
+@mailbox.post("/mailboxes", status_code=201, response_model=ConnectedMailbox)
+def add_mailbox(body: NewMailbox, db: Database):
+    return save(body, db, lambda rows: None)
+
+
+@mailbox.put("/mailboxes/{mailbox_id}", response_model=ConnectedMailbox)
+def change_mailbox(mailbox_id: int, body: NewMailbox, db: Database):
+    def chosen(rows):
+        row = next((r for r in rows if r.id == mailbox_id), None)
+        if row is None:
+            raise HTTPException(404, "Unknown mailbox")
+        return row
+
+    return save(body, db, chosen)
+
+
+def save(body, db, choose):
     fields = body.model_dump(exclude={"password"})
     fields["host"] = body.host.lower()
     if body.imap_host:
@@ -138,7 +187,12 @@ def save_mailbox(body: NewMailbox, db: Database):
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 1))"),
         {"key": f"{wid}:smtp"},
     )
-    row = db.scalar(select(Mailbox).with_for_update())
+    rows = db.scalars(select(Mailbox).order_by(Mailbox.id).with_for_update()).all()
+    row = choose(rows)
+    if any(r is not row and r.from_address == body.from_address for r in rows):
+        raise HTTPException(409, "This address is already connected")
+    if row is None and len(rows) >= MOST_MAILBOXES:
+        raise HTTPException(422, f"Connect at most {MOST_MAILBOXES} mailboxes")
     if body.password:
         password = body.password.get_secret_value().strip()
         if fields["host"] == "smtp.gmail.com":
@@ -161,7 +215,11 @@ def save_mailbox(body: NewMailbox, db: Database):
         getattr(row, key) != fields[key]
         for key in ("from_address", "from_name", "postal_address")
     ):
-        cancel(db, "The sender changed after approval")
+        cancel(
+            db,
+            "The sender changed after approval",
+            Email.from_address == row.from_address,
+        )
     for key, value in fields.items():
         setattr(row, key, value)
     row.error = None
@@ -169,17 +227,33 @@ def save_mailbox(body: NewMailbox, db: Database):
     return row
 
 
-@mailbox.delete("", status_code=204)
+@mailbox.delete("/mailbox", status_code=204)
 def remove_mailbox(db: Database):
-    row = connected(db, lock=True)
-    cancel(db, "The mailbox was disconnected")
+    disconnect(db, mailboxes(db, lock=True)[0])
+
+
+@mailbox.delete("/mailboxes/{mailbox_id}", status_code=204)
+def remove_one_mailbox(mailbox_id: int, db: Database):
+    disconnect(db, one_mailbox(db, mailbox_id, lock=True))
+
+
+def disconnect(db, row):
+    cancel(db, "The mailbox was disconnected", Email.from_address == row.from_address)
     db.delete(row)
     db.commit()
 
 
-@mailbox.post("/test")
+@mailbox.post("/mailbox/test")
 def test_mailbox(db: Database) -> dict:
-    row = connected(db, lock=True)
+    return try_mailbox(db, mailboxes(db, lock=True)[0])
+
+
+@mailbox.post("/mailboxes/{mailbox_id}/test")
+def test_one_mailbox(mailbox_id: int, db: Database) -> dict:
+    return try_mailbox(db, one_mailbox(db, mailbox_id, lock=True))
+
+
+def try_mailbox(db, row):
     if enabled(db):
         return {"sent": False, "test_mode": True}
     now = clock(db)
@@ -233,6 +307,12 @@ class FollowUp(BaseModel):
     body: Text = Field(min_length=1, max_length=20000)
 
 
+class Version(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    subject: Line = Field(min_length=1, max_length=300)
+    body: Text = Field(min_length=1, max_length=20000)
+
+
 class EmailDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     recipient_field: str | None = None
@@ -242,6 +322,24 @@ class EmailDraft(BaseModel):
     row_ids: list[int] = Field(min_length=1, max_length=500)
     # Sent in the same thread, each only if nobody replied to the ones before.
     follow_ups: list[FollowUp] = Field(default_factory=list, max_length=4)
+    # Another first email. Half the people get it instead, with the same follow-ups.
+    second: Version | None = None
+    # The mailboxes to share the sending between. Every working one by default.
+    mailbox_ids: list[int] | None = Field(None, min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def different(self):
+        if self.second and (self.second.subject, self.second.body) == (
+            self.subject,
+            self.body,
+        ):
+            raise ValueError("Write two different versions")
+        return self
+
+    @property
+    def versions(self):
+        first = {"subject": self.subject, "body": self.body}
+        return [first] + ([self.second.model_dump()] if self.second else [])
 
 
 class ApprovedEmails(EmailDraft):
@@ -255,6 +353,9 @@ class RenderedFollowUp(BaseModel):
 
 class RenderedEmail(BaseModel):
     row_id: int
+    from_name: str
+    from_address: str
+    version: Literal["A", "B"] | None
     to: str
     subject: str
     body: str
@@ -267,8 +368,6 @@ class SkippedRow(BaseModel):
 
 
 class EmailPreview(BaseModel):
-    from_name: str
-    from_address: str
     test_mode: bool
     emails: list[RenderedEmail]
     skipped: list[SkippedRow]
@@ -302,7 +401,10 @@ def sources(db, table, body):
         allowed |= {"contact.name", "contact.first_name", "contact.title"}
     elif body.recipient_field not in table.input_fields:
         raise HTTPException(422, "Choose an existing recipient field")
-    template = "\n".join([body.subject, body.body, *(f.body for f in body.follow_ups)])
+    template = "\n".join(
+        [part for version in body.versions for part in version.values()]
+        + [f.body for f in body.follow_ups]
+    )
     names = {name.strip() for name in PLACEHOLDER.findall(template)}
     if unknown := sorted(names - allowed):
         raise HTTPException(422, "Unknown placeholder: " + unknown[0])
@@ -312,16 +414,44 @@ def sources(db, table, body):
     return columns, names
 
 
-def render(db, table, box, body):
-    test_mode = enabled(db, lock=True)
-    if not test_mode:
-        origin()  # Without a public address, unsubscribe links cannot work.
-    if body.follow_ups and not box.imap_host:
+def chosen_mailboxes(boxes, body):
+    if body.mailbox_ids is not None:
+        chosen = [box for box in boxes if box.id in body.mailbox_ids]
+        if len(chosen) != len(set(body.mailbox_ids)):
+            raise HTTPException(422, "Choose mailboxes of this workspace")
+    else:
+        # A paused one would hold its share back while the others could send it.
+        chosen = [box for box in boxes if not box.error] or boxes
+    if body.follow_ups and not all(box.imap_host for box in chosen):
         raise HTTPException(
             422,
             "Add your incoming mail server to the mailbox first, "
             "so follow-ups stop when someone replies",
         )
+    return chosen
+
+
+def share(table, people, boxes, versions):
+    """Give each person a version and a mailbox. The same people get the same ones.
+
+    Half get each version, in an order that has nothing to do with the table's. Each
+    mailbox takes a part of both halves, as large as its daily limit allows.
+    """
+    mixed = sorted(people, key=lambda to: content_hash([table.id, to]))
+    used, given = dict.fromkeys(boxes, 0), {}
+    for number, version in enumerate(versions):
+        for to in mixed[number :: len(versions)]:
+            box = min(boxes, key=lambda b: ((used[b] + 1) / b.daily_limit, b.id))
+            used[box] += 1
+            given[to] = version, box
+    return given
+
+
+def render(db, table, boxes, body):
+    test_mode = enabled(db, lock=True)
+    if not test_mode:
+        origin()  # Without a public address, unsubscribe links cannot work.
+    boxes = chosen_mailboxes(boxes, body)
     columns, names = sources(db, table, body)
     rows = db.scalars(
         select(Row)
@@ -339,19 +469,25 @@ def render(db, table, box, body):
     ):
         values[row_id][label[column_id]] = value
     opted_out = set(db.scalars(select(OptOut.address)))
+    # Someone who got one version must not get the other one later.
+    same = Email.message_hash.in_(
+        [content_hash([v["subject"], v["body"]]) for v in body.versions]
+    )
+    campaigns = select(Email.campaign_id).where(Email.table_id == table.id, same)
     emailed = set(
         db.scalars(
             select(Email.address).where(
                 Email.table_id == table.id,
-                Email.message_hash == content_hash([body.subject, body.body]),
+                or_(same, Email.campaign_id.in_(campaigns)),
+                Email.step == 0,
                 Email.test_mode == test_mode,
                 Email.status.not_in(("failed", "cancelled")),
             )
         )
     )
-    emails, skipped, chosen = [], [], set()
+    found, emails, skipped = {}, [], []
 
-    def one(row):
+    def recipient(row):
         data = values[row.id]
         if body.recipient_field is None:
             people = data.get(label[body.recipient_column_id])
@@ -375,14 +511,19 @@ def render(db, table, box, body):
             return "Opted out"
         if to in emailed:
             return "Already emailed from this table with this message"
-        if to in chosen:
+        if to in found:
             return "Another selected row has the same address"
         shown = {name: words(data.get(name)) for name in names}
         if missing := sorted(name for name in names if not shown[name]):
             return "Missing value for " + ", ".join(missing)
+        found[to] = row, shown
+        return None
+
+    def write(to, row, shown, version, box):
+        text = body.versions[version]
         subject, *messages = (
             PLACEHOLDER.sub(lambda match: shown[match[1].strip()], part)
-            for part in (body.subject, body.body, *(f.body for f in body.follow_ups))
+            for part in (*text.values(), *(f.body for f in body.follow_ups))
         )
         if any("{{" in part for part in (subject, *messages)):
             return "A value contains an unfilled {{placeholder}}"
@@ -392,11 +533,13 @@ def render(db, table, box, body):
             return "A value contains characters that are not plain text"
         if len(subject) > 300 or any(len(message) > 20000 for message in messages):
             return "The email is too long"
-        chosen.add(to)
         end = footer(box.postal_address, LINK)
         emails.append(
             {
                 "row_id": row.id,
+                "from_name": box.from_name,
+                "from_address": box.from_address,
+                "version": "AB"[version] if body.second else None,
                 "to": to,
                 "subject": subject,
                 "body": messages[0] + end,
@@ -409,11 +552,13 @@ def render(db, table, box, body):
         return None
 
     for row in rows:
-        if reason := one(row):
+        if reason := recipient(row):
+            skipped.append({"row_id": row.id, "reason": reason})
+    given = share(table, found, boxes, range(len(body.versions)))
+    for to, (row, shown) in found.items():
+        if reason := write(to, row, shown, *given[to]):
             skipped.append({"row_id": row.id, "reason": reason})
     result = {
-        "from_name": box.from_name,
-        "from_address": box.from_address,
         "test_mode": test_mode,
         "emails": emails,
         "skipped": skipped,
@@ -432,7 +577,7 @@ def known_table(db, table_id):
 
 @router.post("/tables/{table_id}/emails/preview", response_model=EmailPreview)
 def preview_emails(table_id: int, body: EmailDraft, db: Database):
-    return render(db, known_table(db, table_id), connected(db), body)
+    return render(db, known_table(db, table_id), mailboxes(db), body)
 
 
 @router.post(
@@ -441,20 +586,23 @@ def preview_emails(table_id: int, body: EmailDraft, db: Database):
 def send_emails(table_id: int, body: ApprovedEmails, db: Database) -> dict:
     table = editable(db, table_id)
     # The lock also makes two approvals take turns, so neither misses the other's emails.
-    box = connected(db, lock=True)
-    result = render(db, table, box, body)
+    result = render(db, table, mailboxes(db, lock=True), body)
     if result["approval"] != body.approval:
         raise HTTPException(409, "Something changed since the preview. Preview again")
     if not result["emails"]:
         raise HTTPException(422, "There are no emails to send")
     test_mode, wid = result["test_mode"], workspace_id(db)
     now = clock(db) if test_mode else None
+    campaign = Campaign(table_id=table_id, test_mode=test_mode, versions=body.versions)
+    db.add(campaign)
+    db.flush()
     first_emails, following, count = [], [], 0
     for item in result["emails"]:
         link = LINK if test_mode else unsubscribe_link(origin(), wid, item["to"])
         steps = [{"wait_days": None, "body": item["body"]}, *item["follow_ups"]]
         for step, part in enumerate(steps):
-            identity = [body.subject, body.body] + ([step] if step else [])
+            text = body.versions[item["version"] == "B"]
+            identity = [*text.values()] + ([step] if step else [])
             again = step and not item["subject"].lower().startswith("re:")
             email = Email(
                 table_id=table_id,
@@ -470,6 +618,9 @@ def send_emails(table_id: int, body: ApprovedEmails, db: Database) -> dict:
                 attempted_at=now,
                 step=step,
                 wait_days=part["wait_days"],
+                from_address=item["from_address"],
+                campaign_id=campaign.id,
+                version=item["version"],
             )
             if step:
                 email.next_attempt = null()  # None would mean the default, now.
@@ -508,6 +659,12 @@ class EmailInfo(BaseModel):
     next_attempt: datetime | None
     step: int
     wait_days: int | None
+    from_address: str
+    campaign_id: int | None
+    version: Literal["A", "B"] | None
+    replied_at: datetime | None
+    bounced_at: datetime | None
+    unsubscribed_at: datetime | None
 
 
 @router.get("/tables/{table_id}/emails", response_model=list[EmailInfo])
@@ -519,6 +676,89 @@ def list_emails(
     if status:
         query = query.filter_by(status=status)
     return page.trim(db.scalars(page.query(query.order_by(Email.id.desc()))).all())
+
+
+class VersionResults(BaseModel):
+    subject: str
+    body: str
+    waiting: int
+    sent: int
+    replied: int
+    bounced: int
+    unsubscribed: int
+
+
+class CampaignInfo(BaseModel):
+    id: int
+    created_at: datetime
+    test_mode: bool
+    # Counts people, not follow-ups. A second version comes second.
+    versions: list[VersionResults]
+    # Whether replies and bounces can be seen, and the time up to which they were.
+    replies_visible: bool
+    replies_checked_at: datetime | None
+
+
+@router.get("/tables/{table_id}/campaigns", response_model=list[CampaignInfo])
+def list_campaigns(table_id: int, db: Database, page: Paging):
+    known_table(db, table_id)
+    query = select(Campaign).filter_by(table_id=table_id, test_mode=enabled(db))
+    campaigns = page.trim(
+        db.scalars(page.query(query.order_by(Campaign.id.desc()))).all()
+    )
+
+    def count(*conditions):
+        return func.count().filter(*conditions)
+
+    sent = Email.status == "sent"
+    counts = {
+        (campaign, version or "A"): numbers
+        for campaign, version, *numbers in db.execute(
+            select(
+                Email.campaign_id,
+                Email.version,
+                count(Email.status.in_(("queued", "sending"))),
+                count(sent),
+                count(sent, Email.replied_at.is_not(None)),
+                count(sent, Email.bounced_at.is_not(None)),
+                count(sent, Email.unsubscribed_at.is_not(None)),
+            )
+            .where(Email.campaign_id.in_([c.id for c in campaigns]), Email.step == 0)
+            .group_by(Email.campaign_id, Email.version)
+        )
+    }
+    boxes = {box.from_address: box for box in db.scalars(select(Mailbox))}
+    senders = {}
+    for campaign, sender in db.execute(
+        select(Email.campaign_id, Email.from_address)
+        .where(Email.campaign_id.in_([c.id for c in campaigns]))
+        .distinct()
+    ):
+        senders.setdefault(campaign, []).append(boxes.get(sender))
+
+    def info(campaign):
+        used = senders.get(campaign.id, [])
+        visible = bool(used) and all(box and box.imap_host for box in used)
+        checks = [box.checked_at for box in used] if visible else [None]
+        return {
+            "id": campaign.id,
+            "created_at": campaign.created_at,
+            "test_mode": campaign.test_mode,
+            "versions": [
+                version
+                | dict(
+                    zip(
+                        ("waiting", "sent", "replied", "bounced", "unsubscribed"),
+                        counts.get((campaign.id, name), [0] * 5),
+                    )
+                )
+                for name, version in zip("AB", campaign.versions)
+            ],
+            "replies_visible": visible,
+            "replies_checked_at": min(checks) if all(checks) else None,
+        }
+
+    return [info(campaign) for campaign in campaigns]
 
 
 class CancelEmails(BaseModel):
@@ -545,6 +785,7 @@ class EmailAddress(BaseModel):
 @router.post("/emails/replied")
 def mark_replied(body: EmailAddress, db: Database) -> dict:
     count = cancel(db, "Replied", Email.address == body.email)
+    record(db, body.email, "replied_at")
     db.commit()
     return {"cancelled": count}
 

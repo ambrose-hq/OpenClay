@@ -15,10 +15,15 @@ from shared.mail import resolve
 UNREADABLE = (imaplib.IMAP4.error, OSError, ValueError)
 FOLDER = re.compile(rb'\(([^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (.+)', re.DOTALL)
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-HEADERS = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM IN-REPLY-TO REFERENCES)])"
+HEADERS = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM IN-REPLY-TO REFERENCES AUTO-SUBMITTED)])"
 # A failure notice often names only the address, without linking to our email.
 NOTICES = 'OR FROM "mailer-daemon" FROM "postmaster"'
 WHOLE = "(INTERNALDATE BODY.PEEK[]<0.50000>)"
+DELAYED = re.compile(r"^Action:\s*delayed", re.IGNORECASE | re.MULTILINE)
+FAILED = re.compile(r"^Action:\s*failed", re.IGNORECASE | re.MULTILINE)
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# The newest messages read in one folder at a time, and how many are asked for at once.
+MOST, BATCH = 5000, 500
 # The two mail servers' clocks can differ a little.
 SLACK = timedelta(minutes=2)
 
@@ -78,15 +83,19 @@ def folders(box):
     return [("INBOX", True)] + [(name, False) for name in rest]
 
 
+def since_day(moment):
+    day = moment - timedelta(days=1)  # IMAP compares dates in the server's own zone.
+    return f"SINCE {day.day}-{MONTHS[day.month - 1]}-{day.year}"
+
+
 def answered(login, address, since, message_ids):
     """Whether the person wrote, or anything answered these emails, since then."""
     since -= SLACK
-    day = since - timedelta(days=1)  # IMAP compares dates in the server's own zone.
     wanted = [f"FROM {quoted(address)}"]
     wanted += [f"HEADER {quoted('In-Reply-To')} {quoted(i)}" for i in message_ids]
     wanted += [f"HEADER References {quoted(i)}" for i in message_ids[:1]]
     query = "OR " * (len(wanted) - 1) + " ".join(wanted)
-    recent = f"SINCE {day.day}-{MONTHS[day.month - 1]}-{day.year}"
+    recent = since_day(since)
     searches = [
         (f"{recent} {query}", HEADERS, lambda i: is_answer(i, *known)),
         (
@@ -121,24 +130,37 @@ def is_recent(item, since):
     return moment is not None and time.mktime(moment) >= since.timestamp()
 
 
-def is_bounce(item, address, since):
-    """Whether a mail server says it could not deliver to exactly this address."""
-    if not is_recent(item, since):
-        return False
-    notice = message_from_bytes(item[1])
-    senders = getaddresses(notice.get_all("From", []))
-    if not any(
+def from_mail_server(headers):
+    senders = getaddresses(headers.get_all("From", []))
+    return any(
         a.lower().split("@")[0] in ("mailer-daemon", "postmaster") for _, a in senders
-    ):
-        return False
+    )
+
+
+def notice_text(raw):
+    """What a mail server says about an email it gave up on. Empty for anything else."""
+    notice = message_from_bytes(raw)
+    if not from_mail_server(notice):
+        return ""
     texts = [str(notice.get("X-Failed-Recipients", ""))]
     for part in notice.walk():
         if part.get_content_maintype() == "text":
             texts.append((part.get_payload(decode=True) or b"").decode("latin-1"))
         elif part.get_content_type() == "message/delivery-status":
-            texts.append(part.as_string())
+            status = part.as_string()
+            # The server is still trying. Another notice follows if it gives up.
+            if DELAYED.search(status) and not FAILED.search(status):
+                return ""
+            texts.append(status)
+    return "\n".join(texts)
+
+
+def is_bounce(item, address, since):
+    """Whether a mail server says it could not deliver to exactly this address."""
+    if not is_recent(item, since):
+        return False
     whole = rf"(?<![\w.+-]){re.escape(address)}(?![\w-]|\.\w)"
-    return any(re.search(whole, text, re.IGNORECASE) for text in texts)
+    return bool(re.search(whole, notice_text(item[1]), re.IGNORECASE))
 
 
 def is_answer(item, own, address, since, message_ids):
@@ -151,3 +173,70 @@ def is_answer(item, own, address, since, message_ids):
     links = f"{headers.get('In-Reply-To', '')} {headers.get('References', '')}"
     # Our own follow-ups point at the first email too.
     return own.lower() not in senders and any(i in links for i in message_ids)
+
+
+def outcomes(login, own, since, threads):
+    """Return "replied" or "bounced" for each thread that something came back to.
+
+    `threads` maps an id to its address, the time it was sent and its message ids.
+    `own` holds the workspace's sending addresses. Automatic replies are not answers.
+    """
+    links = {i: key for key, (_, _, ids) in threads.items() for i in ids if i}
+    sent = sorted(threads, key=lambda key: threads[key][1])
+    found = {}
+
+    def last_to(addresses, moment):
+        """The last thread sent to one of these addresses before that moment."""
+        for key in reversed(sent):
+            address, at, _ = threads[key]
+            if address in addresses and (at - SLACK).timestamp() <= moment:
+                return key
+        return None
+
+    def read(item, moment):
+        headers = message_from_bytes(item[1])
+        if from_mail_server(headers):
+            return
+        if (headers.get("Auto-Submitted") or "no").strip().lower() != "no":
+            return
+        senders = {a.lower() for _, a in getaddresses(headers.get_all("From", []))}
+        if senders & own:
+            return
+        linked = f"{headers.get('In-Reply-To', '')} {headers.get('References', '')}"
+        key = next((links[i] for i in linked.split() if i in links), None)
+        key = key or last_to(senders, moment)
+        if key:
+            found[key] = "replied"
+
+    def read_notice(item, moment):
+        text = notice_text(item[1])
+        key = next(
+            (links[i] for i in re.findall(r"<[^<>\s]+>", text) if i in links), None
+        )
+        key = key or last_to({a.lower() for a in ADDRESS.findall(text)}, moment)
+        if key:
+            found.setdefault(key, "bounced")
+
+    recent = since_day(since - SLACK)
+    box = sign_in(login)
+    try:
+        for name, required in folders(box):
+            status, _ = box.select(name, readonly=True)
+            if status != "OK":
+                if required:
+                    raise imaplib.IMAP4.error("refused")
+                continue
+            for query, parts, take in (
+                (recent, HEADERS, read),
+                (f"{recent} {NOTICES}", WHOLE, read_notice),
+            ):
+                hits = (ok(box.search(None, query))[0] or b"").split()[-MOST:]
+                for start in range(0, len(hits), BATCH):
+                    ids = b",".join(hits[start : start + BATCH]).decode()
+                    for item in ok(box.fetch(ids, parts)):
+                        if isinstance(item, tuple) and is_recent(item, since - SLACK):
+                            moment = time.mktime(imaplib.Internaldate2tuple(item[0]))
+                            take(item, moment)
+        return found
+    finally:
+        leave(box)
