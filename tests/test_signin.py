@@ -47,7 +47,7 @@ def mails(monkeypatch):
     sent = []
     monkeypatch.setattr(
         "api.signin.send_link",
-        lambda email, url, invite: sent.append((email, url, invite)),
+        lambda email, url, invite, company=None: sent.append((email, url, invite)),
     )
     return sent
 

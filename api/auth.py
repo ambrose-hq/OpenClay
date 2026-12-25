@@ -105,11 +105,16 @@ def authenticate(
         yield identity, "mcp" if model is OAuthGrant else key.kind
 
 
+def emails(setting):
+    return os.getenv(setting, "").lower().replace(",", " ").split()
+
+
 def user_info(uid, email, wid, role):
     return {
         "workspace_id": wid,
         "user": {"id": uid, "email": email},
         "role": role,
+        "admin": email in emails("OPENCLAY_ADMIN_EMAILS"),
         "scopes": ["read", "write"],
     }
 

@@ -34,6 +34,7 @@ from api.auth import (
     Auth,
     Database,
     Owner,
+    emails,
     origin,
     same_origin,
     user_info,
@@ -44,6 +45,7 @@ from shared.auth import digest, issue_token
 from shared.models import (
     AccessKey,
     CompanyLogin,
+    CustomerInvite,
     Membership,
     SignInLink,
     User,
@@ -114,18 +116,19 @@ def company_only(db, wid):
 
 
 def may_join(db, email):
-    """Members can always sign in. New people must be on the server's list."""
-    allowed = os.getenv("OPENCLAY_SIGNUP_EMAILS", "").lower().replace(",", " ").split()
+    """Members can always sign in. New people must be invited or on the server's list."""
+    allowed = emails("OPENCLAY_SIGNUP_EMAILS")
     return bool(
         "*" in allowed
         or email in allowed
+        or db.get(CustomerInvite, email)
         or db.scalar(
             select(Membership.user_id).join(User).where(User.email == email).limit(1)
         )
     )
 
 
-def send_link(email, url, invite):
+def send_link(email, url, invite, company=None):
     try:
         message = EmailMessage()
         message["From"] = os.environ["OPENCLAY_SMTP_FROM"]
@@ -137,6 +140,11 @@ def send_link(email, url, invite):
         message.set_content(
             f"Open this link to continue to Open Prospect. It expires in {lifetime}.\n\n{url}\n\nIf you did not expect this email, ignore it."
         )
+        if company:
+            message.replace_header("Subject", "Your invitation to Open Prospect")
+            message.set_content(
+                f"You are invited to Open Prospect, an AI research spreadsheet that remembers its work.\n\nOpen this link to start the workspace for {company}. It works once and expires in 48 hours.\n\n{url}\n\nAfter that, sign in with this email address at {origin()}/sign-in\n\nIf you did not expect this email, ignore it."
+            )
         with smtplib.SMTP_SSL(
             os.environ["OPENCLAY_SMTP_HOST"],
             int(os.getenv("OPENCLAY_SMTP_PORT", "465")),
@@ -151,7 +159,7 @@ def send_link(email, url, invite):
         raise HTTPException(503, "Email delivery unavailable") from None
 
 
-def deliver(db, email, caller=None):
+def deliver(db, email, caller=None, company=None):
     wid = caller["workspace_id"] if caller else None
     inviter = caller["user"]["id"] if caller else None
     now = datetime.now(UTC)
@@ -161,12 +169,14 @@ def deliver(db, email, caller=None):
         {"email": email},
     )
     previous = select(SignInLink).filter_by(email=email, workspace_id=wid)
-    if db.scalar(previous.where(SignInLink.sent_at > now - timedelta(minutes=1))):
+    recent = previous.where(SignInLink.sent_at > now - timedelta(minutes=1))
+    # A customer's invitation has its own limit, so it is never dropped here.
+    if not company and db.scalar(recent):
         return {"status": "accepted"}
     db.execute(delete(SignInLink).where(SignInLink.expires_at <= now))
     db.execute(delete(SignInLink).filter_by(email=email, workspace_id=wid))
     token = secrets.token_urlsafe(32)
-    lifetime = timedelta(hours=48) if caller else timedelta(minutes=15)
+    lifetime = timedelta(hours=48) if caller or company else timedelta(minutes=15)
     db.add(
         SignInLink(
             digest=digest(token),
@@ -178,7 +188,7 @@ def deliver(db, email, caller=None):
         )
     )
     db.flush()
-    send_link(email, origin() + "/auth/confirm#token=" + token, bool(caller))
+    send_link(email, origin() + "/auth/confirm#token=" + token, bool(caller), company)
     db.commit()
     return {"status": "accepted"}
 
@@ -227,6 +237,12 @@ def email_allowed(db, membership):
 
 
 def login(db, response, email, *, wid=None, subject=None):
+    # A customer's invitation gives them a workspace of their own, once.
+    invited = wid is None and db.scalar(
+        select(CustomerInvite)
+        .filter_by(email=email, joined_at=None)
+        .with_for_update()
+    )
     if wid is None and not may_join(db, email):
         raise NotInvited
     db.execute(insert(User).values(email=email).on_conflict_do_nothing())
@@ -243,6 +259,9 @@ def login(db, response, email, *, wid=None, subject=None):
     memberships = select(Membership).filter_by(user_id=user.id)
     if wid is not None:
         membership = db.scalar(memberships.filter_by(workspace_id=wid))
+    elif invited:
+        membership = None
+        invited.joined_at = datetime.now(UTC)
     else:
         joined = db.scalars(memberships.order_by(Membership.workspace_id)).all()
         membership = next((m for m in joined if email_allowed(db, m)), None)
@@ -253,7 +272,7 @@ def login(db, response, email, *, wid=None, subject=None):
             raise CompanyOnly
     if not membership:
         if wid is None:
-            workspace = Workspace(name="My workspace")
+            workspace = Workspace(name=invited.company if invited else "My workspace")
             db.add(workspace)
             db.flush()
         membership = Membership(
