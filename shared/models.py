@@ -90,6 +90,8 @@ class AccessKey(Base):
     digest: Mapped[str] = mapped_column(String(64), unique=True)
     suffix: Mapped[str] = mapped_column(String(4))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Started by the company's own provider. It opens this workspace and no other.
+    company: Mapped[bool] = mapped_column(server_default="false")
     __table_args__ = (
         ForeignKeyConstraint(
             ["workspace_id", "user_id"],
@@ -988,4 +990,58 @@ class VersionPart(WorkspaceOwned, Base):
             ["table_versions.workspace_id", "table_versions.id"],
             ondelete="CASCADE",
         ),
+    )
+
+
+class CompanyLogin(Base):
+    """The company's own sign-in provider. It counts once the domain is proven.
+
+    Signing in and switching workspace read other workspaces' rows, so this is not
+    WorkspaceOwned. Every query names its workspace or a proven domain.
+    """
+
+    __tablename__ = "company_logins"
+    provider: ClassVar[str] = "company-login"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id"), primary_key=True
+    )
+    domain: Mapped[str]
+    proof: Mapped[str]
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    issuer: Mapped[str]
+    client_id: Mapped[str]
+    ciphertext: Mapped[bytes] = mapped_column(deferred=True)
+    endpoints: Mapped[dict] = mapped_column(JSONB)
+    # When someone last signed in with these settings. Needed before `required`.
+    worked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    required: Mapped[bool] = mapped_column(server_default="false")
+    __table_args__ = (
+        Index(
+            "company_logins_domain",
+            "domain",
+            unique=True,
+            postgresql_where=text("verified_at IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "NOT required OR (verified_at IS NOT NULL AND worked_at IS NOT NULL)",
+            name="company_login_proven",
+        ),
+    )
+
+
+class CompanyIdentity(Base):
+    """Who a provider's `subject` is. An email address can pass to someone else."""
+
+    __tablename__ = "company_identities"
+    workspace_id: Mapped[int] = mapped_column(primary_key=True)
+    issuer: Mapped[str] = mapped_column(primary_key=True)
+    subject: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "user_id"],
+            ["memberships.workspace_id", "memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "issuer", "user_id"),
     )

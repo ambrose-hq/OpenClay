@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Logo from "../components/Logo";
+import { domainOf, problem } from "../lib/company";
 import { call } from "../session";
 
 export default function SignIn() {
@@ -9,9 +10,14 @@ export default function SignIn() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (window.location.hash === "#invite-only")
-      setError("Open Prospect is invite-only. Ask your contact for an invitation.");
+    setError(problem(window.location.hash));
   }, []);
+
+  // Only the domain is sent, so the address stays out of web server logs.
+  function company(e) {
+    if (!e.currentTarget.form.reportValidity()) return;
+    window.location.assign("/api/v1/auth/company?domain=" + encodeURIComponent(domainOf(email)));
+  }
 
   async function send(e) {
     e.preventDefault();
@@ -55,6 +61,11 @@ export default function SignIn() {
             <button disabled={state === "sending"}>
               {state === "sending" ? "Sending…" : "Email me a link"}
             </button>
+            <span>
+              <button type="button" onClick={company}>
+                Use your company login
+              </button>
+            </span>
           </form>
         </>
       )}
