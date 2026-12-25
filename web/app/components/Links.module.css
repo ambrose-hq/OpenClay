@@ -1,0 +1,60 @@
+/* Rows that arrive, rows that move between tables, and saved versions */
+.pairs {
+  display: grid;
+  gap: var(--s2);
+  max-width: 40rem;
+}
+.pairs label {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--s2) var(--s4);
+}
+.pairs label > span {
+  overflow-wrap: anywhere;
+  font-weight: var(--w-text);
+}
+.code {
+  width: 100%;
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font-size: var(--t-small);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.part {
+  margin-top: var(--s6);
+}
+.part > p {
+  max-width: 65ch;
+  margin-top: var(--s2);
+  color: var(--ink-2);
+}
+.condition {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3) var(--s4);
+  grid-column: 1 / -1;
+}
+.restore {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s2);
+}
+.restore label {
+  display: grid;
+  flex: 1 1 16rem;
+  align-items: stretch;
+  gap: var(--s1);
+  max-width: 24rem;
+}
+@media (max-width: 40rem) {
+  .condition {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

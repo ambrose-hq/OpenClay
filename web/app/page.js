@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Account from "./account";
 import AddColumn from "./components/AddColumn";
 import Ask from "./components/Ask";
+import Automate from "./components/Automate";
 import ColumnForm from "./components/ColumnForm";
 import Columns from "./components/Columns";
+import Copies from "./components/Copies";
 import Email from "./components/Email";
 import Export from "./components/Export";
 import Filters, { Nothing } from "./components/Filters";
@@ -42,6 +44,7 @@ const TABS = [
   "Add column",
   "Simulate",
   "Email",
+  "New rows",
   "Schedule",
   "Reports",
   "Export",
@@ -268,7 +271,7 @@ export default function Home() {
       await update();
     }, data);
   }
-  const showing = ["Columns", "Rows"].includes(page) ? "Grid" : page;
+  const showing = ["Columns", "Rows", "Copies"].includes(page) ? "Grid" : page;
   const link = (name) =>
     name && (
       <button
@@ -401,13 +404,14 @@ export default function Home() {
                 {table.name} ·{" "}
                 <span role="status">
                   {listed.narrowed && `${listed.rows.length} of `}
-                  {table.rows.length} rows
+                  {table.rows.length} {table.rows.length === 1 ? "row" : "rows"}
                 </span>
               </h2>
               <button onClick={() => visit("Columns")}>
                 Columns{hidden > 0 && ` (${hidden} hidden)`}
               </button>
               <button onClick={() => visit("Rows")}>Rows</button>
+              <button onClick={() => visit("Copies")}>Copies</button>
             </div>
             <Filters
               key={"filters " + id}
@@ -540,8 +544,22 @@ export default function Home() {
             table={table}
             tableId={id}
             changed={update}
+            openTable={open}
             back={() => visit("Grid")}
           />
+        )}
+        {table && page === "Copies" && (
+          <Copies
+            key={id}
+            act={act}
+            table={table}
+            tableId={id}
+            open={open}
+            back={() => visit("Grid")}
+          />
+        )}
+        {table && page === "New rows" && (
+          <Automate key={id} act={act} table={table} tableId={id} />
         )}
         {table && page === "Rows" && (
           <Rows

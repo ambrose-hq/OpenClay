@@ -17,6 +17,7 @@ const STATUS = {
 };
 const PAUSED = {
   budget: "the budget ran out",
+  "daily budget": "today's limit was reached. It goes on after midnight UTC",
   "monthly cap": "this month's limit was reached",
   "early stop": "too many of the first answers failed",
   "inputs changed; start a new run": "the list changed, so start a new run",

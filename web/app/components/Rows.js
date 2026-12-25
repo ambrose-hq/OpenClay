@@ -202,6 +202,7 @@ export default function Rows({ act, table, tableId, changed, back }) {
   const [find, setFind] = useState("");
   const [picked, setPicked] = useState([]);
   const [sure, setSure] = useState(false);
+  const [forGood, setForGood] = useState(false);
   const [open, setOpen] = useState(null);
   const [said, setSaid] = useState("");
   const found = findRows(rows, find);
@@ -212,6 +213,7 @@ export default function Rows({ act, table, tableId, changed, back }) {
     setOpen(null);
     setPicked([]);
     setSure(false);
+    setForGood(false);
     setSaid(message);
   }
   function save(form) {
@@ -275,12 +277,16 @@ export default function Rows({ act, table, tableId, changed, back }) {
               className={styles.danger}
               onClick={() =>
                 act(async () => {
-                  await api(base + "/delete", { row_ids: picked });
+                  await api(base + "/delete", {
+                    row_ids: picked,
+                    permanent: forGood,
+                  });
                   await finish(`${count(picked.length)} deleted.`);
                 })
               }
             >
-              Delete {count(picked.length)} for good
+              Delete {count(picked.length)}
+              {forGood && " for good"}
             </button>
             <button type="button" onClick={() => setSure(false)}>
               Keep {picked.length === 1 ? "it" : "them"}
@@ -297,10 +303,23 @@ export default function Rows({ act, table, tableId, changed, back }) {
         )}
       </div>
       {sure && (
-        <p role="status">
-          Their answers and proof in this table are deleted too, and emails
-          still waiting for them are cancelled. It cannot be undone.
-        </p>
+        <div className={styles.quiet}>
+          <p role="status">
+            Their answers and proof in this table are deleted too, and emails
+            still waiting for them are cancelled.{" "}
+            {forGood
+              ? "They are also removed from the saved versions of this table, so nobody can restore them."
+              : "The table as it is now stays under Copies, where you can restore it."}
+          </p>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={forGood}
+              onChange={(e) => setForGood(e.target.checked)}
+            />
+            Delete them from saved versions too
+          </label>
+        </div>
       )}
       <ul className={styles.list}>
         {found.slice(0, MOST).map((row) => {

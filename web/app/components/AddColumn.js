@@ -5,6 +5,7 @@ import Choose from "./Choose";
 import ColumnForm from "./ColumnForm";
 import ColumnGroups from "./ColumnGroups";
 import HttpColumn from "./HttpColumn";
+import LookupColumn from "./LookupColumn";
 import WebColumn from "./WebColumn";
 
 const WAYS = [
@@ -21,6 +22,10 @@ const WAYS = [
   [
     "Another web service",
     "Calls a service you use and keeps the part of its reply you pick.",
+  ],
+  [
+    "Another table",
+    "Copies a value from a matching row, or counts the matches.",
   ],
   ["Saved columns", "Adds a group of columns you saved earlier."],
 ];
@@ -59,6 +64,9 @@ export default function AddColumn({ act, table, tableId, save, added }) {
         <HttpColumn act={act} table={table} tableId={tableId} added={added} />
       </div>
       <div hidden={way !== WAYS[5][0]}>
+        <LookupColumn act={act} table={table} tableId={tableId} added={added} />
+      </div>
+      <div hidden={way !== WAYS[6][0]}>
         <ColumnGroups act={act} table={table} tableId={tableId} added={added} />
       </div>
     </section>

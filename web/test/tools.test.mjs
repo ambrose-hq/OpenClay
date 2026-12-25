@@ -33,6 +33,7 @@ test("each kind of column is named, and opens the form that can change it", () =
       "rule",
     ],
     [{ source: "contacts", definition: {} }, "Finds people", undefined],
+    [{ source: "lookup", definition: {} }, "From another table", undefined],
     [{ definition: null }, "Older column", undefined],
   ];
   for (const [column, text, form] of cases) {
@@ -111,6 +112,16 @@ test("deleting says what still uses a column", () => {
   assert.equal(
     usedBy({ columns: ["fit"], views: ["Best"], scheduled: true }),
     "Used by fit, the saved view “Best”, and the schedule. Change or remove that first.",
+  );
+  assert.equal(
+    usedBy({
+      columns: [],
+      views: [],
+      scheduled: false,
+      auto_run: true,
+      lookups: [{ table_name: "People", column_name: "size" }],
+    }),
+    "Used by automatic runs and size in the table “People”. Change or remove that first.",
   );
 });
 
