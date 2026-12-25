@@ -80,6 +80,15 @@ class CustomerInvite(Base):
     joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class InviteRequest(Base):
+    """Someone who asked for an invitation on the website."""
+
+    __tablename__ = "invite_requests"
+    email: Mapped[str] = mapped_column(primary_key=True)
+    wants: Mapped[str]
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Membership(Base):
     __tablename__ = "memberships"
     workspace_id: Mapped[int] = mapped_column(

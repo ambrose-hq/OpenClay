@@ -18,6 +18,8 @@ from shared.workspaces import workspace_id
 # path: (per client, for everyone, window in seconds)
 LIMITS = {
     "/v1/auth/magic-link": (5, 100, 600),
+    # The website passes requests on, so everyone may seem to be one client.
+    "/v1/invite-requests": (100, 100, 600),
     "/register": (20, 300, 3600),
 }
 buckets: dict[tuple, deque] = defaultdict(deque)

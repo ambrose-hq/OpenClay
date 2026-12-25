@@ -166,3 +166,72 @@ def test_bad_company_names(browser, db, admin, company):  # noqa: F811
     body = {**ACME, "company": company}
     assert browser.post(PATH, json=body, headers=admin).status_code == 422
     assert not db.scalar(select(Workspace).filter_by(name=company))
+
+
+ASK = "/v1/invite-requests"
+
+
+def test_a_website_request_is_approved(browser, db, mails, admin):  # noqa: F811
+    first = {"email": "Ann@acme.example", "wants": "Old"}
+    again = {"email": "ann@acme.example", "wants": " Dental\x00 groups "}
+    for body in (first, again):
+        reply = browser.post(ASK, json=body, headers={"Origin": "https://site.example"})
+        assert reply.status_code == 204 and not reply.content
+    [row] = browser.get(ASK, headers=admin).json()
+    assert row["email"] == "ann@acme.example" and row["wants"] == "Dental groups"
+    # Asking alone lets nobody in.
+    browser.post(MAGIC, json={"email": "ann@acme.example"})
+    assert mails == []
+    assert browser.post(PATH, json=ACME, headers=admin).status_code == 202
+    assert browser.get(ASK, headers=admin).json() == [] and len(mails) == 1
+
+
+def test_a_request_stays_when_the_email_fails(browser, db, admin, monkeypatch):  # noqa: F811
+    browser.post(ASK, json={"email": "ann@acme.example"})
+    monkeypatch.delenv("OPENCLAY_SMTP_HOST")
+    assert browser.post(PATH, json=ACME, headers=admin).status_code == 503
+    db.rollback()
+    assert len(browser.get(ASK, headers=admin).json()) == 1
+
+
+def test_declining_deletes_the_request(browser, mails, admin):  # noqa: F811
+    browser.post(ASK, json={"email": "ann@acme.example"})
+    decline = ASK + "/decline"
+    ann = {"email": "ann@acme.example"}
+    assert browser.post(decline, json=ann, headers=admin).status_code == 204
+    assert browser.post(decline, json=ann, headers=admin).status_code == 404
+    assert browser.get(ASK, headers=admin).json() == [] and mails == []
+
+
+def test_who_may_ask_and_read(browser, db, admin, monkeypatch):  # noqa: F811
+    _, owner = account(db, "owner")
+    for who, status in ((owner, 403), ({}, 401)):
+        assert browser.get(ASK, headers=who).status_code == status
+        body = {"email": "a@example.org"}
+        assert (
+            browser.post(ASK + "/decline", json=body, headers=who).status_code == status
+        )
+    assert browser.post(ASK, json={"email": "nope"}).status_code == 422
+    long = {"email": "a@example.org", "wants": "x" * 301}
+    assert browser.post(ASK, json=long).status_code == 422
+    monkeypatch.setattr("api.customers.WAITING", 1)
+    assert browser.post(ASK, json={"email": "a@example.org"}).status_code == 204
+    assert browser.post(ASK, json={"email": "b@example.org"}).status_code == 429
+    # A server nobody runs this way takes no requests.
+    monkeypatch.delenv("OPENCLAY_ADMIN_EMAILS")
+    assert browser.post(ASK, json={"email": "c@example.org"}).status_code == 404
+
+
+def test_requests_are_forgotten_after_a_year(db):
+    from datetime import UTC, datetime
+
+    from shared.models import InviteRequest
+    from worker.invite_requests import forget_old
+
+    now = datetime.now(UTC)
+    for name, days in (("old", 366), ("new", 364)):
+        asked = now - timedelta(days=days)
+        db.add(InviteRequest(email=name, wants="", asked_at=asked))
+    db.flush()
+    forget_old(db)
+    assert db.scalars(select(InviteRequest.email)).all() == ["new"]

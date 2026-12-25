@@ -158,6 +158,9 @@ The following paths omit the proxy's `/api` prefix.
   starts its own workspace, named after the company, and needs no place on the
   sign-up list. The routes are `GET /v1/customers`, `POST /v1/customers` and
   `POST /v1/customers/cancel`. It starts empty, so nobody has the page.
+  A website can pass on people who ask for an invitation with `POST /v1/invite-requests`
+  and `{"email":"…","wants":"…"}`. They wait on the same page to be approved or
+  declined, and are deleted after 12 months.
 - Owners can use `GET /v1/members`, `DELETE /v1/members/{user_id}`,
   `GET /v1/invites` and `POST /v1/invites/cancel` with `{"email":"…"}`. Removing a
   member ends their sessions, access keys and connected agents at once.

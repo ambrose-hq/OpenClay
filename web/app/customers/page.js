@@ -3,18 +3,27 @@ import { useEffect, useState } from "react";
 import Logo from "../components/Logo";
 import { standing } from "../lib/customers";
 import { call, signedOut } from "../session";
+import Requests from "./Requests";
 import styles from "./customers.module.css";
 
 // Only for the people who run the server. The API refuses everyone else.
 export default function Customers() {
   const [customers, setCustomers] = useState(null);
+  const [requests, setRequests] = useState([]);
   const [company, setCompany] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [error, setError] = useState("");
 
-  const load = () => call("/customers?limit=500").then(setCustomers);
+  async function load() {
+    const [asks, invited] = await Promise.all([
+      call("/invite-requests?limit=500"),
+      call("/customers?limit=500"),
+    ]);
+    setRequests(asks);
+    setCustomers(invited);
+  }
   useEffect(() => {
     load().catch((e) => {
       if (signedOut(e)) window.location.replace("/sign-in");
@@ -97,6 +106,7 @@ export default function Customers() {
             {error}
           </p>
         )}
+        <Requests {...{ requests, busy, act, send }} />
         {customers &&
           (customers.length ? (
             <ul className={styles.list}>

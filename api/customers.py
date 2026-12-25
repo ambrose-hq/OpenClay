@@ -4,14 +4,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, StringConstraints
-from sqlalchemy import delete, select
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from api.auth import Database
+from api.auth import Database, emails
 from api.paging import Paging
 from api.signin import Mailbox, SessionUser, deliver, hosted
-from shared.models import CustomerInvite
+from shared.models import CustomerInvite, InviteRequest
 
 
 def admin(caller: SessionUser, request: Request):
@@ -21,13 +21,15 @@ def admin(caller: SessionUser, request: Request):
 
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(hosted), Depends(admin)])
+public = APIRouter(prefix="/v1", dependencies=[Depends(hosted)])
+WAITING = 1000
 
 
 class NewCustomer(Mailbox):
     company: Annotated[
         str,
         StringConstraints(
-            strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\r\n]+$"
+            strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00\r\n]+$"
         ),
     ]
 
@@ -67,6 +69,7 @@ def invite_customer(body: NewCustomer, db: Database):
         if row.sent_at > now - timedelta(minutes=1):
             raise HTTPException(429, "Wait a minute before sending it again")
         row.company, row.sent_at = body.company, now
+    db.execute(delete(InviteRequest).filter_by(email=body.email))
     # Saves the invitation only if the email goes out.
     return deliver(db, body.email, company=body.company)
 
@@ -77,4 +80,45 @@ def cancel_customer(body: Mailbox, db: Database):
         delete(CustomerInvite).filter_by(email=body.email, joined_at=None)
     ).rowcount:
         raise HTTPException(404, "No unused invitation for this address")
+    db.commit()
+
+
+class Ask(Mailbox):
+    wants: str = Field("", max_length=300)
+
+
+class Asked(BaseModel):
+    email: str
+    wants: str
+    asked_at: datetime
+
+
+@public.post("/invite-requests", status_code=204)
+def request_invite(body: Ask, db: Database):
+    if not emails("OPENCLAY_ADMIN_EMAILS"):
+        raise HTTPException(404, "This server takes no requests")
+    if db.scalar(select(func.count()).select_from(InviteRequest)) >= WAITING:
+        raise HTTPException(429, "Too many requests are waiting. Try again later")
+    # Asking again replaces the earlier request. The reply never says who has asked.
+    asked = {"wants": body.wants.replace("\x00", "").strip(), "asked_at": datetime.now(UTC)}
+    db.execute(
+        insert(InviteRequest)
+        .values(email=body.email, **asked)
+        .on_conflict_do_update(index_elements=["email"], set_=asked)
+    )
+    db.commit()
+
+
+@router.get("/invite-requests", response_model=list[Asked])
+def list_invite_requests(db: Database, page: Paging):
+    query = select(InviteRequest).order_by(
+        InviteRequest.asked_at.desc(), InviteRequest.email
+    )
+    return page.trim([vars(row) for row in db.scalars(page.query(query))])
+
+
+@router.post("/invite-requests/decline", status_code=204)
+def decline_invite_request(body: Mailbox, db: Database):
+    if not db.execute(delete(InviteRequest).filter_by(email=body.email)).rowcount:
+        raise HTTPException(404, "No request from this address")
     db.commit()
