@@ -153,6 +153,11 @@ The following paths omit the proxy's `/api` prefix.
   create their own workspace, separated by commas. Use `*` to let anyone sign up.
   It starts empty, so add your own address first. Members and people with an
   invitation can always sign in. Others get no email.
+- `OPENCLAY_ADMIN_EMAILS` lists the people who run the server, separated by commas.
+  They get an Invite customers page in the account menu. Each company they invite
+  starts its own workspace, named after the company, and needs no place on the
+  sign-up list. The routes are `GET /v1/customers`, `POST /v1/customers` and
+  `POST /v1/customers/cancel`. It starts empty, so nobody has the page.
 - Owners can use `GET /v1/members`, `DELETE /v1/members/{user_id}`,
   `GET /v1/invites` and `POST /v1/invites/cancel` with `{"email":"…"}`. Removing a
   member ends their sessions, access keys and connected agents at once.

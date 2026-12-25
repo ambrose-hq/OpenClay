@@ -19,6 +19,7 @@ from api.company_search import router as company_search
 from api.corrections import router as corrections
 from api.crm_import import router as crm_import
 from api.csv_io import router
+from api.customers import router as customers
 from api.emails import mailbox, unsubscribe
 from api.emails import router as emails
 from api.errors import http_error, invalid
@@ -95,6 +96,7 @@ for resource in (
     corrections,
     crm_import,
     team,
+    customers,
     similar,
     reports,
     notes,

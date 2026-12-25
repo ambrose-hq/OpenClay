@@ -70,6 +70,16 @@ class SignInLink(Base):
     )
 
 
+class CustomerInvite(Base):
+    """A company invited by the people who run the server. It gets its own workspace."""
+
+    __tablename__ = "customer_invites"
+    email: Mapped[str] = mapped_column(primary_key=True)
+    company: Mapped[str]
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Membership(Base):
     __tablename__ = "memberships"
     workspace_id: Mapped[int] = mapped_column(

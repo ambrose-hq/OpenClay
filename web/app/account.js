@@ -63,6 +63,7 @@ export default function Account({ open, setOpen }) {
       </button>
       {open && (
         <div className="panel">
+          {me.admin && <a href="/customers">Invite customers</a>}
           {owner && <Team act={act} setMessage={setMessage} invite={open === "invite"} />}
           {owner && <CompanyLogin act={act} />}
           {owner && <AccessKeys act={act} />}
