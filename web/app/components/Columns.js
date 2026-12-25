@@ -5,6 +5,8 @@ import { ANSWERS } from "../lib/web";
 import AiColumn from "./AiColumn";
 import CalculatedColumn from "./CalculatedColumn";
 import HttpColumn from "./HttpColumn";
+import RunWhen from "./RunWhen";
+import SendList from "./SendList";
 import styles from "./Tools.module.css";
 import WebColumn from "./WebColumn";
 
@@ -150,7 +152,8 @@ function Remove({ act, path, name, done }) {
       <h2>Delete</h2>
       <p>
         This deletes the column with its answers and their proof from this
-        table. It cannot be undone.
+        table. The table as it is now stays under Copies, where you can restore
+        it.
       </p>
       {users && <p role="status">{users}</p>}
       <div className={styles.buttons}>
@@ -170,7 +173,7 @@ function Remove({ act, path, name, done }) {
                 })
               }
             >
-              Delete {name} for good
+              Delete {name}
             </button>
             <button type="button" onClick={() => setSure(false)}>
               Keep it
@@ -195,7 +198,7 @@ function Remove({ act, path, name, done }) {
   );
 }
 
-function Column({ act, table, tableId, column, saved, back }) {
+function Column({ act, table, tableId, column, saved, open, back }) {
   const base = `/v1/tables/${tableId}/columns/${column.id}`;
   const [name, setName] = useState(column.name);
   const kind = formFor(column);
@@ -267,6 +270,22 @@ function Column({ act, table, tableId, column, saved, back }) {
             : "What this column looks for cannot be changed here. Add a new column instead, then delete this one."}
         </p>
       )}
+      {table.columns.find((c) => c.id === column.id)?.value_type === "list" && (
+        <SendList
+          act={act}
+          table={table}
+          tableId={tableId}
+          column={column}
+          open={open}
+        />
+      )}
+      <RunWhen
+        act={act}
+        table={table}
+        path={base}
+        column={column}
+        saved={saved}
+      />
       <Remove
         act={act}
         path={base}
@@ -278,7 +297,14 @@ function Column({ act, table, tableId, column, saved, back }) {
 }
 
 /** Order, hide, rename, change and delete a table's columns. */
-export default function Columns({ act, table, tableId, changed, back }) {
+export default function Columns({
+  act,
+  table,
+  tableId,
+  changed,
+  openTable,
+  back,
+}) {
   const base = `/v1/tables/${tableId}/columns`;
   const [columns, setColumns] = useState();
   const [open, setOpen] = useState(null);
@@ -310,6 +336,7 @@ export default function Columns({ act, table, tableId, changed, back }) {
         tableId={tableId}
         column={chosen}
         saved={saved}
+        open={openTable}
         back={() => setOpen(null)}
       />
     );
@@ -330,7 +357,10 @@ export default function Columns({ act, table, tableId, changed, back }) {
           <li key={column.id}>
             <div>
               <b>{column.name}</b>
-              <small>{describe(column)}</small>
+              <small>
+                {describe(column)}
+                {column.run_if && ". Runs only on some rows"}
+              </small>
             </div>
             <label>
               <input

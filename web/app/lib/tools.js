@@ -9,6 +9,7 @@ const SOURCES = {
   http: "From another web service",
   ai: "Written by AI",
   calculated: "Calculated",
+  lookup: "From another table",
 };
 
 /** Say in a few words where a column's answers come from. */
@@ -23,7 +24,7 @@ export function describe({ source, definition }) {
 /** Which form can change what a column does, if any. */
 export function formFor({ kind, source, definition }) {
   if (!definition || source === "contacts") return;
-  if (source === "answer") return;
+  if (["answer", "lookup"].includes(source)) return;
   if (["ai", "http", "calculated"].includes(source)) return source;
   if (source === "web" && !definition.waterfall) return "web";
   return kind === "reasoning" ? "rule" : "research";
@@ -51,11 +52,13 @@ export function changed(definition, form) {
 }
 
 /** Why a column cannot be deleted yet. Undefined when nothing uses it. */
-export function usedBy({ columns, views, scheduled }) {
+export function usedBy({ columns, views, scheduled, auto_run, lookups = [] }) {
   const users = [
     ...columns,
     ...views.map((name) => `the saved view “${name}”`),
     ...(scheduled ? ["the schedule"] : []),
+    ...(auto_run ? ["automatic runs"] : []),
+    ...lookups.map((l) => `${l.column_name} in the table “${l.table_name}”`),
   ];
   if (users.length)
     return `Used by ${new Intl.ListFormat("en").format(users)}. Change or remove that first.`;
