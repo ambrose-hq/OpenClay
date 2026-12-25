@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import ExitStack
 from typing import Literal
 from urllib.parse import urlencode
 
@@ -17,7 +18,7 @@ from api.columns import editable
 from api.integrations import connection
 from api.keys import KeyRoute
 from api.versions import LARGE_IMPORT, snapshot
-from integrations import hubspot, salesforce
+from integrations import company_records, hubspot, salesforce
 from shared.credentials import cipher
 from shared.domains import normalize_domain
 from shared.integrations import decrypt
@@ -26,7 +27,24 @@ from shared.sandbox import enabled
 from shared.workspaces import workspace_id
 
 router = APIRouter(prefix="/v1", route_class=KeyRoute)
+TABLE_NAMES = {
+    "hubspot": "HubSpot companies",
+    "salesforce": "Salesforce accounts",
+    "pipedrive": "Pipedrive organizations",
+    "attio": "Attio companies",
+}
+COMPANY_FIELDS = [
+    "domain",
+    "name",
+    "website",
+    "industry",
+    "city",
+    "country",
+    "employees",
+]
 FIELDS = {
+    "pipedrive": {field: field for field in COMPANY_FIELDS},
+    "attio": {field: field for field in COMPANY_FIELDS},
     "hubspot": {
         "name": "name",
         "domain": "domain",
@@ -99,15 +117,24 @@ def accounts(crm, cursor):
 
 def read_records(provider, fields, cursor):
     try:
-        if provider == "hubspot":
-            crm = hubspot.HubSpot(fields["token"])
-            fetch, size = companies, 100
-        else:
-            crm = salesforce.Salesforce(*salesforce.sign_in(**fields))
-            fetch, size = accounts, 1000
         pending = {}
         seen = {cursor}
-        try:
+        with ExitStack() as stack:
+            if provider == "hubspot":
+                crm = hubspot.HubSpot(fields["token"])
+                stack.callback(crm.client.close)
+                fetch, size = companies, 100
+            elif provider == "salesforce":
+                crm = salesforce.Salesforce(*salesforce.sign_in(**fields))
+                stack.callback(crm.client.close)
+                fetch, size = accounts, 1000
+            else:
+                crm = fields
+                fetch = {
+                    "pipedrive": company_records.organizations,
+                    "attio": company_records.companies,
+                }[provider]
+                size = company_records.PAGE_SIZE
             for _ in range(5000 // size):
                 records, cursor = fetch(crm, cursor)
                 if len(records) > size:
@@ -124,8 +151,6 @@ def read_records(provider, fields, cursor):
                 ):
                     raise ValueError
                 seen.add(cursor)
-        finally:
-            crm.client.close()
         return pending, cursor
     except (
         salesforce.SalesforceError,
@@ -166,20 +191,13 @@ def import_access(auth: Auth):
 
 @router.post("/tables/import/crm/{provider}", dependencies=[Depends(import_access)])
 def import_crm(
-    provider: Literal["hubspot", "salesforce"], body: ImportCRM, db: Database
+    provider: Literal["hubspot", "salesforce", "pipedrive", "attio"],
+    body: ImportCRM,
+    db: Database,
 ):
     """Create a company table or refresh by CRM ID. Leave missing values and absent rows intact."""
     key = provider + "_id"
-    fields = [
-        key,
-        "domain",
-        "name",
-        "website",
-        "industry",
-        "city",
-        "country",
-        "employees",
-    ]
+    fields = [key, *COMPANY_FIELDS]
     table = None
     if body.table_id:
         table = db.get(Table, body.table_id, populate_existing=True)
@@ -207,10 +225,7 @@ def import_crm(
             snapshot(db, table.id, f"Imported {len(pending)} CRM records")
     else:
         table = Table(
-            name=body.name
-            or (
-                "HubSpot companies" if provider == "hubspot" else "Salesforce accounts"
-            ),
+            name=body.name or TABLE_NAMES[provider],
             row_key_field=key,
             input_fields=fields,
         )
