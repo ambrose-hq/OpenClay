@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from shared import lookups
+from shared.calculation import calculate, parse
 from shared.events import end_run
 from shared.formulas import partial_answer
 from shared.hashing import content_hash, input_hash
@@ -57,6 +58,24 @@ def row_stage(stage, row):
     }
 
 
+def allowed(stage, row, history, blocked=()):
+    """Only a boolean true authorizes this cell. A failed refresh hides its old answer."""
+    if not stage.get("run_if"):
+        return True
+    facts = {
+        **row.inputs,
+        **{
+            name: history[cid].value
+            for name, cid in stage["condition_deps"].items()
+            if cid in history and (row.id, cid) not in blocked
+        },
+    }
+    try:
+        return calculate(stage["run_if"], facts) is True
+    except (TypeError, ValueError, IndexError):
+        return False
+
+
 def plan(db: Session, table_id: int, requested: list[int]):
     columns = db.scalars(
         select(Column).filter_by(table_id=table_id).order_by(Column.id)
@@ -84,7 +103,15 @@ def plan(db: Session, table_id: int, requested: list[int]):
         graph[col.id] = set(deps.values())
         for extra in overrides.values():
             graph[col.id].update(extra.values())
+        condition = {}
+        if col.run_if:
+            reads = {
+                name: names[name] for name in parse(col.run_if)[1] if name in names
+            }
+            graph[col.id].update(reads.values())
+            condition = {"run_if": col.run_if, "condition_deps": reads}
         stages[col.id] = {
+            **condition,
             **(
                 {"lookup": True}
                 if recipe_spec(db, col.recipe_version_hash).get("source") == "lookup"
@@ -415,7 +442,9 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
                 consumed = batch.index(row.id)
                 break
             upstream = history.get(row.id, {})
-            if stage["id"] in upstream and upstream[stage["id"]].corrected:
+            if not allowed(stage, row, upstream, blocked) or (
+                stage["id"] in upstream and upstream[stage["id"]].corrected
+            ):
                 state["skipped"] += 1
                 continue
             try:

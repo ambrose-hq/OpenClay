@@ -13,8 +13,10 @@ from api.contracts import ColumnSettings
 from api.paging import Paging
 from api.recipe_files import portable
 from api.table_history import clear_history
+from shared.calculation import parse
 from shared.http_column import renamed
 from shared.models import Column, RecipeVersion, Schedule, Table, TableView
+from shared.runs import PlanError, plan
 from shared.workspaces import recipe_spec
 
 router = APIRouter(prefix="/v1/tables/{table_id}/columns")
@@ -23,6 +25,7 @@ router = APIRouter(prefix="/v1/tables/{table_id}/columns")
 class ColumnEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Name | None = None
+    run_if: str | None = Field(None, min_length=1, max_length=2000)
     hidden: bool | None = None
     position: int | None = Field(None, ge=0)
 
@@ -57,6 +60,7 @@ def list_columns(table_id: int, db: Database, page: Paging):
             "name": c.name,
             "kind": c.kind,
             "hidden": c.hidden,
+            "run_if": c.run_if,
             "segments": [r["segment"] for r in c.segment_rules],
             "source": recipe_spec(db, c.recipe_version_hash).get("source"),
             "definition": definition(db, c),
@@ -121,6 +125,11 @@ def rename(db, table, items, target, name):
         else:
             col.recipe_version_hash = key
     # Keep the research recipe and its historical fact key stable.
+    for col in items:
+        if col.run_if:
+            col.run_if = renamed(col.run_if, target.name, name)
+            if len(col.run_if) > 2000:
+                raise HTTPException(422, "Run condition would be too long")
     target.name = name
 
 
@@ -128,7 +137,7 @@ def rename(db, table, items, target, name):
 def update_layout(
     table_id: int, column_id: int, body: ColumnEdit, db: Database
 ) -> dict:
-    """Rename a column, change visibility or move to a zero-based position."""
+    """Rename, hide, move or set a run_if formula. Send null to clear it."""
     table = editable(db, table_id)
     items, col = columns(db, table_id, column_id)
     if body.position is not None:
@@ -142,8 +151,22 @@ def update_layout(
         col.hidden = body.hidden
     if body.name and body.name != col.name:
         rename(db, table, items, col, body.name)
+    if "run_if" in body.model_fields_set:
+        col.run_if = body.run_if
+        if col.run_if is not None:
+            if "\x00" in col.run_if:
+                raise HTTPException(422, "Invalid condition")
+            try:
+                names = set(parse(col.run_if)[1])
+                if names - set(table.input_fields) - {c.name for c in items}:
+                    raise ValueError("Unknown field in run condition")
+                plan(db, table.id, [])
+            except (ValueError, PlanError) as exc:
+                db.rollback()
+                raise HTTPException(422, str(exc)) from None
     result = {
         "id": col.id,
+        "run_if": col.run_if,
         "name": col.name,
         "hidden": col.hidden,
         "position": items.index(col),
@@ -154,7 +177,10 @@ def update_layout(
 
 def dependencies(db, table_id, column_id):
     items, col = columns(db, table_id, column_id)
-    names = sorted({c.name for c, _, _ in references(db, items, col)})
+    names = sorted(
+        {c.name for c, _, _ in references(db, items, col)}
+        | {c.name for c in items if c.run_if and col.name in parse(c.run_if)[1]}
+    )
     views = [
         v.name
         for v in db.scalars(select(TableView).filter_by(table_id=table_id))

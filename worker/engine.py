@@ -18,6 +18,7 @@ from shared.models import CellRun, Column, Job, Receipt, Row, Run, UsageCharge
 from shared.provider_runtime import Disallowed, LostResponse, ProviderError, Result
 from shared.runs import (
     SegmentConflict,
+    allowed,
     enqueue,
     inputs,
     latest,
@@ -287,6 +288,7 @@ def process_job(db, job, execute):
     try:
         if (
             column.recipe_version_hash != planned["version"]
+            or column.run_if != planned.get("run_if")
             or column.params != planned["params"]
             or column.segment_rules != planned.get("segment_rules", [])
         ):
@@ -295,9 +297,29 @@ def process_job(db, job, execute):
         spec = recipe_spec(db, stage["version"])
         meter.column_name = column.name
         meter.provider = spec.get("provider")
-        history = latest(db, [row.id], [column.id, *stage["deps"].values()]).get(
-            row.id, {}
-        )
+        history = latest(
+            db,
+            [row.id],
+            [
+                column.id,
+                *stage["deps"].values(),
+                *planned.get("condition_deps", {}).values(),
+            ],
+        ).get(row.id, {})
+        if planned.get("run_if"):
+            blocked_conditions = set(
+                db.execute(
+                    select(Job.row_id, Job.column_id).where(
+                        Job.run_id == run.id,
+                        Job.row_id == row.id,
+                        Job.column_id.in_(planned["condition_deps"].values()),
+                        Job.status.in_(["failed", "unsupported"]),
+                    )
+                )
+            )
+            if not allowed(planned, row, history, blocked_conditions):
+                job.status = "skipped"
+                return finish(db, run, job, meter.cost)
         provenance = {}
         if spec.get("source") == "lookup":
             found = lookups.matches(
