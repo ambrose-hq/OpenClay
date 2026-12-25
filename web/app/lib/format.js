@@ -6,6 +6,14 @@ export function show(v) {
     return v.join(", ");
   return JSON.stringify(v) ?? "—";
 }
+/** A field or column name as a heading: good_fit becomes Good fit. */
+export function heading(name) {
+  const words = name.replace(/_+/g, " ").trim() || name;
+  // A capital inside the first word, as in iOS, is there on purpose.
+  return /^\p{Ll}+(\P{L}|$)/u.test(words)
+    ? words[0].toUpperCase() + words.slice(1)
+    : words;
+}
 // A yes or no verdict, which the styles mark. Undefined for any other answer.
 // A yes on weak proof is "weak", which the styles do not mark.
 export const verdict = (column, value, weak) => {

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   cellOrder,
   checkText,
+  heading,
   isWeak,
   rejected,
   show,
@@ -117,4 +118,20 @@ test("plain lists read as text, and people keep their details", () => {
   assert.equal(show(0), "0");
   assert.equal(show(true), "Yes");
   assert.equal(show(false), "No");
+});
+
+test("a column name reads as a heading", () => {
+  const names = {
+    good_fit: "Good fit",
+    company: "Company",
+    head__office_city: "Head office city",
+    "First Name": "First Name",
+    iOS_users: "iOS users",
+    CEO: "CEO",
+    état: "État",
+    _: "_",
+    "2024_sales": "2024 sales",
+  };
+  for (const [name, text] of Object.entries(names))
+    assert.equal(heading(name), text);
 });

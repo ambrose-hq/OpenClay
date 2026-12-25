@@ -630,6 +630,11 @@ th {
   color: var(--ink-2);
   font-weight: var(--w-mid);
 }
+/* What was researched stands out from what was imported. */
+th[data-researched] {
+  color: var(--ink);
+  font-weight: var(--w-bold);
+}
 th small,
 td small {
   margin-left: var(--s2);
