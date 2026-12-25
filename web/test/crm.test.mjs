@@ -4,6 +4,8 @@ import {
   buildPush,
   cameFrom,
   importAll,
+  placeFor,
+  pushAll,
   pushed,
   suggest,
 } from "../app/lib/crm.js";
@@ -72,7 +74,6 @@ test("a push names only what was chosen, and says what is missing", () => {
     places: { size: " staff " },
     only: "good_fit",
     site: "domain",
-    create: true,
   };
   const mapping = { good_fit: "good_fit", size: "staff" };
   assert.deepEqual(buildPush("hubspot", form), {
@@ -100,4 +101,33 @@ test("the result of a push reads as a sentence", () => {
     "1,200 companies updated in Salesforce, 3 companies added. Salesforce refused 1 company.",
   );
   assert.match(pushed("hubspot", { test_mode: true, rows: 9 }), /Test mode/);
+});
+
+test("a column goes to the field with its name, or a new one in HubSpot", () => {
+  const fields = [
+    { key: "a1b2", label: "Good Fit" },
+    { key: "size", label: "Company size" },
+  ];
+  assert.equal(placeFor("pipedrive", "good_fit", fields), "a1b2");
+  assert.equal(placeFor("attio", "size", fields), "size");
+  assert.equal(placeFor("salesforce", "news", fields), "");
+  assert.equal(placeFor("hubspot", "news", fields), "news");
+  assert.equal(placeFor("salesforce", "news", null), "news__c");
+});
+
+test("a large table is sent in parts that add up", async () => {
+  const parts = [
+    { updated: 50, created: 0, left_out: 2, failed: ["7"], next_cursor: "c" },
+    { updated: 9, created: 0, left_out: 2, next_cursor: null },
+  ];
+  const sent = [];
+  const send = async (path, body) => (sent.push(body), parts.shift());
+  const sum = await pushAll(send, "/p", { mapping: {} }, () => {});
+  assert.deepEqual(sent, [{ mapping: {} }, { mapping: {}, cursor: "c" }]);
+  assert.deepEqual(sum, {
+    updated: 59,
+    created: 0,
+    left_out: 2,
+    failed: ["7"],
+  });
 });

@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import api from "../lib/api";
 import {
   buildPush,
   cameFrom,
   CRMS,
   needsId,
+  placeFor,
   PLACES,
+  pushAll,
   pushed,
   suggest,
 } from "../lib/crm";
@@ -13,6 +15,38 @@ import { heading } from "../lib/format";
 import { useConnected } from "./CrmImport";
 import styles from "./CrmPush.module.css";
 import outreach from "./Outreach.module.css";
+
+/** Where one column goes: a field from the CRM's list, or a name when there is none. */
+function Place({ label, fields, fresh, value, choose }) {
+  const shared = {
+    required: true,
+    "aria-label": label,
+    value,
+    onChange: (e) => choose(e.target.value),
+  };
+  if (!fields)
+    return (
+      <input
+        {...shared}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+      />
+    );
+  return (
+    <select {...shared}>
+      <option value="">Choose…</option>
+      {fresh && !fields.some((f) => f.key === fresh) && (
+        <option value={fresh}>New property: {heading(fresh)}</option>
+      )}
+      {fields.map((f) => (
+        <option key={f.key} value={f.key}>
+          {f.label}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 /** Send answers from the table back to the companies in a CRM. */
 export default function CrmPush({ act, table, tableId, account }) {
@@ -27,32 +61,55 @@ export default function CrmPush({ act, table, tableId, account }) {
   const [site, setSite] = useState(
     table.fields.find((f) => /domain|website|url/i.test(f)) || table.key_field,
   );
-  const [create, setCreate] = useState(true);
+  // The CRM's own fields. Null when they cannot be listed, and then a name is typed.
+  const [fields, setFields] = useState();
+  const [count, setCount] = useState(0);
   const [said, setSaid] = useState("");
   const label = CRMS[provider];
   const { place, help } = PLACES[provider];
   const verdicts = table.columns.filter((c) => c.value_type === "bool");
   const filter = table.columns.find((c) => c.name === only);
-  const count = table.rows.filter(
+  const rows = table.rows.filter(
     (row) => !filter || row.values[filter.id] === true,
   ).length;
+
+  const usable =
+    !!saved?.includes(provider) &&
+    (!needsId(provider) || cameFrom(table, provider));
+
+  useEffect(() => {
+    setFields(undefined);
+    if (!usable) return;
+    let gone = false;
+    api(`/v1/integrations/${provider}/fields`).then(
+      (found) => gone || setFields(found),
+      () => gone || setFields(null),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [provider, usable]);
 
   function send(e) {
     e.preventDefault();
     act(async () => {
       setSaid("");
-      const body = buildPush(provider, { chosen, places, only, site, create });
+      const body = buildPush(provider, { chosen, places, only, site }, fields);
       const does = needsId(provider)
         ? "Companies that are no longer there are skipped."
         : "Companies that are not there yet are added.";
       if (
         !confirm(
-          `Send ${chosen.map(heading).join(", ")} for up to ${count.toLocaleString("en-US")} ${count === 1 ? "row" : "rows"} to ${label}? This replaces what is there now. ${does}`,
+          `Send ${chosen.map(heading).join(", ")} for up to ${rows.toLocaleString("en-US")} ${rows === 1 ? "row" : "rows"} to ${label}? This replaces what is there now. ${does}`,
         )
       )
         return;
       const path = `/v1/tables/${tableId}/push/${provider}`;
-      setSaid(pushed(provider, await api(path, body)));
+      try {
+        setSaid(pushed(provider, await pushAll(api, path, body, setCount)));
+      } finally {
+        setCount(0);
+      }
     });
   }
 
@@ -81,6 +138,8 @@ export default function CrmPush({ act, table, tableId, account }) {
         first.
       </p>
     );
+  else if (fields === undefined)
+    form = <p className={outreach.empty}>Reading the {place} list…</p>;
   else if (!table.columns.length)
     form = <p className={outreach.empty}>This table has no answers yet.</p>;
   else
@@ -108,17 +167,12 @@ export default function CrmPush({ act, table, tableId, account }) {
                     {heading(name)}
                   </label>
                   {on && (
-                    <input
-                      required
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      aria-label={`${label} ${place} for ${heading(name)}`}
-                      placeholder={`${label} ${place}`}
-                      value={places[name] ?? suggest(provider, name)}
-                      onChange={(e) =>
-                        setPlaces({ ...places, [name]: e.target.value })
-                      }
+                    <Place
+                      label={`${label} ${place} for ${heading(name)}`}
+                      fields={fields}
+                      fresh={provider === "hubspot" && suggest(provider, name)}
+                      value={places[name] ?? placeFor(provider, name, fields)}
+                      choose={(to) => setPlaces({ ...places, [name]: to })}
                     />
                   )}
                 </li>
@@ -126,17 +180,7 @@ export default function CrmPush({ act, table, tableId, account }) {
             })}
           </ul>
         </fieldset>
-        <small>{help}</small>
-        {provider === "hubspot" && (
-          <label className={styles.check}>
-            <input
-              type="checkbox"
-              checked={create}
-              onChange={(e) => setCreate(e.target.checked)}
-            />
-            Make properties that HubSpot does not have yet
-          </label>
-        )}
+        {!fields && <small>{help}</small>}
         {!needsId(provider) && (
           <label>
             Find each company by its website in
@@ -166,6 +210,9 @@ export default function CrmPush({ act, table, tableId, account }) {
           Empty answers and answers whose proof was not accepted are not sent,
           so what {label} has there stays.
         </p>
+        {!!count && (
+          <p role="status">{count.toLocaleString("en-US")} sent so far.</p>
+        )}
         <button>Send to {label}</button>
       </form>
     );

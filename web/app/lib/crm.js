@@ -40,14 +40,28 @@ export function suggest(provider, name) {
   return provider === "salesforce" ? words + "__c" : words.toLowerCase();
 }
 
+/**
+ * Where a column goes until someone chooses: the CRM's field with the same name,
+ * or else a new property in HubSpot, the only one that can make them here.
+ */
+export function placeFor(provider, name, fields) {
+  const likely = suggest(provider, name);
+  if (!fields) return likely;
+  const same = fields.find(
+    (f) =>
+      f.key === likely || f.label.toLowerCase() === heading(name).toLowerCase(),
+  );
+  return same?.key || (provider === "hubspot" ? likely : "");
+}
+
 /** Turn the form into the request the server expects, or say what is missing. */
-export function buildPush(provider, { chosen, places, only, site, create }) {
+export function buildPush(provider, { chosen, places, only, site }, fields) {
   const mapping = {};
   for (const name of chosen) {
-    const place = (places[name] ?? suggest(provider, name)).trim();
+    const place = (places[name] ?? placeFor(provider, name, fields)).trim();
     if (!place)
       throw new Error(
-        `Write the ${CRMS[provider]} ${PLACES[provider].place} for ${heading(name)}.`,
+        `Choose the ${CRMS[provider]} ${PLACES[provider].place} for ${heading(name)}.`,
       );
     if (Object.values(mapping).includes(place))
       throw new Error(`Two columns cannot both go to ${place}.`);
@@ -58,8 +72,26 @@ export function buildPush(provider, { chosen, places, only, site, create }) {
     mapping,
     ...(only && { only }),
     ...(!needsId(provider) && { domain_field: site }),
-    ...(provider === "hubspot" && create && { create_properties: true }),
+    ...(provider === "hubspot" && { create_properties: true }),
   };
+}
+
+/** Send every part. Pipedrive and Attio take a large table a piece at a time. */
+export async function pushAll(send, path, body, progress) {
+  const sum = { updated: 0, created: 0, left_out: 0, failed: [] };
+  let cursor;
+  do {
+    const part = await send(path, { ...body, ...(cursor && { cursor }) });
+    if (part.test_mode) return part;
+    sum.updated += part.updated;
+    sum.created += part.created;
+    // Rows are left out before the first part is sent, so each part counts them all.
+    sum.left_out = part.left_out;
+    sum.failed.push(...(part.failed || []));
+    cursor = part.next_cursor;
+    progress(sum.updated + sum.created);
+  } while (cursor);
+  return sum;
 }
 
 const companies = (n) =>
