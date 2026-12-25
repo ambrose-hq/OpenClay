@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Account from "./account";
 import AddColumn from "./components/AddColumn";
 import Ask from "./components/Ask";
@@ -7,6 +7,7 @@ import ColumnForm from "./components/ColumnForm";
 import Columns from "./components/Columns";
 import Email from "./components/Email";
 import Export from "./components/Export";
+import Filters, { Nothing } from "./components/Filters";
 import GetStarted from "./components/GetStarted";
 import Grid from "./components/Grid";
 import History from "./components/History";
@@ -21,6 +22,16 @@ import Schedule from "./components/Schedule";
 import StartList from "./components/StartList";
 import api from "./lib/api";
 import { explain } from "./lib/errors";
+import {
+  NONE,
+  address,
+  arrange,
+  isActive,
+  nextSort,
+  pick,
+  plainly,
+  same,
+} from "./lib/filters";
 import { controlRun, runText } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
 import { LINKS, askForStar, remember, remembered } from "./lib/start";
@@ -68,6 +79,16 @@ export default function Home() {
   // Unknown until the browser's storage is read, so nothing flashes up first.
   const [started, setStarted] = useState(null),
     [menu, setMenu] = useState(false);
+  // What the Grid is asked to show, the saved view it came from, and the row
+  // ids that the server found for it.
+  const [query, setQuery] = useState(NONE),
+    [view, setView] = useState(null),
+    // By table, because a slow list can arrive after another table is opened.
+    [views, setViews] = useState({}),
+    [found, setFound] = useState(null),
+    [said, setSaid] = useState("");
+  const title = useRef(null),
+    asks = useRef(0);
   const [budget, setBudget] = useState("0"),
     [each, setEach] = useState("0");
   const base = "/tables/" + id,
@@ -89,6 +110,7 @@ export default function Home() {
     const selected = next || list[0]?.id;
     const data = selected ? await loadTable(selected) : null;
     setTables(list);
+    if (selected !== id) openView(null);
     setId(selected || "");
     setTable(data);
     setPage(
@@ -105,6 +127,25 @@ export default function Home() {
   }
   async function update() {
     setTable(await loadTable(id));
+  }
+  /** Say what happened to a view. An older error no longer matters then. */
+  function say(words) {
+    setSaid(words);
+    setError("");
+  }
+  function openView(next, asked = next?.query || NONE) {
+    setView(next);
+    setQuery(asked);
+    setSaid("");
+  }
+  async function loadViews() {
+    const ask = ++asks.current;
+    const list = await api("/v1/tables/" + id + "/views?limit=500");
+    // An older list that arrives late must not replace a newer one.
+    setViews((all) =>
+      all[id]?.ask > ask ? all : { ...all, [id]: { ask, list } },
+    );
+    return list;
   }
   useEffect(() => {
     setStarted(remembered(store));
@@ -136,6 +177,46 @@ export default function Home() {
       clearTimeout(timer);
     };
   }, [id, run?.id, run?.status, busy]);
+  const rows = table?.rows;
+  // Reads the matching ids again whenever the rows were loaded again.
+  useEffect(() => {
+    if (!rows || !isActive(query)) return setFound(null);
+    let cancelled = false;
+    async function read() {
+      const saved = view && same(view.query, query);
+      const [match, list] = await Promise.all([
+        api(address(id, query, view)),
+        // Only to notice changes, so the rows still show without it.
+        saved && loadViews().catch(() => null),
+      ]);
+      if (cancelled) return;
+      const ids = match.rows.map((row) => row.id);
+      setFound({ query, ids });
+      // Rows that someone else added since the table was loaded.
+      if (pick(rows, ids).length < ids.length) {
+        const data = await loadTable(id).catch(() => null);
+        if (data && !cancelled) return setTable(data);
+      }
+      if (!list || cancelled) return;
+      // Someone else can change a saved view. Then show what it asks for now.
+      const now = list.find((v) => v.id === view.id);
+      if (now && !same(now.query, query)) {
+        openView(now);
+        setSaid(`Someone changed “${now.name}”. This is what it shows now.`);
+      } else if (now && now.name !== view.name) setView({ ...now, query });
+    }
+    read().catch((e) => {
+      if (cancelled) return;
+      if (e.message !== "Unknown view")
+        return setFound({ query, problem: plainly(e.message) });
+      openView(null);
+      loadViews().catch(() => {});
+      setSaid(`Someone deleted “${view.name}”. These are all the rows.`);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, rows, query, view]);
   async function refreshKeys() {
     setKeys(await api("/keys"));
   }
@@ -149,6 +230,12 @@ export default function Home() {
     [table],
   );
   const rules = table?.columns.some((c) => c.kind === "reasoning");
+  const listed = useMemo(
+    () => rows && arrange(rows, query, found),
+    [rows, query, found],
+  );
+  const waiting = isActive(query) && found?.query !== query;
+  const problem = !waiting && found?.problem;
   const hidden = table ? table.columns.length - shown.columns.length : 0;
   const outdatedCount = outdated.reduce((n, row) => n + row.outdated.length, 0);
   function control(action) {
@@ -310,14 +397,34 @@ export default function Home() {
         {page === "Grid" && table && (
           <>
             <div className="title">
-              <h2>
-                {table.name} · {table.rows.length} rows
+              <h2 ref={title} tabIndex={-1}>
+                {table.name} ·{" "}
+                <span role="status">
+                  {listed.narrowed && `${listed.rows.length} of `}
+                  {table.rows.length} rows
+                </span>
               </h2>
               <button onClick={() => visit("Columns")}>
                 Columns{hidden > 0 && ` (${hidden} hidden)`}
               </button>
               <button onClick={() => visit("Rows")}>Rows</button>
             </div>
+            <Filters
+              key={"filters " + id}
+              act={act}
+              table={table}
+              rows={listed.rows}
+              tableId={id}
+              query={query}
+              change={setQuery}
+              view={view}
+              open={openView}
+              views={views[id]?.list || []}
+              loadViews={loadViews}
+              running={running}
+              said={said}
+              say={say}
+            />
             {outdatedCount > 0 && run?.status !== "running" && (
               <p className="notice" role="status">
                 {outdatedCount.toLocaleString()}{" "}
@@ -359,32 +466,56 @@ export default function Home() {
                 <button onClick={() => note({ asked: true })}>No thanks</button>
               </p>
             )}
-            <Grid
-              key={id}
-              table={shown}
-              inspect={(row, column) => setCell({ row, column })}
-              note={setNoteRow}
-              tag={(row) => {
-                const tags = prompt(
-                  "Comma-separated segment tags",
-                  row.tags.join(", "),
-                );
-                if (tags !== null)
-                  act(async () => {
-                    await api(
-                      base + "/rows/" + row.id,
-                      {
-                        tags: tags
-                          .split(",")
-                          .map((v) => v.trim())
-                          .filter(Boolean),
-                      },
-                      "PATCH",
-                    );
-                    await update();
+            {problem || (listed.narrowed && !listed.rows.length) ? (
+              <Nothing
+                problem={problem}
+                retry={() => {
+                  setQuery({ ...query });
+                  title.current.focus();
+                }}
+                clear={() => {
+                  setQuery(problem ? NONE : { ...query, filters: [] });
+                  title.current.focus();
+                }}
+              />
+            ) : (
+              <Grid
+                key={id}
+                table={shown}
+                rows={listed.rows}
+                query={(isActive(query) && found?.query) || NONE}
+                waiting={waiting}
+                sortBy={(target) => {
+                  setSaid("");
+                  setQuery({
+                    ...query,
+                    sort: nextSort(query.sort, target, table.rows),
                   });
-              }}
-            />
+                }}
+                inspect={(row, column) => setCell({ row, column })}
+                note={setNoteRow}
+                tag={(row) => {
+                  const tags = prompt(
+                    "Comma-separated segment tags",
+                    row.tags.join(", "),
+                  );
+                  if (tags !== null)
+                    act(async () => {
+                      await api(
+                        base + "/rows/" + row.id,
+                        {
+                          tags: tags
+                            .split(",")
+                            .map((v) => v.trim())
+                            .filter(Boolean),
+                        },
+                        "PATCH",
+                      );
+                      await update();
+                    });
+                }}
+              />
+            )}
           </>
         )}
         {/* Hidden, not removed, so the answers stay while you look at the Grid. */}
@@ -438,7 +569,20 @@ export default function Home() {
           <Reports key={id} table={table} tableId={id} act={act} />
         )}
         {table && page === "Export" && (
-          <Export key={id} table={table} tableId={id} act={act} />
+          <Export
+            key={id}
+            table={table}
+            tableId={id}
+            act={act}
+            query={query}
+            view={view}
+            matching={
+              !waiting && listed.narrowed ? listed.rows.length : undefined
+            }
+            problem={problem}
+            retry={() => setQuery({ ...query })}
+            running={running}
+          />
         )}
         {page === "Get started" && started && (
           <GetStarted
@@ -596,7 +740,17 @@ export default function Home() {
           column={cell.column}
           title={cell.row.inputs[table.fields[0]] || "Row " + cell.row.id}
           changed={update}
-          close={() => setCell(null)}
+          close={() => {
+            setCell(null);
+            // A correction can take the row out of the list, and focus with it.
+            setTimeout(() => {
+              if (
+                query.filters.length &&
+                document.activeElement === document.body
+              )
+                title.current?.focus();
+            });
+          }}
         />
       )}
     </main>

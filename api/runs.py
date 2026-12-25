@@ -229,7 +229,14 @@ def control(
     run = db.get(Run, run_id, with_for_update={"key_share": True})
     if not run:
         raise HTTPException(404, "Unknown run")
-    if action == "stop" and run.status == "running":
+    if action == "stop" and (
+        run.status == "running"
+        or (
+            run.status == "paused"
+            and run.scope.get("automatic")
+            and run.checkpoint.get("reason") == "daily budget"
+        )
+    ):
         run.status = "stopped"
     elif action == "resume" and run.status in ("stopped", "paused"):
         db.get(Table, run.table_id, with_for_update={"key_share": True})
@@ -261,7 +268,7 @@ def control(
 def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
     """Estimate costs from model history or configured rates (rough=true for assumed token counts). Local answers and memory hits are free. Unknown totals return null."""
     from shared.memory import matching, needs_update
-    from shared.runs import inputs, latest, reusable_results
+    from shared.runs import allowed, inputs, latest, reusable_results
     from shared.sandbox import ProviderMode
     from shared.targets import RunPrices
 
@@ -306,7 +313,9 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
             recipes = {}
             for row in batch:
                 current = history.get(row.id, {}).get(stage["id"])
-                if current and current.corrected:
+                if not allowed(stage, row, history.get(row.id, {})) or (
+                    current and current.corrected
+                ):
                     continue
                 try:
                     effective = row_stage(stage, row)

@@ -69,6 +69,22 @@
 .rows tbody tr:nth-last-child(2) td {
   border-bottom: 1px solid var(--rule);
 }
+/* A long answer is cut short, so "weak proof" always shows. */
+.rows td button:has(small) {
+  display: flex;
+  align-items: center;
+}
+.rows :global(.num) button:has(small) {
+  justify-content: end;
+}
+.rows button:has(small) > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rows button > small {
+  flex: none;
+}
 .turns summary {
   width: fit-content;
   margin-bottom: var(--s2);

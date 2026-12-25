@@ -16,6 +16,7 @@ from api.auth import Auth, Database
 from api.columns import editable
 from api.integrations import connection
 from api.keys import KeyRoute
+from api.versions import LARGE_IMPORT, snapshot
 from integrations import hubspot, salesforce
 from shared.credentials import cipher
 from shared.domains import normalize_domain
@@ -202,6 +203,8 @@ def import_crm(
     # Wait until after remote paging to take the table lock.
     if table is not None:
         table = editable(db, body.table_id)
+        if len(pending) >= LARGE_IMPORT:
+            snapshot(db, table.id, f"Imported {len(pending)} CRM records")
     else:
         table = Table(
             name=body.name

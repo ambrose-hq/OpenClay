@@ -9,14 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from shared.changes import explain
+from shared import lookups
 from shared.calculation import answer
+from shared.changes import explain
 from shared.credentials import CredentialError
 from shared.events import changed, end_run
 from shared.models import CellRun, Column, Job, Receipt, Row, Run, UsageCharge
 from shared.provider_runtime import Disallowed, LostResponse, ProviderError, Result
 from shared.runs import (
     SegmentConflict,
+    allowed,
     enqueue,
     inputs,
     latest,
@@ -26,7 +28,7 @@ from shared.runs import (
 )
 from shared.sandbox import ProviderMode
 from shared.similar import examples
-from shared.usage import MonthlyLimit, provider_for, reserve, settle
+from shared.usage import DailyLimit, MonthlyLimit, provider_for, reserve, settle
 from shared.workspaces import recipe_spec, workspace_scope
 from worker.ai import ai_cell
 from worker.http import http_cell
@@ -55,6 +57,7 @@ class Meter(ProviderMode):
     start_cost = Decimal(0)  # Receipts from an earlier attempt belong to this cell too.
 
     def __init__(self, db, run, job):
+        self.daily_required = None
         self.memory = None
         self.refresh_before = run.scope.get("refresh_before")
         self.test_mode = run.scope.get("test_mode", False)
@@ -109,11 +112,15 @@ class Meter(ProviderMode):
                 if run.status != "running":
                     raise Pause("stopped")
                 outstanding = reserved(ledger, run.id)
+                if self.cost + ceiling > self.limit:
+                    raise Pause("budget")
                 if (
-                    self.cost + ceiling > self.limit
-                    or Decimal(run.checkpoint["spent"]) + outstanding + ceiling
+                    Decimal(run.checkpoint["spent"]) + outstanding + ceiling
                     > run.budget
                 ):
+                    if run.scope.get("automatic"):
+                        self.daily_required = ceiling
+                        raise Pause("daily budget")
                     raise Pause("budget")
                 try:
                     charge = reserve(
@@ -123,7 +130,11 @@ class Meter(ProviderMode):
                         ceiling,
                         self.job_id,
                         step,
+                        run.table_id if run.scope.get("automatic") else None,
                     )
+                except DailyLimit:
+                    self.daily_required = ceiling
+                    raise Pause("daily budget") from None
                 except MonthlyLimit:
                     raise Pause("monthly cap") from None
                 ledger.add(receipt)
@@ -277,6 +288,7 @@ def process_job(db, job, execute):
     try:
         if (
             column.recipe_version_hash != planned["version"]
+            or column.run_if != planned.get("run_if")
             or column.params != planned["params"]
             or column.segment_rules != planned.get("segment_rules", [])
         ):
@@ -285,9 +297,35 @@ def process_job(db, job, execute):
         spec = recipe_spec(db, stage["version"])
         meter.column_name = column.name
         meter.provider = spec.get("provider")
-        history = latest(db, [row.id], [column.id, *stage["deps"].values()]).get(
-            row.id, {}
-        )
+        history = latest(
+            db,
+            [row.id],
+            [
+                column.id,
+                *stage["deps"].values(),
+                *planned.get("condition_deps", {}).values(),
+            ],
+        ).get(row.id, {})
+        if planned.get("run_if"):
+            blocked_conditions = set(
+                db.execute(
+                    select(Job.row_id, Job.column_id).where(
+                        Job.run_id == run.id,
+                        Job.row_id == row.id,
+                        Job.column_id.in_(planned["condition_deps"].values()),
+                        Job.status.in_(["failed", "unsupported"]),
+                    )
+                )
+            )
+            if not allowed(planned, row, history, blocked_conditions):
+                job.status = "skipped"
+                return finish(db, run, job, meter.cost)
+        provenance = {}
+        if spec.get("source") == "lookup":
+            found = lookups.matches(
+                db, spec, [row], {row.id: history}, stage["deps"]
+            ).get(row.id)
+            stage = lookups.bind(stage, found)
         digest, fields, parents = inputs(row, stage, spec, history)
         if digest != job.input_hash and ("formula" in spec or "calculation" in spec):
             # A failed refresh can leave an earlier result in the grid.
@@ -323,17 +361,35 @@ def process_job(db, job, execute):
             job.status = "skipped"
         else:
             citations = []
-            if spec.get("source") == "http":
-                value, citations = http_cell(
-                    db, run, row, spec, fields, parents, meter
+            if spec.get("source") == "lookup":
+                mode = "formula"
+                value = (
+                    found["value"]
+                    if found
+                    else (0 if spec["mode"] == "count" else None)
                 )
+                proof = lookups.copy_proof(db, run, row, found) if found else []
+                citations = sorted(
+                    {*proof, *(i for p in parents.values() for i in p.evidence_ids)}
+                )
+                provenance = {
+                    "lookup": {
+                        "table_id": spec["source_table_id"],
+                        "row_ids": found["rows"] if found else [],
+                        "source_evidence_ids": found["proof"] if found else [],
+                    }
+                }
+            elif spec.get("source") == "http":
+                value, citations = http_cell(db, run, row, spec, fields, parents, meter)
                 mode = "refresh"
             elif "calculation" in spec:
                 facts = {**fields, **{k: p.value for k, p in parents.items()}}
                 value, mode = answer(spec, facts), "formula"
                 if value is None:
                     raise Unsupported
-                citations = sorted({i for p in parents.values() for i in p.evidence_ids})
+                citations = sorted(
+                    {i for p in parents.values() for i in p.evidence_ids}
+                )
             elif spec.get("source") == "answer":
                 value, citations = one_answer(db, spec, parents)
                 mode = "formula"
@@ -370,6 +426,7 @@ def process_job(db, job, execute):
                         citations,
                         bool(meter.refresh_before),
                     ),
+                    **provenance,
                     **({"memory": meter.memory} if meter.memory else {}),
                 },
                 table_id=row.table_id,
@@ -400,24 +457,29 @@ def process_job(db, job, execute):
         job.status = "unsupported"
     except (ProviderError, CredentialError, KeyError, TypeError, ValueError):
         job.status = "failed"
-    return finish(db, run, job, meter.cost, pause, meter.memory is not None)
+    return finish(
+        db, run, job, meter.cost, pause, meter.memory is not None, meter.daily_required
+    )
 
 
 def free(spec):
     """Whether the column only reads what the table already holds."""
     sources = spec.get("waterfall", [spec.get("source")])
     return "formula" in spec or (
-        set(sources) <= {"input", "answer", "calculated"} and not spec.get("checker")
+        set(sources) <= {"input", "answer", "calculated", "lookup"}
+        and not spec.get("checker")
     )
 
 
-def finish(db, run, job, cost, pause=None, memory_hit=False):
+def finish(db, run, job, cost, pause=None, memory_hit=False, daily_required=None):
     """Count one finished job towards its run, or pause the run."""
     db.flush()
     db.refresh(run, with_for_update={"key_share": True})
     state = run.checkpoint.copy()
     state["reserved"] = str(reserved(db, run.id))
     if pause:
+        if daily_required and run.status == "running":
+            state["daily_required"] = str(daily_required)
         end_run(db, run, state, pause_reason=pause)
         run.checkpoint = state
         return True

@@ -5,7 +5,7 @@ const count = (n, word = "row") =>
 const amount = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const either = (values) => values.map(show).join(" or ");
 
-const RULES = {
+export const RULES = {
   eq: (v) => (v === true ? "is yes" : v === false ? "is no" : `is ${show(v)}`),
   ne: (v) =>
     v === true ? "is not yes" : v === false ? "is not no" : `is not ${show(v)}`,

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from api.contracts import AccessKeyInfo, IssuedKey
 from api.paging import Paging
 from api.requests import admit
+from api.versions import attribution
 from shared.auth import digest, issue_token
 from shared.db import get_session
 from shared.models import AccessKey, Membership, OAuthGrant, User
@@ -56,7 +57,7 @@ def authenticate(
 ):
     if os.getenv("OPENCLAY_AUTH", "off") == "off":
         # An unauthenticated local API must never validate arbitrary MCP credentials.
-        with workspace_scope(db, DEFAULT_WORKSPACE):
+        with workspace_scope(db, DEFAULT_WORKSPACE), attribution(db, "local"):
             yield None
         return
     invalid = HTTPException(
@@ -97,7 +98,7 @@ def authenticate(
         raise invalid
     key, role, email = record
     identity = user_info(key.user_id, email, key.workspace_id, role)
-    with workspace_scope(db, key.workspace_id):
+    with workspace_scope(db, key.workspace_id), attribution(db, email):
         if model is AccessKey and key.kind == "access":
             admit(db, key, request)
         yield identity, "mcp" if model is OAuthGrant else key.kind

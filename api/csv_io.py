@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from api.contracts import ImportReport
 from api.grid import grid_columns
+from api.versions import LARGE_IMPORT, snapshot
 from api.views import GridQuery, apply_query
 from shared.db import get_session
 from shared.domains import normalize_domain
@@ -116,6 +117,8 @@ def import_csv(upload: ImportCSV, table_id: int | None, db: Session):
     except csv.Error as exc:
         raise HTTPException(422, f"Malformed CSV: {exc}") from exc
 
+    if table_id is not None and len(pending) >= LARGE_IMPORT:
+        snapshot(db, table.id, f"Imported CSV with {len(pending)} rows")
     db.add(table)
     db.flush()
     inserted = set()

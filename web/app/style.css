@@ -995,6 +995,10 @@ body:has(> .signin) {
   .tools button {
     flex: 1 1 calc(50% - var(--s4));
   }
+  /* A long name wraps before the buttons beside it do. */
+  .title h2 {
+    flex: 1 1 7rem;
+  }
   .grid {
     scroll-padding-left: 9rem;
   }

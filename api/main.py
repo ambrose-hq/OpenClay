@@ -24,9 +24,12 @@ from api.errors import http_error, invalid
 from api.grid import router as grid
 from api.http_columns import keys as http_keys
 from api.http_columns import router as http_columns
+from api.incoming import public as receive_rows
+from api.incoming import router as incoming
 from api.integrations import router as integrations
 from api.keys import router as keys
 from api.limits import limit_requests
+from api.linked_tables import router as linked_tables
 from api.notes import router as notes
 from api.oauth import router as oauth
 from api.partners import router as partners
@@ -44,6 +47,7 @@ from api.sheets import router as sheets
 from api.signin import router as signin
 from api.similar import router as similar
 from api.spec import publish
+from api.table_copies import router as copies
 from api.tables import router as tables
 from api.team import router as team
 from api.views import router as views
@@ -59,6 +63,7 @@ app.middleware("http")(replay_writes)
 app.add_exception_handler(Replay, replay_response)
 app.add_exception_handler(HTTPException, http_error)
 app.add_exception_handler(RequestValidationError, invalid)
+app.include_router(receive_rows)
 app.include_router(public_reports)
 app.include_router(public_sheets)
 app.include_router(unsubscribe)
@@ -72,6 +77,8 @@ for resource in (router, tables, grid, columns, keys, scenarios, runs):
     app.include_router(resource, prefix="/v1", dependencies=[Depends(authenticate)])
 for resource in (
     ask,
+    copies,
+    linked_tables,
     column_groups,
     column_layout,
     ai_columns,
@@ -89,6 +96,7 @@ for resource in (
     notes,
     shares,
     sheets,
+    incoming,
     integrations,
     partners,
     webhooks,

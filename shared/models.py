@@ -115,6 +115,10 @@ def workspace_ref(field, parent):
 
 class Table(WorkspaceOwned, Base):
     __tablename__ = "tables"
+    incoming_hash: Mapped[str | None] = mapped_column(String(64))
+    incoming_mapping: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    auto_error: Mapped[str | None]
+    auto_settings: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
     row_key_field: Mapped[str]
@@ -152,6 +156,8 @@ class TableView(WorkspaceOwned, Base):
 
 class Row(WorkspaceOwned, Base):
     __tablename__ = "rows"
+    pending_inputs: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    auto_pending: Mapped[bool] = mapped_column(server_default="false")
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int]
     row_key: Mapped[str]
@@ -160,6 +166,13 @@ class Row(WorkspaceOwned, Base):
     __table_args__ = (
         workspace_ref("table_id", "tables"),
         UniqueConstraint("workspace_id", "id"),
+        Index(
+            "ix_rows_auto_pending",
+            "table_id",
+            "id",
+            postgresql_where=text("auto_pending"),
+        ),
+        Index("ix_rows_pending_inputs", "table_id", postgresql_where=text("pending_inputs IS NOT NULL")),
         UniqueConstraint("table_id", "row_key"),
         UniqueConstraint("table_id", "id"),
     )
@@ -186,6 +199,7 @@ def check_recipe_hash(mapper, connection, recipe):
 
 class Column(WorkspaceOwned, Base):
     __tablename__ = "columns"
+    run_if: Mapped[str | None] = mapped_column(String(2000))
     hidden: Mapped[bool] = mapped_column(server_default="false")
     position: Mapped[int | None]
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -611,6 +625,7 @@ class UsageCharge(WorkspaceOwned, Base):
     """Independent of table lifetime so deleting a table cannot reset the cap."""
 
     __tablename__ = "usage_charges"
+    auto_table_id: Mapped[int | None]
     id: Mapped[int] = mapped_column(primary_key=True)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     column_name: Mapped[str]
@@ -879,4 +894,62 @@ class OptOut(WorkspaceOwned, Base):
     __table_args__ = (
         UniqueConstraint("workspace_id", "address"),
         CheckConstraint("source IN ('unsubscribed','added')"),
+    )
+
+
+class IncomingReceipt(WorkspaceOwned, Base):
+    __tablename__ = "incoming_receipts"
+    table_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    nonce: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "table_id"],
+            ["tables.workspace_id", "tables.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class TableVersion(WorkspaceOwned, Base):
+    __tablename__ = "table_versions"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    table_id: Mapped[int]
+    reason: Mapped[str]
+    actor: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    definition: Mapped[dict] = mapped_column(JSONB, deferred=True)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "id"),
+        Index("ix_versions_table", "table_id", "id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "table_id"],
+            ["tables.workspace_id", "tables.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class VersionPart(WorkspaceOwned, Base):
+    __tablename__ = "version_parts"
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    version_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    part: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    payload: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "version_id"],
+            ["table_versions.workspace_id", "table_versions.id"],
+            ondelete="CASCADE",
+        ),
     )

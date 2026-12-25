@@ -60,6 +60,7 @@ class ColumnInfo(Named):
 
 
 class ColumnSettings(Named):
+    run_if: str | None = None
     kind: str
     hidden: bool
     segments: list[str]
