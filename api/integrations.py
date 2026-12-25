@@ -1,10 +1,13 @@
 """Use only the caller's own workspace connections, never process-wide tokens."""
 
+import hashlib
+import json
 import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx
+from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select, text
@@ -14,14 +17,15 @@ from api.contracts import DestinationInfo
 from api.grid import grid
 from api.keys import KeyRoute
 from api.paging import Paging
-from integrations import hubspot, salesforce, slack
+from integrations import company_records, crm_fields, hubspot, salesforce, slack
+from shared.credentials import cipher
 from shared.integrations import decrypt, encrypt
-from shared.models import Integration
+from shared.models import Integration, Row
 from shared.sandbox import enabled
 from shared.workspaces import workspace_id
 
 router = APIRouter(prefix="/v1", route_class=KeyRoute)
-Provider = Literal["hubspot", "salesforce", "slack"]
+Provider = Literal["hubspot", "salesforce", "slack", "pipedrive", "attio"]
 
 
 def manage(auth: Auth):
@@ -55,6 +59,8 @@ def validate(provider, body):
     }
     expected = {
         "hubspot": {"token"},
+        "pipedrive": {"token", "instance_url"},
+        "attio": {"token"},
         "salesforce": {"instance_url", "client_id", "client_secret"},
         "slack": {"webhook_url"},
     }
@@ -74,6 +80,8 @@ def validate(provider, body):
                 or url.fragment
             ):
                 raise invalid
+        elif provider == "pipedrive":
+            company_records.pipedrive_url(fields["instance_url"])
         elif provider == "slack":
             url = urlsplit(slack.check_url(fields["webhook_url"]))
             if (
@@ -183,6 +191,51 @@ class HubSpotPush(Push):
     create_properties: bool = False
 
 
+class RecordPush(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mapping: dict[str, str] = Field(min_length=1, max_length=256)
+    cursor: str | None = Field(None, min_length=1, max_length=4096)
+    id_field: str | None = Field(None, min_length=1, max_length=256)
+    only: str | None = None
+
+
+class PushPage:
+    """Read a bounded slice in row ID order, even if earlier rows are deleted."""
+
+    limit = 25
+
+    def __init__(self, table_id, connection, body):
+        selection = json.dumps(body.model_dump(exclude={"cursor"}), sort_keys=True)
+        self.scope = [
+            "push",
+            connection.workspace_id,
+            connection.id,
+            table_id,
+            hashlib.sha256(selection.encode()).hexdigest(),
+        ]
+        self.after = 0
+        self.next_cursor = None
+        if body.cursor:
+            try:
+                scope, after = json.loads(cipher().decrypt(body.cursor.encode()))
+                if scope != self.scope or not isinstance(after, int):
+                    raise ValueError
+                self.after = after
+            except (InvalidToken, ValueError, TypeError):
+                raise HTTPException(
+                    422, "Use the cursor for this table, connection and mapping"
+                ) from None
+
+    def query(self, stmt):
+        return stmt.where(Row.id > self.after).limit(self.limit + 1)
+
+    def trim(self, rows):
+        if len(rows) > self.limit:
+            token = json.dumps([self.scope, rows[self.limit - 1].id])
+            self.next_cursor = cipher().encrypt(token.encode()).decode()
+        return rows[: self.limit]
+
+
 class Notify(BaseModel):
     model_config = ConfigDict(extra="forbid")
     only: str | None = None
@@ -191,11 +244,16 @@ class Notify(BaseModel):
 
 def inputs(db, table_id, provider, body):
     # The libraries consume the HTTP grid shape, including stringified column IDs.
-    data = grid(table_id, db)
-    for item in data["rows"]:
-        item["values"] = {str(k): v for k, v in item["values"].items()}
     row = connection(db, provider)
     sandbox = enabled(db)
+    page = None
+    if isinstance(body, RecordPush) and row and not sandbox:
+        page = PushPage(table_id, row, body)
+    data = grid(table_id, db, page)
+    if page:
+        data["next_cursor"] = page.next_cursor
+    for item in data["rows"]:
+        item["values"] = {str(k): v for k, v in item["values"].items()}
     if not row and not sandbox:
         raise HTTPException(
             422, f"Save a {provider} credential in this workspace first"
@@ -262,6 +320,98 @@ def push_hubspot(table_id: int, body: HubSpotPush, db: Database):
 @router.post("/tables/{table_id}/push/salesforce")
 def push_salesforce(table_id: int, body: Push, db: Database):
     return push(db, table_id, "salesforce", body)
+
+
+class CompanyField(BaseModel):
+    key: str
+    label: str
+    type: str
+
+
+def provider_error(provider, exc):
+    if isinstance(exc, company_records.RequestError) and exc.status in (401, 403):
+        return HTTPException(502, f"{provider} refused the connection")
+    return HTTPException(502, f"Could not read {provider} company fields")
+
+
+def definitions(provider, fields):
+    try:
+        return crm_fields.writable(provider, fields)
+    except (ValueError, LookupError, TypeError, AttributeError) as exc:
+        raise provider_error(provider, exc) from None
+
+
+@router.get("/integrations/{provider}/fields", dependencies=[Depends(manage)])
+def company_fields(
+    provider: Literal["hubspot", "salesforce", "pipedrive", "attio"], db: Database
+) -> list[CompanyField]:
+    """List writable company fields for the workspace owner. Test mode uses sample fields."""
+    if enabled(db):
+        available = crm_fields.SAMPLES[provider]
+    else:
+        row = connection(db, provider)
+        if not row:
+            raise HTTPException(
+                422, f"Save a {provider} credential in this workspace first"
+            )
+        fields = decrypt(row)
+        db.rollback()
+        available = definitions(provider, fields)
+    return [
+        CompanyField(key=k, label=v.label, type=v.type) for k, v in available.items()
+    ]
+
+
+def push_records(db, table_id, provider, body):
+    data, fields = inputs(db, table_id, provider, body)
+    key = body.id_field or provider + "_id"
+    if key not in data["fields"]:
+        raise HTTPException(422, "Choose an existing record ID field")
+    try:
+        company_records.validate_mapping(provider, body.mapping)
+        failed = []
+        pending = company_records.updates(
+            provider, data, body.mapping, key, body.only, failed
+        )
+    except ValueError:
+        raise HTTPException(
+            422, "Check the destination fields and record IDs"
+        ) from None
+    if fields is None:
+        return {"test_mode": True, "rows": len(data["rows"])}
+    # No ORM objects are needed while waiting on the CRM, including rate limits.
+    db.rollback()
+    available = definitions(provider, fields) if pending else {}
+    try:
+        updated = company_records.push(provider, fields, pending, available, failed)
+    except company_records.RequestError as exc:
+        raise provider_error(provider, exc) from None
+    return {
+        "updated": updated,
+        "failed": failed,
+        "next_cursor": data["next_cursor"],
+        "created": 0,
+        "left_out": hubspot.left_out(data, body.only),
+    }
+
+
+@router.post("/tables/{table_id}/push/pipedrive", dependencies=[Depends(manage)])
+def push_pipedrive(table_id: int, body: RecordPush, db: Database):
+    """Owner session required. Update organizations by pipedrive_id or id_field.
+    Map columns to name, website, employee_count or custom field hashes.
+    Pass next_cursor as cursor until null. Counts and failed records are per page.
+    """
+    return push_records(db, table_id, "pipedrive", body)
+
+
+@router.post("/tables/{table_id}/push/attio", dependencies=[Depends(manage)])
+def push_attio(table_id: int, body: RecordPush, db: Database):
+    """Owner session required. Update companies by attio_id or id_field.
+    Map columns to writable attribute slugs. Supplied multiselect values replace
+    the previous selection.
+    Pass next_cursor as cursor until null. Counts and failed records are per page.
+    """
+    return push_records(db, table_id, "attio", body)
 
 
 @router.post("/tables/{table_id}/notify/slack")
