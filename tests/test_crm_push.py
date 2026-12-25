@@ -99,8 +99,13 @@ def test_batched_push_continues_after_failures_and_retries_same_record(
     assert client.post(path, json=resume).status_code == 422
 
 
-@pytest.mark.parametrize("status", [401, 403])
-def test_connection_refusal_is_not_a_row_error(client, team, monkeypatch, status):
+@pytest.mark.parametrize(
+    "status, message", [(401, "refused"), (403, "refused"), (429, "request limit")]
+)
+def test_connection_refusal_is_not_a_row_error(
+    client, team, monkeypatch, status, message
+):
+    monkeypatch.setattr(company_records.time, "sleep", lambda seconds: None)
     _, t, *_ = team
     assert client.put(ROOT + "pipedrive", json=CREDS["pipedrive"]).is_success
 
@@ -114,7 +119,7 @@ def test_connection_refusal_is_not_a_row_error(client, team, monkeypatch, status
     )
     assert (
         result.status_code == 502
-        and "refused" in result.text
+        and message in result.text
         and TOKEN not in result.text
     )
 
@@ -126,17 +131,16 @@ def test_retry_cap_and_exhaustion(monkeypatch):
         hooks, "request", lambda *args, **kw: (429, {"Retry-After": "9999"}, b"")
     )
     failed = []
-    assert (
+    # The limit holds for every company, so the second one is never tried.
+    with pytest.raises(company_records.RequestError) as stopped:
         company_records.push(
             "pipedrive",
             CREDS["pipedrive"],
-            {"42": {"name": "Acme"}},
+            {"42": {"name": "Acme"}, "43": {"name": "Bolt"}},
             {"name": crm_fields.Field("Name", "varchar")},
             failed,
         )
-        == 0
-    )
-    assert waits == [5, 5] and "429" in failed[0]["errors"][0]["message"]
+    assert stopped.value.status == 429 and waits == [5, 5] and not failed
 
 
 def test_owner_fields_all_providers_and_sandbox(client, db, team, monkeypatch):
