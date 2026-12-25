@@ -9,7 +9,9 @@ from urllib.parse import quote, urlencode
 import httpx
 from typing_extensions import TypedDict
 
-SignalKind = Literal["funding", "hiring", "news", "job_change"]
+SignalKind = Literal[
+    "funding", "hiring", "news", "job_change", "new_hire", "promotion", "question"
+]
 
 
 class Signal(TypedDict):

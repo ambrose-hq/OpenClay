@@ -89,6 +89,9 @@ class Synthetic:
     def work_email(self, person_id, domain):
         return Result({"contact": self.person(domain, person_id, "apollo")})
 
+    def arrival(self, person_id, domain):
+        return self.employment("Test Contact", domain, person_id)
+
     def person(self, domain, role, source):
         return {
             "name": "Test Contact",

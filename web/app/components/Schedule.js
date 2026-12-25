@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import api from "../lib/api";
-import { money, when } from "../lib/format";
+import { heading, money, when } from "../lib/format";
 import { alertRule, readRule } from "../lib/outreach";
-import { SIGNALS, change, day, watching } from "../lib/signals";
+import { SIGNALS, change, columnName, day, watching } from "../lib/signals";
 import styles from "./Outreach.module.css";
 
 const ALERTS = [
@@ -14,7 +14,7 @@ const ALERTS = [
   ["formula", "A formula is true"],
 ];
 
-export default function Schedule({ table, tableId, act, inspect }) {
+export default function Schedule({ table, tableId, act, inspect, added }) {
   const base = "/v1/tables/" + tableId;
   // undefined while loading, null when there is no schedule
   const [schedule, setSchedule] = useState();
@@ -42,8 +42,7 @@ export default function Schedule({ table, tableId, act, inspect }) {
         <div className="notice">
           <span>
             Checks this table {schedule.frequency}. Next check{" "}
-            {when(schedule.next_run)}, up to{" "}
-            {money(schedule.budget)}.
+            {when(schedule.next_run)}, up to {money(schedule.budget)}.
           </span>
           <button
             onClick={() =>
@@ -63,6 +62,8 @@ export default function Schedule({ table, tableId, act, inspect }) {
           key={schedule?.next_run}
           table={table}
           tableId={tableId}
+          act={act}
+          added={added}
           schedule={schedule}
           save={(body) =>
             act(async () => {
@@ -105,13 +106,13 @@ export default function Schedule({ table, tableId, act, inspect }) {
               const row = table.rows.find((r) => r.id === a.row_id);
               const column = table.columns.find((c) => c.id === a.column_id);
               if (!row || !column) return null;
-              const { about, was, is } = change(a, column.name);
+              const { about, was, is } = change(a, heading(column.name));
               return (
                 <li key={a.id}>
                   <span>
                     <strong>{row.inputs[table.fields[0]]}</strong> {about}
                     <br />
-                    <s>{was}</s> {is}
+                    {was && <s>{was}</s>} {is}
                     {a.signal && (
                       <>
                         <br />
@@ -136,7 +137,7 @@ export default function Schedule({ table, tableId, act, inspect }) {
   );
 }
 
-function Plan({ table, tableId, schedule, save }) {
+function Plan({ table, tableId, act, added, schedule, save }) {
   const [chosen, setChosen] = useState(schedule?.column_ids ?? []);
   const [rule, setRule] = useState(readRule(schedule?.alert_if));
   const [watches, setWatches] = useState(
@@ -158,7 +159,7 @@ function Plan({ table, tableId, schedule, save }) {
     return () => {
       current = false;
     };
-  }, [chosen]);
+  }, [chosen, table.columns.length]);
   const number = rule.kind === "above" || rule.kind === "below";
   const watchable = table.columns.filter(
     (c) => c.signals?.length && (!chosen.length || chosen.includes(c.id)),
@@ -183,10 +184,7 @@ function Plan({ table, tableId, schedule, save }) {
     >
       <label>
         Check for changes
-        <select
-          name="frequency"
-          defaultValue={schedule?.frequency ?? "weekly"}
-        >
+        <select name="frequency" defaultValue={schedule?.frequency ?? "weekly"}>
           <option value="daily">Every day</option>
           <option value="weekly">Every week</option>
         </select>
@@ -214,7 +212,7 @@ function Plan({ table, tableId, schedule, save }) {
                 )
               }
             />
-            {c.name}
+            {heading(c.name)}
           </label>
         ))}
       </fieldset>
@@ -223,7 +221,7 @@ function Plan({ table, tableId, schedule, save }) {
           <legend>What each column is about</legend>
           {watchable.map((c) => (
             <label key={c.id}>
-              {c.name}
+              {heading(c.name)}
               <select
                 value={watches[c.id] ?? ""}
                 onChange={(e) =>
@@ -240,11 +238,33 @@ function Plan({ table, tableId, schedule, save }) {
             </label>
           ))}
           <small>
-            You get one alert per funding round, hire, news story or job change,
-            even when several articles report it.
+            You get one alert per event, even when several articles report it,
+            and only with a source. New hires and promotions come from the
+            person’s own work history.
           </small>
         </fieldset>
       )}
+      <Question
+        add={(question) =>
+          act(async () => {
+            const taken = [
+              ...table.fields,
+              ...table.columns.map((c) => c.name),
+            ];
+            const { id } = await api(`/v1/tables/${tableId}/research`, {
+              name: columnName(question, taken),
+              prompt: question,
+              input_field: table.key_field || table.fields[0],
+              value_type: "bool",
+              source: "web",
+              checker: true,
+            });
+            setWatches({ ...watches, [id]: "question" });
+            if (chosen.length) setChosen([...chosen, id]);
+            await added();
+          })
+        }
+      />
       <label>
         Most to spend each time ($)
         <input
@@ -303,5 +323,37 @@ function Plan({ table, tableId, schedule, save }) {
       )}
       <button>{schedule ? "Save changes" : "Start checking"}</button>
     </form>
+  );
+}
+
+/** Something to watch for in the person's own words. It becomes a yes or no column. */
+function Question({ add }) {
+  const [text, setText] = useState("");
+  const question = text.trim();
+  return (
+    <div className={styles.own}>
+      <label>
+        Watch for something else
+        <input
+          maxLength={1500}
+          placeholder="Has this company opened a new office?"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <small>
+          A yes or no question. You get an alert when the answer becomes yes.
+        </small>
+      </label>
+      <button
+        type="button"
+        disabled={!question}
+        onClick={async () => {
+          await add(question);
+          setText("");
+        }}
+      >
+        Add this question
+      </button>
+    </div>
   );
 }

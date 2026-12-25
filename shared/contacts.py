@@ -82,7 +82,54 @@ def employment(person):
     return job
 
 
+def joined(person):
+    """The day a person's first job at their current company began, when it is known."""
+    org = (person.get("organization") or {}).get("id")
+    starts = [
+        item.get("start_date")
+        for item in person.get("employment_history") or []
+        if org and item.get("organization_id") == org
+    ]
+    try:
+        return min(date.fromisoformat(start or "") for start in starts).isoformat()
+    except ValueError:  # No job there, or one without a date.
+        return None
+
+
 class ContactProviders:
+    def arrival(self, person_id, domain):
+        """One person's current job, work contact and first day at the company."""
+
+        def prepare():
+            cost = price("apollo.contact")
+
+            def decode(body):
+                person = body.get("person")
+                if not person:
+                    return Result({"job": None}, 0)
+                return Result(
+                    {
+                        "job": employment(person),
+                        "contact": contact(person, domain, "apollo"),
+                        "joined": joined(person),
+                    },
+                    cost,
+                )
+
+            return decode
+
+        return self._call(
+            "apollo",
+            MATCH,
+            {
+                "id": person_id,
+                "domain": domain,
+                "reveal_personal_emails": False,
+                "reveal_phone_number": False,
+            },
+            prepare,
+        )
+
     def employment(self, name, company, person_id):
         def prepare():
             cost = price("apollo.contact")

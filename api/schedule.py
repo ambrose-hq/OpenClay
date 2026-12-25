@@ -12,13 +12,15 @@ from shared.formulas import parse
 from shared.models import CellRun, Column, Event, Evidence, Schedule, Table
 from shared.runs import PlanError, plan
 from shared.sandbox import enabled
-from shared.signals import position, watchable
+from shared.signals import PEOPLE, position, watchable
 from shared.workspaces import recipe_spec
 
 router = APIRouter(prefix="/v1/tables/{table_id}")
 
 
-SignalKind = Literal["funding", "hiring", "news", "job_change"]
+SignalKind = Literal[
+    "funding", "hiring", "news", "job_change", "new_hire", "promotion", "question"
+]
 
 
 class SignalWatch(BaseModel):
@@ -78,8 +80,10 @@ def schedule_refresh(table_id: int, body: Recurring, db: Database):
         if watch.kind not in watchable(spec):
             raise HTTPException(
                 422,
-                "Choose a contacts column with Apollo for job changes"
-                if watch.kind == "job_change"
+                "Choose a contacts column with Apollo for signals about people"
+                if watch.kind in PEOPLE
+                else "Choose a yes or no question to the web"
+                if watch.kind == "question"
                 else "Choose a company research column for each signal",
             )
     row = db.get(Schedule, table_id, populate_existing=True)
@@ -111,7 +115,9 @@ def cancel_schedule(table_id: int, db: Database):
 
 def answer(event, values, key):
     value = values.get(event.payload[key])
-    if event.payload.get("signal") == "job_change":
+    if event.payload.get("signal") in PEOPLE:
+        if event.payload["signal"] == "new_hire" and key == "previous_result":
+            return None  # They were not there.
         detail = event.signal_source
         return position(value[detail["index"]], detail["domain"]) if value else None
     return value

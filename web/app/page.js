@@ -581,6 +581,7 @@ export default function Home() {
             tableId={id}
             act={act}
             inspect={(row, column) => setCell({ row, column })}
+            added={update}
           />
         )}
         {table && page === "Reports" && (
