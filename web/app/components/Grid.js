@@ -6,7 +6,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import { sorts, targets } from "../lib/filters";
-import { cellOrder, isWeak, show, verdict, weakCounts } from "../lib/format";
+import {
+  cellOrder,
+  heading,
+  isWeak,
+  show,
+  verdict,
+  weakCounts,
+} from "../lib/format";
 import styles from "./Filters.module.css";
 
 const spacer = { padding: 0, border: 0 };
@@ -31,17 +38,24 @@ function Labels({ children }) {
   );
 }
 
-function Heading({ target, order, sort, corrected, weak }) {
+function Heading({ target, researched, order, sort, corrected, weak }) {
   const { name, type } = target;
   return (
     <th
       className={type === "number" ? "num" : undefined}
+      data-researched={researched || undefined}
       aria-sort={order && (order === "desc" ? "descending" : "ascending")}
     >
       <div>
         <span className={styles.name}>
-          <button type="button" className={styles.sort} onClick={sort}>
-            {name}
+          {/* Formulas and filters use the name as it is, so hovering shows it. */}
+          <button
+            type="button"
+            className={styles.sort}
+            title={name}
+            onClick={sort}
+          >
+            {heading(name)}
           </button>
           {order && (
             <span className={styles.arrow} aria-hidden>
@@ -151,6 +165,7 @@ export default function Grid({
                 <Heading
                   key={key}
                   target={target}
+                  researched={!!column}
                   // One arrow at most. The words above say the rest.
                   order={
                     query.sort.length && sorts(query.sort[0], target)
