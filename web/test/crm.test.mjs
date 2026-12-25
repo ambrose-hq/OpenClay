@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cameFrom, importAll } from "../app/lib/crm.js";
+import {
+  buildPush,
+  cameFrom,
+  importAll,
+  pushed,
+  suggest,
+} from "../app/lib/crm.js";
 import { summary } from "../app/lib/imports.js";
 
 const part = (next_cursor, inserted, updated = 0) => ({
@@ -50,4 +56,48 @@ test("only a table from the same CRM can be updated", () => {
   assert.equal(cameFrom({ fields: ["hubspot_id", "domain"] }, "hubspot"), true);
   assert.equal(cameFrom({ fields: ["domain"] }, "hubspot"), false);
   assert.equal(cameFrom(null, "hubspot"), false);
+});
+
+test("each CRM gets likely names, except the one that makes up its own", () => {
+  assert.equal(suggest("hubspot", "Good fit?"), "good_fit");
+  assert.equal(suggest("salesforce", "good_fit"), "good_fit__c");
+  assert.equal(suggest("attio", "2nd size"), "nd_size");
+  assert.equal(suggest("pipedrive", "good_fit"), "");
+  assert.equal(suggest("hubspot", "大小"), "");
+});
+
+test("a push names only what was chosen, and says what is missing", () => {
+  const form = {
+    chosen: ["good_fit", "size"],
+    places: { size: " staff " },
+    only: "good_fit",
+    site: "domain",
+    create: true,
+  };
+  const mapping = { good_fit: "good_fit", size: "staff" };
+  assert.deepEqual(buildPush("hubspot", form), {
+    mapping,
+    only: "good_fit",
+    domain_field: "domain",
+    create_properties: true,
+  });
+  assert.deepEqual(buildPush("attio", { ...form, only: "" }), { mapping });
+  assert.equal(buildPush("salesforce", form).create_properties, undefined);
+  const fails = (provider, change, message) =>
+    assert.throws(() => buildPush(provider, { ...form, ...change }), message);
+  fails("hubspot", { chosen: [] }, /at least one/);
+  fails("pipedrive", {}, /Pipedrive field for Good fit/);
+  fails("hubspot", { places: { size: "good_fit" } }, /Two columns/);
+});
+
+test("the result of a push reads as a sentence", () => {
+  assert.equal(
+    pushed("attio", { updated: 1, created: 0, left_out: 2 }),
+    "1 company updated in Attio. 2 companies left out, because the proof was not accepted.",
+  );
+  assert.equal(
+    pushed("salesforce", { updated: 1200, created: 3, failed: [{}] }),
+    "1,200 companies updated in Salesforce, 3 companies added. Salesforce refused 1 company.",
+  );
+  assert.match(pushed("hubspot", { test_mode: true, rows: 9 }), /Test mode/);
 });

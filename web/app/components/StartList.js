@@ -10,7 +10,8 @@ const ABOUT = {
   "Google Sheets": "Reads a sheet from its share link.",
   "Bring a Clay export": "Your Clay table, with the answers already in it.",
   "Paste websites": "A list of website addresses is enough.",
-  "HubSpot or Salesforce": "Copies the companies. Nothing in your CRM changes.",
+  "Your CRM":
+    "Copies the companies from HubSpot, Salesforce, Pipedrive or Attio. Nothing there changes.",
 };
 
 export default function StartList({
@@ -49,7 +50,7 @@ export default function StartList({
       <ClayImport act={act} open={open} clearError={clearError} />
     ),
     "Paste websites": <PasteList act={act} open={open} />,
-    "HubSpot or Salesforce": (
+    "Your CRM": (
       <CrmImport
         act={act}
         table={table}

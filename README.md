@@ -310,7 +310,8 @@ List masked destinations with `GET /v1/integrations`. Remove one with
 `DELETE /v1/integrations/{provider}`. Credentials use the backend encryption
 key and are scoped to the workspace.
 
-Workspace members can send results with the following POST requests.
+The **Export** page sends answers to a connected CRM: choose the columns, where each
+one goes and which rows. Members can also send results with these POST requests.
 The optional `only` field names a column whose value must be true.
 
 | Endpoint | JSON fields |
