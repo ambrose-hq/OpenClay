@@ -24,6 +24,8 @@ from api.errors import http_error, invalid
 from api.grid import router as grid
 from api.http_columns import keys as http_keys
 from api.http_columns import router as http_columns
+from api.incoming import public as receive_rows
+from api.incoming import router as incoming
 from api.integrations import router as integrations
 from api.keys import router as keys
 from api.limits import limit_requests
@@ -60,6 +62,7 @@ app.middleware("http")(replay_writes)
 app.add_exception_handler(Replay, replay_response)
 app.add_exception_handler(HTTPException, http_error)
 app.add_exception_handler(RequestValidationError, invalid)
+app.include_router(receive_rows)
 app.include_router(public_reports)
 app.include_router(public_sheets)
 app.include_router(unsubscribe)
@@ -91,6 +94,7 @@ for resource in (
     notes,
     shares,
     sheets,
+    incoming,
     integrations,
     partners,
     webhooks,
