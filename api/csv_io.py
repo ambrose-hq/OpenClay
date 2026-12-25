@@ -4,8 +4,10 @@ import csv
 import io
 import json
 import re
+import tempfile
 from typing import Annotated, Literal
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -205,6 +207,33 @@ def export_rows(db, table, query=None):
         )
 
 
+class Download(StreamingResponse):
+    """A finished CSV file. Someone who reads it slowly holds no database connection."""
+
+    media_type = "text/csv"
+    longest = 300  # Seconds. After that the connection is closed.
+
+    def __init__(self, db, rows, headers):
+        file = tempfile.SpooledTemporaryFile(1_000_000)
+        try:
+            for part in rows:
+                file.write(part.encode())
+        except BaseException:
+            file.close()
+            raise
+        db.commit()  # This gives the connection back.
+        file.seek(0)
+        self.file = file
+        super().__init__(iter(lambda: file.read(65536), b""), headers=headers)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            with anyio.move_on_after(self.longest):
+                await super().__call__(scope, receive, send)
+        finally:
+            self.file.close()
+
+
 @router.get("/{table_id}/export")
 def export_csv(table_id: int, db: Database, definition: GridQuery):
     table = db.get(Table, table_id, populate_existing=True)
@@ -213,8 +242,8 @@ def export_csv(table_id: int, db: Database, definition: GridQuery):
     query = select(Row).where(Row.table_id == table.id)
     if definition:
         query = apply_query(query, definition, table, grid_columns(db, table_id))
-    return StreamingResponse(
+    return Download(
+        db,
         export_rows(db, table, query),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="table-{table_id}.csv"'},
+        {"Content-Disposition": f'attachment; filename="table-{table_id}.csv"'},
     )

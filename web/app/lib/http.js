@@ -12,9 +12,14 @@ export function website(url) {
   }
 }
 
-/** One saved key per website, named after it. */
-export const keyName = (host) =>
-  ("key_" + host.replace(/[^a-z0-9]+/g, "_")).slice(0, 63);
+/** One saved key per website, named after it. Two websites never share a name. */
+export function keyName(host) {
+  const name = "key_" + host.replace(/-/g, "__").replace(/[^a-z0-9_]/g, "_");
+  if (name.length <= 63) return name;
+  let sum = 0;
+  for (const letter of host) sum = (sum * 31 + letter.charCodeAt(0)) % 2 ** 40;
+  return name.slice(0, 50) + "_" + sum.toString(36);
+}
 
 /** Read "Name: value" lines. A line without a colon is reported, not ignored. */
 export function readHeaders(text) {

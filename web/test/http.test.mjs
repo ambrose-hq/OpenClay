@@ -27,7 +27,21 @@ test("the website is read from an address with columns in it", () => {
   assert.equal(website(" api.acme.com/{{site}}"), "api.acme.com");
   assert.equal(website("https://"), "");
   assert.equal(website(""), "");
-  assert.match(keyName("api.acme-x.com"), /^[a-z][a-z0-9_]{0,62}$/);
+});
+
+test("two websites never share the name of a saved key", () => {
+  const long = "a".repeat(60);
+  const hosts = [
+    "api.acme-x.com",
+    "api-acme.x.com",
+    "api.acme.x.com",
+    "api--acme.x.com",
+    long + ".example.com",
+    long + ".example.org",
+  ];
+  const names = hosts.map(keyName);
+  for (const name of names) assert.match(name, /^[a-z][a-z0-9_]{0,62}$/);
+  assert.equal(new Set(names).size, hosts.length);
 });
 
 test("the key is named in the request and never written in it", () => {

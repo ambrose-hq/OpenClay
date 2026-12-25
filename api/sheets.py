@@ -8,14 +8,13 @@ from datetime import datetime
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from urllib3.exceptions import HTTPError
 
 from api.auth import Database, Owner
-from api.csv_io import export_rows
+from api.csv_io import Download, export_rows
 from api.limits import one_of_few, spend
 from api.requests import lock
 from shared import hooks
@@ -155,15 +154,12 @@ def sheet_csv(token: str, db: Database):
     if wait:
         raise HTTPException(429, "Too many reads", headers={"Retry-After": str(wait)})
 
-    def rows():
-        with workspace_scope(db, link.workspace_id):
-            yield from export_rows(db, db.get(Table, link.table_id))
-
-    return StreamingResponse(
-        rows(),
-        media_type="text/csv",
-        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"},
-    )
+    with workspace_scope(db, link.workspace_id):
+        return Download(
+            db,
+            export_rows(db, db.get(Table, link.table_id)),
+            {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"},
+        )
 
 
 class HideLinks(logging.Filter):
