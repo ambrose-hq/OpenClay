@@ -304,19 +304,23 @@ default workspace. Save a destination with `PUT /v1/integrations/{provider}`.
 |---|---|
 | `hubspot` | a HubSpot service key as `token`, with read and write access to companies (`crm.objects.companies` and `crm.schemas.companies`) |
 | `salesforce` | the org's address as `instance_url`, and an app's consumer key and secret as `client_id` and `client_secret`. Turn on the app's Client Credentials Flow and choose the user it runs as. Saving checks the sign-in |
+| `pipedrive` | your company's address as `instance_url`, such as `https://yourcompany.pipedrive.com`, and a personal API token as `token` |
+| `attio` | an access token as `token`, which can read and write records and read object configuration |
 | `slack` | `webhook_url` and an optional `events` array |
 
 List masked destinations with `GET /v1/integrations`. Remove one with
 `DELETE /v1/integrations/{provider}`. Credentials use the backend encryption
 key and are scoped to the workspace.
 
-Workspace members can send results with the following POST requests.
+The **Export** page sends answers to a connected CRM: choose the columns, where each
+one goes and which rows. Members can also send results with these POST requests.
 The optional `only` field names a column whose value must be true.
 
 | Endpoint | JSON fields |
 |---|---|
 | `/v1/tables/{id}/push/hubspot` | `mapping` from column names to properties, optional `domain_field`, `only`, `create_properties` |
 | `/v1/tables/{id}/push/salesforce` | `mapping` from column names to Account fields, optional `domain_field`, `only` |
+| `/v1/tables/{id}/push/pipedrive` or `/attio` (owner session) | `mapping` from column names to field keys, optional `only`, `id_field`. Sends up to 25 rows a call: send `next_cursor` back as `cursor` until it is null |
 | `/v1/tables/{id}/notify/slack` | Optional `only` and `show` (list of column names) |
 
 Slack event notifications default to off. Include

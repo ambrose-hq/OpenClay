@@ -236,6 +236,22 @@ const PROVIDERS = {
       "Copy the consumer key and secret from the app’s OAuth settings.",
     ],
   },
+  pipedrive: {
+    label: "Pipedrive",
+    fields: [
+      ["instance_url", "Pipedrive address (https://yourcompany.pipedrive.com)"],
+      ["token", "API token"],
+    ],
+    steps: ["In Pipedrive, open Personal preferences, then API, and copy your personal API token."],
+  },
+  attio: {
+    label: "Attio",
+    fields: [["token", "Access token"]],
+    steps: [
+      "In Attio, open Workspace settings, then Developers, and create an access token.",
+      "Let it read and write records, and read object configuration.",
+    ],
+  },
   slack: { label: "Slack", fields: [["webhook_url", "Incoming webhook URL"]] },
 };
 

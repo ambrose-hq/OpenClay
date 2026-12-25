@@ -3,9 +3,24 @@ import api from "../lib/api";
 import { cameFrom, CRMS, importAll } from "../lib/crm";
 import { call } from "../session";
 
+/** The connected CRMs. Undefined while loading, null for people who may not see them. */
+export function useConnected(menu) {
+  const [saved, setSaved] = useState();
+  // Opening and closing the account menu may have changed the connections.
+  useEffect(() => {
+    if (menu) return;
+    call("/integrations").then(
+      (all) => setSaved(all.map((item) => item.provider)),
+      // Only owners may see connections. For any other error, let the request say why.
+      (e) => setSaved(e.status === 403 ? null : Object.keys(CRMS)),
+    );
+  }, [menu]);
+  return saved;
+}
+
 /** Bring in companies from a CRM the owner has connected. It only reads the CRM. */
 export default function CrmImport({ act, table, tableId, open, account }) {
-  const [saved, setSaved] = useState();
+  const saved = useConnected(account.menu);
   const [provider, setProvider] = useState("hubspot");
   const [name, setName] = useState("");
   const [into, setInto] = useState("new");
@@ -13,16 +28,6 @@ export default function CrmImport({ act, table, tableId, open, account }) {
   // How far an import that failed part of the way got.
   const progress = useRef({});
   const label = CRMS[provider];
-
-  // Opening and closing the account menu may have changed the connections.
-  useEffect(() => {
-    if (account.menu) return;
-    call("/integrations").then(
-      (all) => setSaved(all.map((item) => item.provider)),
-      // Only owners may see connections. For any other error, let the import say why.
-      (e) => setSaved(e.status === 403 ? null : Object.keys(CRMS)),
-    );
-  }, [account.menu]);
 
   function choose(set) {
     return (e) => {

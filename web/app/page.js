@@ -605,6 +605,7 @@ export default function Home() {
             problem={problem}
             retry={() => setQuery({ ...query })}
             running={running}
+            account={{ menu, open: () => setMenu(true) }}
           />
         )}
         {page === "Get started" && started && (

@@ -331,6 +331,8 @@ class CompanyField(BaseModel):
 def provider_error(provider, exc):
     if isinstance(exc, company_records.RequestError) and exc.status in (401, 403):
         return HTTPException(502, f"{provider} refused the connection")
+    if isinstance(exc, company_records.RequestError) and exc.status == 429:
+        return HTTPException(502, f"{provider} reached its request limit. Send again later")
     return HTTPException(502, f"Could not read {provider} company fields")
 
 

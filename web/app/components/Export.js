@@ -3,6 +3,7 @@ import api from "../lib/api";
 import { describe, download } from "../lib/filters";
 import { when } from "../lib/format";
 import { sheetFormula } from "../lib/imports";
+import CrmPush from "./CrmPush";
 import filters from "./Filters.module.css";
 import styles from "./Outreach.module.css";
 
@@ -62,7 +63,7 @@ function Download({
   );
 }
 
-export default function Export({ act, ...shown }) {
+export default function Export({ act, account, ...shown }) {
   const { table, tableId } = shown;
   const base = "/v1/tables/" + tableId + "/sheet-link";
   const [made, setMade] = useState(null);
@@ -85,6 +86,7 @@ export default function Export({ act, ...shown }) {
     <section className={styles.stack}>
       <h2>Export “{table.name}”</h2>
       <Download {...shown} />
+      <CrmPush act={act} table={table} tableId={tableId} account={account} />
       <div className={styles.block + " " + styles.stack}>
         <h3>Google Sheets</h3>
         {!owner ? (
