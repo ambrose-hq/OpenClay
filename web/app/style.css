@@ -528,6 +528,68 @@ input[type="file"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* what to run, and its price */
+.choose {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--s4) var(--s5);
+  padding: var(--s4) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.choose label {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 2rem;
+  font-weight: var(--w-text);
+}
+/* A filter or a column can have a very long name. */
+.choose label > span {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.choose fieldset > p {
+  margin-top: var(--s1);
+  color: var(--ink-2);
+  font-size: var(--t-small);
+  overflow-wrap: anywhere;
+}
+.choose .first {
+  padding-left: var(--s5);
+}
+.first input {
+  width: 6rem;
+}
+.ticks {
+  /* Cuts a row in half, which shows that there are more. */
+  max-height: 15.25rem;
+  padding: var(--s1) var(--s1) var(--s1) var(--s5);
+  overflow: auto;
+}
+.price {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--s2);
+}
+.price > div {
+  flex: 1 1 100%;
+  padding-right: max(0%, 100% - 75ch);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.price p:first-child {
+  color: var(--ink);
+  font-size: var(--t-h3);
+  font-weight: var(--w-mid);
+  font-variant-numeric: tabular-nums;
+}
+
 /* messages */
 [role="alert"] {
   display: flex;

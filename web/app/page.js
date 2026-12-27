@@ -19,6 +19,7 @@ import Logo from "./components/Logo";
 import Note from "./components/Note";
 import Reports from "./components/Reports";
 import Rows from "./components/Rows";
+import RunChoices from "./components/RunChoices";
 import { SampleNotice } from "./components/Sample";
 import Scenario from "./components/Scenario";
 import Schedule from "./components/Schedule";
@@ -39,6 +40,7 @@ import {
 import { controlRun, runText } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
 import { LINKS, askForStar, remember, remembered } from "./lib/start";
+import { ignoreSecondTap } from "./lib/taps";
 
 const TABS = [
   "Grid",
@@ -51,6 +53,7 @@ const TABS = [
   "Reports",
   "Export",
 ];
+const STALE = ["Table already running", "Choose existing columns"];
 const store = () => window.localStorage;
 
 async function loadTable(id) {
@@ -83,7 +86,9 @@ export default function Home() {
     [report, setReport] = useState(null);
   // Unknown until the browser's storage is read, so nothing flashes up first.
   const [started, setStarted] = useState(null),
-    [menu, setMenu] = useState(false);
+    [menu, setMenu] = useState(false),
+    // The table and page that the open panel was opened for.
+    [choosing, setChoosing] = useState("");
   // What the Grid is asked to show, the saved view it came from, and the row
   // ids that the server found for it.
   const [query, setQuery] = useState(NONE),
@@ -93,6 +98,9 @@ export default function Home() {
     [found, setFound] = useState(null),
     [said, setSaid] = useState("");
   const title = useRef(null),
+    starter = useRef(null),
+    going = useRef(null),
+    current = useRef(id),
     asks = useRef(0);
   const [budget, setBudget] = useState("0"),
     [each, setEach] = useState("0");
@@ -105,6 +113,8 @@ export default function Home() {
     try {
       await fn();
     } catch (e) {
+      // Someone else started a run or deleted a column, so load the table again.
+      if (STALE.includes(e.message)) await update().catch(() => {});
       setError(explain(e.message, table, sent));
     } finally {
       setBusy(false);
@@ -135,8 +145,11 @@ export default function Home() {
     table &&
     !table.sample_researched_on &&
     ["Grid", "Add column", "Simulate"].includes(page);
+  current.current = id;
   async function update() {
-    setTable(await loadTable(id));
+    const data = await loadTable(id);
+    // Another table can be open by the time a slow answer arrives.
+    if (current.current === id) setTable(data);
   }
   /** Say what happened to a view. An older error no longer matters then. */
   function say(words) {
@@ -232,6 +245,10 @@ export default function Home() {
   }
   const limits = { budget, cell_budget: each };
   const running = run?.status === "running";
+  // A choice must never reach another table, page or run.
+  const place = page + " " + id;
+  const choose = showRunTools && choosing === place && !running;
+  useEffect(() => setChoosing(""), [place, running]);
   const outdated = table?.rows.filter((row) => row.outdated.length) || [];
   // Keeps its identity while nothing changed, because the Grid reads every row anew.
   const shown = useMemo(
@@ -246,6 +263,9 @@ export default function Home() {
   );
   const waiting = isActive(query) && found?.query !== query;
   const problem = !waiting && found?.problem;
+  // Undefined without a filter, and while the server has not answered.
+  const matching =
+    !waiting && listed?.narrowed ? listed.rows.length : undefined;
   const hidden = table ? table.columns.length - shown.columns.length : 0;
   const outdatedCount = outdated.reduce((n, row) => n + row.outdated.length, 0);
   function control(action) {
@@ -254,6 +274,13 @@ export default function Home() {
       await update();
     });
   }
+  /** Start the run that was priced. */
+  const begin = (selection) =>
+    act(async () => {
+      await controlRun("start", base, undefined, limits, selection);
+      setChoosing("");
+      await update();
+    });
   function visit(next) {
     setPage(next);
     setError("");
@@ -389,9 +416,17 @@ export default function Home() {
                 </label>
                 {/* Each keeps its place, so a second click on Stop cannot start a run. */}
                 <button
-                  className="primary"
-                  disabled={running}
-                  onClick={() => control("start")}
+                  ref={starter}
+                  className={choose ? undefined : "primary"}
+                  aria-expanded={choose}
+                  disabled={running || !table.columns.length}
+                  onClick={(e) => {
+                    // A double click must not close it again, or press Resume.
+                    ignoreSecondTap(e);
+                    // An older refusal says nothing about the next run.
+                    if (!choose) setError("");
+                    setChoosing(choose ? "" : place);
+                  }}
                 >
                   Start run
                 </button>
@@ -401,10 +436,39 @@ export default function Home() {
                 {["paused", "stopped"].includes(run?.status) && (
                   <button onClick={() => control("resume")}>Resume</button>
                 )}
-                {run && <span role="status">{runText(run)}</span>}
+                {!table.columns.length && (
+                  <span>Add a column first, then you can start a run.</span>
+                )}
+                {run && (
+                  <span role="status" ref={going} tabIndex={-1}>
+                    {runText(run)}
+                  </span>
+                )}
               </>
             )}
           </div>
+        )}
+        {choose && (
+          <RunChoices
+            base={base}
+            table={table}
+            onGrid={page === "Grid"}
+            query={query}
+            matching={matching}
+            problem={problem}
+            limits={limits}
+            reload={update}
+            start={begin}
+            // "Start run" is off now, and on Stop a second Enter would stop it.
+            started={() =>
+              current.current === id &&
+              (going.current || starter.current)?.focus()
+            }
+            cancel={() => {
+              setChoosing("");
+              starter.current.focus();
+            }}
+          />
         )}
         {/* Hidden, not removed, so coming back to the Grid does not move focus. */}
         {report && (
@@ -612,9 +676,7 @@ export default function Home() {
             act={act}
             query={query}
             view={view}
-            matching={
-              !waiting && listed.narrowed ? listed.rows.length : undefined
-            }
+            matching={matching}
             problem={problem}
             retry={() => setQuery({ ...query })}
             running={running}

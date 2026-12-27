@@ -1,9 +1,21 @@
 import api from "./api.js";
 import { money } from "./format.js";
 
+/** The server reads an empty list as "everything", so never send one. */
+function chosen(selection) {
+  if (Object.values(selection).some((v) => Array.isArray(v) && !v.length))
+    throw new Error("Nothing is chosen, so nothing was started.");
+  return selection;
+}
+
+/** Ask what a run on this selection would cost. It spends nothing. */
+export const estimateRun = (base, selection) =>
+  api(base + "/runs/estimate", chosen(selection));
+
 /** Start a run on a table, or stop or resume its current one. */
-export function controlRun(action, base, runId, limits) {
-  if (action === "start") return api(base + "/runs", limits);
+export function controlRun(action, base, runId, limits, selection = {}) {
+  if (action === "start")
+    return api(base + "/runs", { ...limits, ...chosen(selection) });
   // Stopping takes no budgets. The server refuses an empty {}, so send no body.
   const body = action === "stop" ? undefined : limits;
   return api("/runs/" + runId + "/" + action, body, "POST");
