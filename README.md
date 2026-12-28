@@ -723,6 +723,25 @@ cannot run, and says why, for example that a key or its price in `OPENCLAY_PRICE
 missing. Company data asks only the services that have a key and a price when you
 save the plan. A plan that is not saved yet is lost when you reload the page.
 
+### Check email addresses and find people
+
+**Add column** has two forms for people:
+
+- **Check email addresses** asks Reoon about the addresses in one field of your file.
+  The answer is `valid`, `invalid`, `risky` (it may work, such as a shared inbox) or
+  `unknown`. Blank and badly written addresses cost nothing. It can also add a yes or
+  no column such as `can_email`, so that **Where can_email is yes** on the Email page
+  leaves out invalid, blank and unchecked addresses.
+- **A person at each company** asks the web who has a job, such as Head of Sales. You
+  get one name for each company with its proof, and no email address. Some stay blank.
+
+Adding a column is free. Checking addresses needs a Reoon key and its price, `reoon`,
+in `OPENCLAY_PRICES`. Finding a person needs the same keys as other web questions.
+
+A column with people that was made through the API shows names and job titles. Choose
+an answer to see the email address and its status. These answers cannot be corrected
+on the page, because that would replace the whole person.
+
 ### Choose what to run
 
 **Start run** opens a panel where you choose what to run and see the price first.

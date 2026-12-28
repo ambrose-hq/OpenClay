@@ -110,7 +110,7 @@ test("puts answers before tags and notes, and first on a phone", () => {
   assert.equal(new Set(keys).size, keys.length);
 });
 
-test("plain lists read as text, and people keep their details", () => {
+test("plain lists read as text, and other lists keep their details", () => {
   assert.equal(show(["Oslo", 7, "Rome"]), "Oslo, 7, Rome");
   assert.equal(show([{ name: "Ann" }]), '[{"name":"Ann"}]');
   assert.equal(show([]), "[]");
@@ -118,6 +118,38 @@ test("plain lists read as text, and people keep their details", () => {
   assert.equal(show(0), "0");
   assert.equal(show(true), "Yes");
   assert.equal(show(false), "No");
+});
+
+test("only people from a people search read as people", () => {
+  const jane = {
+    name: "Jane Doe",
+    title: "Head of Sales",
+    email: "jane@acme.com",
+    source: "hunter",
+    cost: "0.03",
+  };
+  assert.equal(show([jane]), "Jane Doe, Head of Sales");
+  assert.equal(show([jane, jane, jane]), "Jane Doe, Head of Sales and 2 more");
+  assert.equal(show([{ ...jane, source: "apollo", title: "" }]), "Jane Doe");
+  // Everything else is the same text as before.
+  for (const other of [
+    jane,
+    [jane, "Ann Lee"],
+    [jane, null],
+    [jane, { name: "Ann Lee" }],
+    [{ ...jane, source: "crm" }],
+    [{ ...jane, source: undefined }],
+    [{ ...jane, name: null }],
+    [[jane]],
+    [{ name: "Acme", source: "web" }],
+    [null],
+    null,
+    {},
+  ])
+    assert.equal(show(other), JSON.stringify(other));
+  // An answer that a person corrected.
+  assert.equal(show(["Ann Lee"]), "Ann Lee");
+  assert.equal(show(["Ann Lee", "Bo Li"]), "Ann Lee, Bo Li");
 });
 
 test("a column name reads as a heading", () => {
