@@ -1,0 +1,16 @@
+version: 1
+title: Company age
+about: The year each company was founded, and whether that is recent enough for you.
+group: Good fit
+columns:
+  - definition:
+      name: founded_year
+      input_field: domain
+      source: web
+      prompt: In which year was the company founded?
+      value_type: number
+      checker: true
+  - definition:
+      name: young_company
+      formula: founded_year >= earliest_year
+      params: {earliest_year: 2020}

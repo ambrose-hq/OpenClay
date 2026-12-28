@@ -1,0 +1,12 @@
+version: 1
+title: Competitors
+about: Companies that sell something similar.
+group: Tools and product
+columns:
+  - definition:
+      name: competitors
+      input_field: domain
+      source: web
+      prompt: Which companies are its main competitors?
+      value_type: list
+      checker: true

@@ -1,0 +1,18 @@
+version: 1
+title: Pricing
+about: Whether each company shows its prices, and what its cheapest paid plan costs.
+group: Tools and product
+columns:
+  - definition:
+      name: pricing
+      input_field: domain
+      source: web
+      prompt: The company's pricing page
+      answers:
+        - {name: shows_prices, prompt: "Does the company show prices on its website?", value_type: bool}
+        - {name: lowest_price, prompt: "What is the monthly price of its cheapest paid plan, in USD?", value_type: number}
+        - {name: free_plan, prompt: "Does the company offer a free plan or a free trial?", value_type: bool}
+      checker: true
+  - definition: {name: shows_prices, column: pricing, answer: shows_prices}
+  - definition: {name: lowest_price, column: pricing, answer: lowest_price}
+  - definition: {name: free_plan, column: pricing, answer: free_plan}

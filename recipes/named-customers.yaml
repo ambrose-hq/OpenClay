@@ -1,0 +1,12 @@
+version: 1
+title: Customers they name
+about: Customers each company shows on its website, so you can mention one.
+group: People and first emails
+columns:
+  - definition:
+      name: named_customers
+      input_field: domain
+      source: web
+      prompt: Which customers does the company name on its website?
+      value_type: list
+      checker: true

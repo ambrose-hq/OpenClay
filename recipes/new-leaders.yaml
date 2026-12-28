@@ -1,0 +1,12 @@
+version: 1
+title: New leaders
+about: People who joined as an executive in the last 12 months.
+group: Good timing
+columns:
+  - definition:
+      name: new_leaders
+      input_field: domain
+      source: web
+      prompt: Which executives has the company announced as new hires or promotions in the last 12 months?
+      value_type: list
+      checker: true

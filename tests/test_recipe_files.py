@@ -18,7 +18,7 @@ def test_starters_install_without_spending(client, db, monkeypatch):
     db.commit()
     monkeypatch.delenv("OPENCLAY_PRICES", raising=False)
     library = client.get("/v1/recipes")
-    assert library.is_success and 5 <= len(library.json()) <= 10
+    assert library.is_success and len(library.json()) >= 5
     for item in library.json():
         t = imported(client)
         before = db.scalar(select(func.count()).select_from(Run))

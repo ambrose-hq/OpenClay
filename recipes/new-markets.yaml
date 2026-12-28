@@ -1,0 +1,12 @@
+version: 1
+title: New offices and markets
+about: Whether a company announced a new office or country in the last 12 months.
+group: Good timing
+columns:
+  - definition:
+      name: entering_new_market
+      input_field: domain
+      source: web
+      prompt: Has the company announced a new office or a move into a new country in the last 12 months?
+      value_type: bool
+      checker: true

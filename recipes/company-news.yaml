@@ -1,0 +1,16 @@
+version: 1
+title: Company news
+about: The most important news about each company this year, with its date.
+group: Good timing
+columns:
+  - definition:
+      name: company_news
+      input_field: domain
+      source: web
+      prompt: The most important news about the company in the last 12 months
+      answers:
+        - {name: news, prompt: "What happened?", value_type: string}
+        - {name: news_date, prompt: "When was it announced?", value_type: date}
+      checker: true
+  - definition: {name: news, column: company_news, answer: news}
+  - definition: {name: news_date, column: company_news, answer: news_date}

@@ -1,4 +1,7 @@
 version: 1
+title: Hiring engineers
+about: Whether the careers page lists jobs for software engineers.
+group: Good timing
 columns:
   - definition:
       name: hiring_engineers

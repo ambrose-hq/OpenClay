@@ -54,6 +54,7 @@ from api.spec import publish
 from api.table_copies import router as copies
 from api.tables import router as tables
 from api.team import router as team
+from api.templates import router as templates
 from api.views import router as views
 from api.webhooks import router as webhooks
 
@@ -112,6 +113,7 @@ for resource in (
     company_search,
     schedule,
     recipe_files,
+    templates,
     builder,
     clay,
     mailbox,
