@@ -40,16 +40,16 @@ def consume(process, idle=1):
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(max_workers=workers + 9) as pool:
+    with ThreadPoolExecutor(max_workers=workers + 10) as pool:
         tasks = [pool.submit(consume, work_one) for _ in range(workers)]
         tasks.append(pool.submit(consume, deliver_one))
         tasks.append(pool.submit(consume, deliver_webhook))
         tasks.append(pool.submit(consume, tick))
         tasks.append(pool.submit(consume, tick_automatic))
         tasks.append(pool.submit(consume, clear_expired, 300))
-        tasks.append(pool.submit(consume, check_one, 30))
         tasks.append(pool.submit(consume, forget_old, 3600))
         # Two, so one slow mail server does not hold up every other workspace.
         tasks += [pool.submit(consume, send_one) for _ in range(2)]
+        tasks += [pool.submit(consume, check_one, 30) for _ in range(2)]
         for task in tasks:
             task.result()

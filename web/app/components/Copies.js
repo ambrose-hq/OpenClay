@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import api from "../lib/api";
+import api, { isMember } from "../lib/api";
 import { when } from "../lib/format";
 import links from "./Links.module.css";
 import styles from "./Tools.module.css";
@@ -11,7 +11,7 @@ const PARTS = [
 ];
 
 /** One saved version, which can become a table again or be deleted for good. */
-function Version({ act, path, version, table, open, reload }) {
+function Version({ act, path, version, table, open, reload, member }) {
   const [step, setStep] = useState("");
   const [name, setName] = useState(`${table.name} restored`);
   return (
@@ -28,9 +28,11 @@ function Version({ act, path, version, table, open, reload }) {
           <button type="button" onClick={() => setStep("restore")}>
             Restore
           </button>
-          <button type="button" onClick={() => setStep("delete")}>
-            Delete
-          </button>
+          {!member && (
+            <button type="button" onClick={() => setStep("delete")}>
+              Delete
+            </button>
+          )}
         </span>
       )}
       {step === "restore" && (
@@ -90,7 +92,11 @@ export default function Copies({ act, table, tableId, open, back }) {
   const [versions, setVersions] = useState();
   const [name, setName] = useState(`${table.name} copy`);
   const [part, setPart] = useState("answers");
-  const load = async () => setVersions(await api(base + "/versions?limit=500"));
+  const [member, setMember] = useState(false);
+  const load = async () => {
+    setMember(await isMember());
+    setVersions(await api(base + "/versions?limit=500"));
+  };
   useEffect(() => {
     act(load);
   }, []);
@@ -143,9 +149,10 @@ export default function Copies({ act, table, tableId, open, back }) {
         <h2>Earlier versions</h2>
         <p>
           The table is saved just before columns or rows are deleted, rows are
-          merged, a column is changed, or 100 or more rows arrive. The latest 10
-          versions are kept. Restoring makes a new table, so this one stays as
-          it is.
+          merged, a column is changed, or 100 or more rows are imported. The
+          latest 10 versions are kept. When another system sends 100 or more
+          rows, one version a day is saved, and 10 of those are kept too.
+          Restoring makes a new table, so this one stays as it is.
         </p>
         {versions && !versions.length && <p>There are no versions yet.</p>}
         {versions?.length > 0 && (
@@ -159,6 +166,7 @@ export default function Copies({ act, table, tableId, open, back }) {
                 table={table}
                 open={open}
                 reload={load}
+                member={member}
               />
             ))}
           </ul>

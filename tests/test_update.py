@@ -54,7 +54,8 @@ class Server:
 
     def docker(self, broken):
         """Log every call with the version it ran on. `broken` is a shell test for calls that fail."""
-        self.stand_in("docker", f'echo "$(cat version): $*" >> "{self.log}"\n{broken}\nexit 0')
+        schema = 'case "$*" in *"alembic current") echo "0040 (head)";; esac'
+        self.stand_in("docker", f'echo "$(cat version): $*" >> "{self.log}"\n{schema}\n{broken}\nexit 0')
 
     def update(self):
         """Run once: the exit code, the version now in place and the Docker calls."""
@@ -65,6 +66,8 @@ class Server:
 
 
 COMPOSE = "compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file deploy/.env "
+SCHEMA = "exec -T api alembic current"
+UNDO = ["stop api worker", "run --rm -T --no-deps api alembic downgrade 0040"]
 START = ["up -d --wait --wait-timeout 300", "restart caddy backup"]
 
 
@@ -74,7 +77,7 @@ def test_a_tested_commit_goes_live_after_a_backup(server):
     code, live, calls = server.update()
     assert (code, live) == (0, second)
     steps = ["build", "exec -T backup sh /backup.sh once", *START]
-    assert calls[:4] == [f"second: {step}" for step in steps]
+    assert calls[:5] == [f"first: {SCHEMA}", *(f"second: {step}" for step in steps)]
     assert server.update() == (0, second, [])
 
 
@@ -109,8 +112,38 @@ def test_a_bad_commit_is_undone_and_tried_only_once(server, step):
     assert calls[-3:] == [f"first: {call}" for call in ["build", *START]]
     # A failed build or backup must leave the running version alone.
     assert any(call.startswith("second: up") for call in calls) is (step == "up -d")
+    # The database only changes when the new version starts, so undo it only then.
+    undone = [f"second: {call}" for call in UNDO]
+    assert (calls[-5:-3] == undone) is (step == "up -d")
+    assert any("downgrade" in call for call in calls) is (step == "up -d")
     assert server.update() == (0, server.first, [])
 
     third = server.push("third")
     server.passed(third)
     assert server.update()[:2] == (0, third)
+
+
+@pytest.mark.parametrize("step", ["build", "up -d"])
+def test_an_update_that_was_cut_off_is_tried_again(server, step):
+    second = server.push("second")
+    server.passed(second)
+    cut_off = 'kill -9 $PPID; sleep 0.2'  # As when the server restarts.
+    server.docker(f'case "$(cat version) $*" in second*"{step}"*) {cut_off};; esac')
+    assert server.update()[0] != 0
+    server.docker("")
+    code, live, calls = server.update()
+    assert (code, live) == (0, second) and f"second: {START[0]}" in calls
+    assert server.update() == (0, second, [])
+
+
+def test_going_back_is_finished_after_a_cut_off(server):
+    second = server.push("second")
+    server.passed(second)
+    broken = 'case "$(cat version) $*" in second*"up -d"*) exit 1;; esac\n'
+    server.docker(broken + 'case "$(cat version) $*" in first*build*) kill -9 $PPID; sleep 0.2;; esac')
+    assert server.update()[0] != 0
+    server.docker(broken)
+    code, live, calls = server.update()
+    assert (code, live) == (0, server.first)
+    assert calls[-3:] == [f"first: {call}" for call in ["build", *START]]
+    assert server.update() == (0, server.first, [])

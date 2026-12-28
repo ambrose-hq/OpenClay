@@ -24838,7 +24838,7 @@
     },
     "/v1/tables/{table_id}/rows/delete": {
       "post": {
-        "description": "Delete rows with undo by default. Permanent deletion also removes their answers and proof from this table's versions.",
+        "description": "Delete rows with undo by default. Permanent deletion needs an owner. It also removes their answers and proof from this table's versions and from accounts shared with other workspaces.",
         "operationId": "delete_rows",
         "parameters": [
           {
@@ -27100,7 +27100,7 @@
     },
     "/v1/tables/{table_id}/versions/{version_id}": {
       "delete": {
-        "description": "Permanently remove one saved version and its stored data.",
+        "description": "Permanently remove one saved version and its stored data. Owner required.",
         "operationId": "delete_table_version",
         "parameters": [
           {

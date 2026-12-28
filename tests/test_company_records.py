@@ -384,3 +384,19 @@ def test_retry_after_lost_acknowledgement(provider, monkeypatch):
     )
     assert requests[0] == requests[1]
     assert saved == {"untouched": "keep", **values}
+
+
+def test_a_slow_crm_ends_the_send(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(company_records.time, "monotonic", lambda: now[0])
+
+    def slow(provider, fields, key, values):
+        now[0] += company_records.LONGEST * 0.6
+
+    monkeypatch.setattr(company_records, "update", slow)
+    definitions = {"employee_count": crm_fields.Field("Employees", "int")}
+    pending = {str(key): {"employee_count": key} for key in (1, 2, 3, 4)}
+    failed = []
+    sent = company_records.push("pipedrive", {}, pending, definitions, failed)
+    assert sent == 2 and [f["record"] for f in failed] == ["3", "4"]
+    assert "too slowly" in failed[0]["errors"][0]["message"]

@@ -134,7 +134,7 @@ def project(db, table, body):
         domain = row_domain(table, {"inputs": row.inputs})
         if not domain:
             raise HTTPException(422, "Select rows with a company domain")
-        output[row.id] = {"domain": domain, "answers": {}}
+        output[row.id] = {"row_id": row.id, "domain": domain, "answers": {}}
     for cell in cells:
         output[cell.row_id]["answers"][columns[cell.column_id]] = {
             "value": answer(cell.value),
@@ -258,7 +258,12 @@ def shared_accounts(
     if accounts is None:
         raise unavailable()
     response.headers["Cache-Control"] = "no-store"
-    return {"accounts": accounts}
+    # The row ID is only for the owner's own deletions.
+    return {
+        "accounts": [
+            {k: v for k, v in account.items() if k != "row_id"} for account in accounts
+        ]
+    }
 
 
 @router.delete("/{share_id}", status_code=204)
@@ -273,6 +278,19 @@ def withdraw_accounts(share_id: int, db: Database, owner: Owner):
     if not changed:
         raise unavailable()
     db.commit()
+
+
+def withdraw_rows(db, table_id, ids):
+    """Take these rows out of every share of this table, and return those found."""
+    found = set()
+    for share in db.scalars(
+        select(AccountShare).filter_by(table_id=table_id).with_for_update()
+    ):
+        left = [a for a in share.accounts if a.get("row_id") not in ids]
+        if len(left) < len(share.accounts):
+            found |= ids & {a.get("row_id") for a in share.accounts}
+            share.accounts = left
+    return found
 
 
 def withdraw_table(db, table_id):

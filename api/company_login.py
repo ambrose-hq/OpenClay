@@ -13,12 +13,14 @@ import urllib3
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import undefer
 
-from api.auth import Database, Owner, origin
+from api.auth import SESSION_COOKIE, Database, Owner, origin, owner
 from api.keys import KeyRoute
+from api.limits import one_of_few, place
 from api.signin import COOKIE_OPTIONS, address, hosted, pkce, start_session
 from shared.auth import digest
 from shared.credentials import CredentialError
@@ -149,8 +151,13 @@ def read_company_login(db: Database, caller: Owner):
     return shown(current(db, caller["workspace_id"]))
 
 
-@router.put("/company-login", response_model=CompanyLoginInfo)
+@router.put(
+    "/company-login",
+    response_model=CompanyLoginInfo,
+    dependencies=[Depends(owner), Depends(one_of_few)],
+)
 def save_company_login(body: Settings, db: Database, caller: Owner):
+    db.rollback()  # Hold no connection while the provider answers.
     issuer, endpoints = discover(body.issuer)
     wid = caller["workspace_id"]
     row = db.get(CompanyLogin, wid, with_for_update=True)
@@ -197,28 +204,37 @@ def proven(domain, proof):
     return any(b"".join(record.strings) == proof.encode() for record in found)
 
 
-@router.post("/company-login/verify", response_model=CompanyLoginInfo)
+@router.post(
+    "/company-login/verify",
+    response_model=CompanyLoginInfo,
+    dependencies=[Depends(owner), Depends(one_of_few)],
+)
 def verify_company_domain(db: Database, caller: Owner):
     wid = caller["workspace_id"]
     domain, proof = (row := current(db, wid)).domain, row.proof
+    db.rollback()  # Hold no connection while the DNS answers.
     if not proven(domain, proof):
         raise HTTPException(
             409, "The record is not there yet. New DNS records can take an hour or more"
         )
     # Another workspace keeps the domain only while its own record is still there.
-    holder = db.scalar(
-        select(CompanyLogin).where(
-            CompanyLogin.domain == domain,
-            CompanyLogin.verified_at.is_not(None),
-            CompanyLogin.workspace_id != wid,
-        )
+    held = select(CompanyLogin).where(
+        CompanyLogin.domain == domain,
+        CompanyLogin.verified_at.is_not(None),
+        CompanyLogin.workspace_id != wid,
     )
-    if holder:
-        if proven(domain, holder.proof):
+    if holder := db.scalar(held):
+        proof = holder.proof
+        db.rollback()
+        if proven(domain, proof):
             raise HTTPException(409, "Another workspace already uses this domain")
-        holder.required = False
-        holder.verified_at = None
-        db.flush()
+        holder = db.scalar(held.with_for_update())
+        if holder and holder.proof != proof:
+            raise HTTPException(409, "This changed just now. Try again")
+        if holder:
+            holder.required = False
+            holder.verified_at = None
+            db.flush()
     row = current(db, wid, lock=True)
     if row.domain != domain:
         raise HTTPException(409, "This changed just now. Try again")
@@ -270,7 +286,10 @@ def sign_in_page(problem):
 
 
 @router.get("/auth/company")
-def company(db: Database, domain: str = ""):
+def company(request: Request, db: Database, domain: str = ""):
+    # Only our own page may start this, so no other site can sign someone in.
+    if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+        return sign_in_page("company-start")
     row = db.scalar(
         select(CompanyLogin).where(
             CompanyLogin.domain == domain.strip().lower(),
@@ -327,7 +346,7 @@ def exchange(row, code, verifier):
 
 
 def who(row, token, nonce):
-    """Check the statement, and return the provider's own ID and the email."""
+    """Check the statement. Return the provider's own ID, the email and if it was checked."""
     try:
         keys = jwt.PyJWKSet.from_dict(ask("GET", row.endpoints["jwks_uri"])).keys
         kid = jwt.get_unverified_header(token).get("kid")
@@ -359,17 +378,32 @@ def who(row, token, nonce):
         email = address(claims["email"])
     except (ValueError, KeyError, AttributeError):
         raise Refused("company-email") from None
+    # Some providers, such as Entra ID, never say whether they checked the email.
+    checked = claims.get("email_verified")
     if (
         email.rpartition("@")[2] != row.domain
-        or claims.get("email_verified", True) is not True
+        or checked not in (None, True)
         # Anyone can have a Google account, so Google must name the company itself.
         or (row.issuer == GOOGLE and claims.get("hd") != row.domain)
     ):
         raise Refused("company-email")
-    return claims["sub"], email
+    return claims["sub"], email, checked is True
 
 
-def join(db, row, subject, email):
+def signed_in(db, request, user, wid):
+    """Whether this browser is already signed in here as this person."""
+    return db.scalar(
+        select(AccessKey.id).where(
+            AccessKey.digest == digest(request.cookies.get(SESSION_COOKIE, "")),
+            AccessKey.kind == "session",
+            AccessKey.expires_at > func.now(),
+            AccessKey.user_id == user.id,
+            AccessKey.workspace_id == wid,
+        )
+    )
+
+
+def join(db, request, row, subject, email, checked):
     """Find the person by the provider's ID. Only their first sign-in goes by email."""
     wid, issuer = row.workspace_id, row.issuer
     known = db.get(CompanyIdentity, (wid, issuer, subject))
@@ -383,6 +417,10 @@ def join(db, row, subject, email):
     if db.scalar(taken):
         raise Refused("company-changed")
     membership = db.get(Membership, (wid, user.id))
+    # An unchecked email must not be enough to become an owner.
+    if membership and membership.role == "owner" and not checked:
+        if not signed_in(db, request, user, wid):
+            raise Refused("company-owner")
     if not membership:
         membership = Membership(workspace_id=wid, user_id=user.id, role="member")
         db.add(membership)
@@ -408,12 +446,21 @@ def company_callback(
         or not secrets.compare_digest(state.encode(), expected)
     ):
         return sign_in_page("company-expired")
-    row = db.get(CompanyLogin, workspace_id)
+    row = db.get(
+        CompanyLogin,
+        workspace_id,
+        options=[undefer(CompanyLogin.ciphertext)],
+        populate_existing=True,
+    )
     if not code or not row or not row.verified_at:
         return sign_in_page("company-refused")
+    # Hold no connection while the provider answers, and let only a few wait.
+    db.expunge(row)
+    db.rollback()
     try:
-        token = exchange(row, code, verifier)
-        subject, email = who(row, token, digest("nonce:" + verifier))
+        with place(workspace_id):
+            token = exchange(row, code, verifier)
+            person = who(row, token, digest("nonce:" + verifier))
         # The settings may have changed while the provider answered.
         used = (row.domain, row.issuer, row.client_id)
         row = db.get(
@@ -423,10 +470,12 @@ def company_callback(
             raise Refused("company-refused")
         if used != (row.domain, row.issuer, row.client_id):
             raise Refused("company-refused")
-        user, membership = join(db, row, subject, email)
+        user, membership = join(db, request, row, *person)
     except Refused as problem:
         db.rollback()
         return sign_in_page(str(problem))
+    except HTTPException:
+        return sign_in_page("company-busy")
     row.worked_at = datetime.now(UTC)
     response = RedirectResponse(
         origin() + "/", 303, headers={"Referrer-Policy": "no-referrer"}

@@ -12,6 +12,12 @@ const PROBLEMS = {
     "That sign-in took too long or was interrupted. Try again.",
   "company-refused":
     "Your company’s login did not accept the sign-in. Try again, or ask the workspace owner to check its settings.",
+  "company-start":
+    "Enter your work email and choose “Use your company login”.",
+  "company-busy":
+    "Many people are signing in right now. Try again in a minute.",
+  "company-owner":
+    "You own this workspace, and your company’s login does not say that it checked your email. Sign in with an email link first, then use the company login once in the same browser.",
   "company-email":
     "Your company’s login did not share a work email that belongs to the company. Ask whoever manages it to check your account.",
   "company-changed":
@@ -19,7 +25,8 @@ const PROBLEMS = {
 };
 
 /** Say what went wrong, from the code that the server puts in the address. */
-export const problem = (hash) => PROBLEMS[hash.slice(1)] || "";
+export const problem = (hash) =>
+  Object.hasOwn(PROBLEMS, hash.slice(1)) ? PROBLEMS[hash.slice(1)] : "";
 
 /** Which step of the setup comes next. */
 export function step(login) {
