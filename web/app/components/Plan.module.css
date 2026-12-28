@@ -1,0 +1,140 @@
+/* What a person is looking for. Also above the ways to start a list. */
+.goal {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+  max-width: var(--column);
+  margin-top: var(--s5);
+}
+.goal label {
+  display: grid;
+  gap: var(--s2);
+  width: 100%;
+}
+.goal b {
+  font-size: var(--t-h3);
+  font-weight: var(--w-bold);
+}
+.goal textarea {
+  width: 100%;
+}
+.head small,
+.goal p,
+.form > p,
+.about,
+.status {
+  max-width: 75ch;
+  color: var(--ink-2);
+}
+
+/* A long question shows whole. Browsers without this show two lines. */
+.goal textarea,
+.lines textarea {
+  field-sizing: content;
+  min-height: 3.75rem;
+}
+
+/* The plan: one thing to find out on each line */
+.top,
+.head,
+.add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.top {
+  margin-top: var(--s5);
+}
+.top h2,
+.head h3 {
+  margin-right: auto;
+}
+.status:not(:empty) {
+  margin-top: var(--s4);
+}
+.plan > button {
+  margin-top: var(--s3);
+}
+.form {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 60rem;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--s3) var(--s4);
+}
+.whole {
+  grid-column: 1 / -1;
+}
+.lines {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+}
+.lines > li {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+  padding: var(--s4) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.head,
+.lines .fields {
+  width: 100%;
+}
+.about {
+  display: grid;
+  gap: var(--s1);
+  font-size: var(--t-small);
+  overflow-wrap: anywhere;
+}
+.about:empty {
+  display: none;
+}
+.about [data-problem],
+.problems {
+  color: var(--red);
+}
+.problems {
+  display: grid;
+  gap: var(--s1);
+  margin-top: var(--s1);
+}
+.sum {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+  max-width: 75ch;
+  overflow-wrap: anywhere;
+}
+.sum > * {
+  min-width: 0;
+}
+.keep {
+  flex: none;
+}
+/* Read out, but not shown */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (max-width: 60rem) {
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 40rem) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .add > button {
+    flex: 1 1 auto;
+  }
+}

@@ -6,6 +6,8 @@ const number = (n) => Number(n).toLocaleString("en-US");
 const SITE =
   /^(https?:\/\/)?(?!www\.[^.\u3002\uff0e\uff61]+\.?([:/?#]|$))([\p{L}\p{M}\p{N}-]+[.\u3002\uff0e\uff61])+[\p{M}\p{N}-]*\p{L}[\p{L}\p{M}\p{N}-]*\.?(:\d*)?([/?#]|$)/iu;
 
+export const isSite = (text) => SITE.test(text);
+
 /** Throws a message to show when text is more than the server can take. */
 export function checkSize(text) {
   if (
@@ -20,7 +22,7 @@ export function checkSize(text) {
 export function parseSites(text) {
   const sites = text.split(/[\s,]+/).filter(Boolean);
   if (!sites.length) throw new Error("Paste at least one website address.");
-  if (!sites.some((site) => SITE.test(site)))
+  if (!sites.some(isSite))
     throw new Error(
       "None of this looks like a website address. Write them like acme.com.",
     );
