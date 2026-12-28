@@ -4,7 +4,7 @@ import logging
 import re
 import secrets
 import time
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -25,6 +25,7 @@ from shared.workspaces import workspace_id, workspace_scope
 router = APIRouter(prefix="/v1")
 public = APIRouter()
 
+LASTS = timedelta(days=90)
 LARGEST = 10_000_000  # The same limit as an uploaded CSV.
 PRIVATE = (
     "This sheet can't be opened. In Google Sheets choose Share, "
@@ -42,6 +43,7 @@ class SheetText(BaseModel):
 
 class SheetLinkState(BaseModel):
     created_at: datetime | None
+    expires_at: datetime | None
 
 
 class NewSheetLink(BaseModel):
@@ -103,17 +105,17 @@ def existing(db, table_id):
 
 @router.get("/tables/{table_id}/sheet-link", response_model=SheetLinkState)
 def read_sheet_link(table_id: int, db: Database, owner: Owner):
-    """Say when the table's live link was made, without revealing it. Null means there is none."""
+    """Say when the table's live link was made and when it ends, without revealing it. Null means there is none."""
     existing(db, table_id)
-    made = select(SheetLink.created_at).filter_by(table_id=table_id)
-    return {"created_at": db.scalar(made)}
+    made = db.scalar(select(SheetLink.created_at).filter_by(table_id=table_id))
+    return {"created_at": made, "expires_at": made and made + LASTS}
 
 
 @router.post(
     "/tables/{table_id}/sheet-link", status_code=201, response_model=NewSheetLink
 )
 def make_sheet_link(table_id: int, db: Database, owner: Owner, response: Response):
-    """Make a private link that always serves the table's current rows as CSV, for IMPORTDATA in Google Sheets. It ends the table's earlier link. Save it: it is shown once."""
+    """Make a private link that always serves the table's current rows as CSV, for IMPORTDATA in Google Sheets. It works for 90 days and ends the table's earlier link. Save it: it is shown once."""
     existing(db, table_id)
     token = secrets.token_urlsafe(32)
     stmt = insert(SheetLink).values(
@@ -147,7 +149,7 @@ def remove_sheet_link(table_id: int, db: Database, owner: Owner):
 def sheet_csv(token: str, db: Database):
     """Serve the table's current rows to anyone who holds its live link."""
     link = db.scalar(select(SheetLink).filter_by(digest=digest(token)))
-    if link is None:
+    if link is None or link.created_at + LASTS <= datetime.now(UTC):
         raise HTTPException(404, "This link has ended")
     with lock:
         wait = spend(("sheet", link.table_id), 60, 600, time.monotonic())
