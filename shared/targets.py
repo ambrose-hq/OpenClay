@@ -158,10 +158,9 @@ class ResearchPrices:
                         total += sum(self.model_rates.get(r, 0) for r in READERS)
                     elif source == "contacts":
                         for provider in spec["providers"]:
+                            key = "contacts" if provider == "hunter" else "contact"
                             total += (
-                                self.meter.price("hunter.contacts")
-                                if provider == "hunter"
-                                else self.meter.price("apollo.contact") * spec["limit"]
+                                self.meter.price(f"{provider}.{key}") * spec["limit"]
                             )
                         total += options_price(spec, self.meter)
                     elif source == "ai":

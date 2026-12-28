@@ -150,15 +150,18 @@ class ContactProviders:
 
     def hunter_contacts(self, domain, role, limit):
         def prepare():
-            cost = price("hunter.contacts")
+            rate = price("hunter.contacts")
 
             def decode(body):
-                contacts = {}
-                for raw in body["data"]["emails"]:
+                contacts, returned = {}, body["data"]["emails"]
+                for raw in returned:
                     item = contact(raw, domain, "hunter")
                     if item:
                         contacts[item["email"]] = item
-                return Result({"contacts": list(contacts.values())[:limit]}, cost)
+                # A search by job title costs one credit for each email returned.
+                return Result(
+                    {"contacts": list(contacts.values())[:limit]}, rate * len(returned)
+                )
 
             return decode
 

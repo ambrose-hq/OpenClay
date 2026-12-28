@@ -493,6 +493,8 @@ def render(db, table, boxes, body):
             people = data.get(label[body.recipient_column_id])
             contact = people[0] if isinstance(people, list) and people else None
             contact = contact if isinstance(contact, dict) else {}
+            if contact.get("email_status") == "invalid":
+                return "The address was checked and does not work"
             to, name = contact.get("email"), words(contact.get("name"))
             data["contact.name"] = name
             data["contact.first_name"] = name.split()[0] if name else ""

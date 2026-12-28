@@ -5,7 +5,8 @@
     "body": {
       "name": "contacts",
       "input_field": "domain",
-      "role": "Head of Sales"
+      "role": "Head of Sales",
+      "providers": ["hunter", "apollo"]
     }
   },
   "response": {

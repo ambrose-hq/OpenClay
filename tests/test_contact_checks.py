@@ -34,7 +34,8 @@ from shared.usage import provider_for
 from worker import engine
 from worker.engine import work_one
 
-PRICES = {"hunter.contacts": 0.03, "reoon": 0.001, "fullenrich.mobile": 0.4}
+# Hunter returns two people here, so one search costs 0.03.
+PRICES = {"hunter.contacts": 0.015, "reoon": 0.001, "fullenrich.mobile": 0.4}
 SEARCH = "2db5ea61-1752-42cf-8ea1-ab1da060cd0a"
 PEOPLE = [("Jane", "Doe"), ("Alex", "Van Dyke")]
 

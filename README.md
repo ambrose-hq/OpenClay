@@ -544,7 +544,9 @@ with named contacts at the requested domain wins. Choose one to five results.
 To change the job title, providers or options later, PUT the same body to
 `/v1/tables/{table_id}/contacts/{column_id}`. The people already found stay
 until the next run.
-Set `hunter.contacts` per domain request and `apollo.contact` per person match
+Without `providers`, only Hunter is used. Name `apollo` yourself if your agreement
+with Apollo allows this use.
+Set `hunter.contacts` per email returned and `apollo.contact` per person match
 in `OPENCLAY_PRICES`. Apollo search precedes each batch of matches. The
 result includes the provider's confidence score or verification status.
 Hunter's batch charge is attributed to the first result. Only selected work
@@ -553,7 +555,8 @@ contact fields are kept in workspace results, receipts and the provider cache.
 Two options are off by default. Each uses your own key for that service.
 
 - `"verify_emails": true` checks each found email with Reoon and adds
-  `email_status`: `valid`, `invalid`, `risky` or `unknown`. A failed check, or
+  `email_status`: `valid`, `invalid`, `risky` or `unknown`. An `invalid` address
+  is not emailed from the contacts column. A failed check, or
   a missing key, keeps the contact as `unknown`. Set `reoon` to the USD price
   per check. Unknown results are free.
 - `"mobile_numbers": true` looks up each contact with FullEnrich and adds

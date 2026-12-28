@@ -424,6 +424,24 @@ def test_contacts_column_values_and_names(client, db, server, clock):
     assert shown["emails"][0]["body"].startswith("Size ten, 20, yes\n")
 
 
+def test_an_address_checked_as_invalid_is_not_emailed(client, db, server, clock):
+    connect(client)
+    table = people(client, "", "", "", "")
+    column = client.post(
+        f"/v1/tables/{table}/contacts",
+        json={"name": "sales", "input_field": "company", "role": "Sales"},
+    ).json()["id"]
+    ids = rows(client, table)
+    checked = ("valid", "invalid", "risky", "unknown")
+    for number, status in enumerate(checked):
+        found = person(f"Ann Lee{number}") | {"email_status": status}
+        fill(db, table, ids[number], column, [found])
+    _, shown = preview(client, table, recipient_field=None, recipient_column_id=column)
+    assert [e["row_id"] for e in shown["emails"]] == [ids[0], ids[2], ids[3]]
+    reason = "The address was checked and does not work"
+    assert shown["skipped"] == [{"row_id": ids[1], "reason": reason}]
+
+
 def person(name):
     return {
         "name": name,

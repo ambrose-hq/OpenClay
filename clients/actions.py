@@ -563,7 +563,7 @@ def find_contacts(
     providers: list[str] | None = None,
     limit: int = 1,
 ):
-    """Add a column of named work contacts (name, title, work email, confidence) for a job title at each row's domain. Providers: "hunter" and/or "apollo", in order. Start a run to fill it."""
+    """Add a column of named work contacts (name, title, work email, confidence) for a job title at each row's domain. Providers: "hunter" and/or "apollo", in order; Hunter alone when left out. Start a run to fill it."""
     body = {"name": name, "input_field": input_field, "role": role, "limit": limit}
     if providers is not None:
         body["providers"] = providers

@@ -132,7 +132,7 @@ FILLER = set(
     "a all an and any are at be business businesses can companies company contact contacts "
     "count country currently email emails employee employees find firms for from funding get "
     "give has have headcount headquarters i in industry is its list location me need of on "
-    "people please sector show size staff that the their them to total us want we where "
+    "people please sector show size staff that the their them to total want we where "
     "which who whose with".split()
 )
 
@@ -196,6 +196,14 @@ def conditions(text):
     text = re.sub(NAMED, r"\1 ; ", text)
     parts = [" ".join(part.split()).strip(" ;,.") for part in re.split(SPLIT, text)]
     parts = [re.sub(r"(?:\s+(?!a$)" + GLUE + r")+$", "", part) for part in parts if meaning(part)]
+    for number, part in enumerate(parts):
+        # A mark left inside a part: keep the side that says something. With two, one may
+        # need the other.
+        sides = [side.strip() for side in part.split(";") if meaning(side)]
+        if len(sides) > 1:
+            return []
+        # "The CTO of fintech startups" leaves its "of" behind.
+        parts[number] = re.sub(r"^(?:at|of)\s+", "", sides[0])
     if not 2 <= len(parts) <= 5:
         return []
     # Whether a company is still a startup is a matter of opinion, so it is not asked alone.
@@ -293,7 +301,9 @@ def hiring_rule(text):
 
 
 def definitions(goal):
-    text = goal.lower()
+    # "Give us" asks, while "in the US" is a condition.
+    asked = re.sub(r"\b((?i:find|get|give|show|list)) us\b", r"\1 me", goal)
+    text = asked.lower()
     result = []
     criteria = []
     params = {}
@@ -341,7 +351,7 @@ def definitions(goal):
     for part in parts:
         name = label(part, {d["name"] for d in result} | {"fit", "domain", *params})
         # The question is also the web search, so it holds nothing but this condition.
-        typed = re.search(r"\s+".join(map(re.escape, part.split())), goal, re.IGNORECASE)
+        typed = re.search(r"\s+".join(map(re.escape, part.split())), asked, re.IGNORECASE)
         research(
             name,
             f'Does this describe the company: "{typed[0] if typed else part}"?',
@@ -350,7 +360,7 @@ def definitions(goal):
             checker=True,
         )
         criteria.append(name)
-    if not result and not unclear and not re.match(LISTING, text):
+    if not result and not unclear and not (rest and re.match(LISTING, text)):
         research("answer", goal, source="web", checker=True)
     elif rest and not parts:
         separate = criteria and not re.search(r"\bor\b", text)
