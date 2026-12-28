@@ -5365,10 +5365,23 @@
               }
             ],
             "title": "Created At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           }
         },
         "required": [
-          "created_at"
+          "created_at",
+          "expires_at"
         ],
         "title": "SheetLinkState",
         "type": "object"
@@ -20653,7 +20666,7 @@
     },
     "/v1/tables/{table_id}/columns": {
       "get": {
-        "description": "List a table's columns in order, with what each one does. Keys are never included.",
+        "description": "List a table's columns in order, with what each one does. Keys are never included. Only a signed-in owner sees the definition of an HTTP column.",
         "operationId": "list_columns",
         "parameters": [
           {
@@ -26711,7 +26724,7 @@
         "summary": "Remove sheet link"
       },
       "get": {
-        "description": "Say when the table's live link was made, without revealing it. Null means there is none.",
+        "description": "Say when the table's live link was made and when it ends, without revealing it. Null means there is none.",
         "operationId": "read_sheet_link",
         "parameters": [
           {
@@ -26814,7 +26827,7 @@
         "summary": "Read sheet link"
       },
       "post": {
-        "description": "Make a private link that always serves the table's current rows as CSV, for IMPORTDATA in Google Sheets. It ends the table's earlier link. Save it: it is shown once.",
+        "description": "Make a private link that always serves the table's current rows as CSV, for IMPORTDATA in Google Sheets. It works for 90 days and ends the table's earlier link. Save it: it is shown once.",
         "operationId": "make_sheet_link",
         "parameters": [
           {

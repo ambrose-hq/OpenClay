@@ -66,13 +66,13 @@ function Download({
 export default function Export({ act, account, ...shown }) {
   const { table, tableId } = shown;
   const base = "/v1/tables/" + tableId + "/sheet-link";
-  const [made, setMade] = useState(null);
+  const [link, setLink] = useState({});
   const [owner, setOwner] = useState(true);
   const [fresh, setFresh] = useState("");
   const [copied, setCopied] = useState(false);
   async function load() {
     try {
-      setMade((await api(base)).created_at);
+      setLink(await api(base));
     } catch (error) {
       if (error.message !== "Owner session required") throw error;
       setOwner(false);
@@ -81,6 +81,8 @@ export default function Export({ act, account, ...shown }) {
   useEffect(() => {
     act(load);
   }, []);
+  const made = link.created_at;
+  const ended = made && new Date(link.expires_at) <= new Date();
   const local = ["localhost", "127.0.0.1"].includes(location.hostname);
   return (
     <section className={styles.stack}>
@@ -108,7 +110,11 @@ export default function Export({ act, account, ...shown }) {
               </p>
             )}
             {made && !fresh && (
-              <p className={styles.hint}>Live link made {when(made)}.</p>
+              <p className={styles.hint}>
+                {ended
+                  ? `The live link ended on ${when(link.expires_at)}. Make a new one to update the sheet again.`
+                  : `Live link made ${when(made)}. It works until ${when(link.expires_at)}.`}
+              </p>
             )}
             {fresh && (
               <div className="notice" role="status">
@@ -116,7 +122,7 @@ export default function Export({ act, account, ...shown }) {
                   Paste this into cell A1 of an empty sheet. If Google asks,
                   allow access. Copy it now, because it isn’t shown again.
                   Anyone who can open that sheet can read this whole table,
-                  including columns you add later.
+                  including columns you add later. The link works for 90 days.
                 </span>
                 <input
                   readOnly
@@ -142,14 +148,15 @@ export default function Export({ act, account, ...shown }) {
                 onClick={() => {
                   if (
                     made &&
+                    !ended &&
                     !confirm(
                       "Make a new link? Sheets that use the current one stop updating.",
                     )
                   )
                     return;
                   act(async () => {
-                    const { link } = await api(base, {});
-                    setFresh(sheetFormula(location.origin, link));
+                    const fresh = await api(base, {});
+                    setFresh(sheetFormula(location.origin, fresh.link));
                     setCopied(false);
                     await load();
                   });

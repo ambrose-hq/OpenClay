@@ -268,7 +268,9 @@ function Column({ act, table, tableId, column, saved, open, back }) {
         <p className={styles.quiet}>
           {column.source === "answer"
             ? `Open ${column.definition.column} to change this question.`
-            : "What this column looks for cannot be changed here. Add a new column instead, then delete this one."}
+            : column.source === "http"
+              ? "Only a signed-in workspace owner can see and change what this column asks, because a web address can hold a secret."
+              : "What this column looks for cannot be changed here. Add a new column instead, then delete this one."}
         </p>
       )}
       {table.columns.find((c) => c.id === column.id)?.value_type === "list" && (

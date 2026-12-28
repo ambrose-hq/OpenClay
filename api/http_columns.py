@@ -64,6 +64,11 @@ def people_only(auth: Auth):
 People = Depends(people_only)
 
 
+def sees_request(auth):
+    """A web address, header or body can hold a secret that nobody noticed."""
+    return not auth or (auth[1] == "session" and auth[0]["role"] == "owner")
+
+
 def key_access(auth, request):
     """A saved key can do anything its website allows, so owners decide its use."""
     if auth and auth[0]["role"] != "owner" and names(request)[1]:

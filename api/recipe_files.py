@@ -23,7 +23,14 @@ from api.columns import (
     research_spec,
     version,
 )
-from api.http_columns import PARTS, HttpColumn, http_spec, key_access, people_only
+from api.http_columns import (
+    PARTS,
+    HttpColumn,
+    http_spec,
+    key_access,
+    people_only,
+    sees_request,
+)
 from api.paging import Paging
 from shared.contact_checks import OPTIONS
 from shared.models import Column, ReasoningColumn, ResearchColumn, Table
@@ -278,7 +285,7 @@ def list_recipes(page: Paging) -> list[dict[str, str]]:
     response_class=Response,
     responses={200: {"content": {"application/yaml": {"schema": {"type": "string"}}}}},
 )
-def export_recipe(table_id: int, db: Database):
+def export_recipe(table_id: int, db: Database, auth: Auth):
     """Download column definitions and segment overrides without stored credentials, rows or observations."""
     if not db.get(Table, table_id, populate_existing=True):
         raise HTTPException(404, "Unknown table")
@@ -286,6 +293,11 @@ def export_recipe(table_id: int, db: Database):
     for c in db.scalars(
         select(Column).filter_by(table_id=table_id).order_by(Column.id)
     ):
+        source = recipe_spec(db, c.recipe_version_hash).get("source")
+        if source == "http" and not sees_request(auth):
+            raise HTTPException(
+                403, f"Ask a signed-in workspace owner, because of the column {c.name}"
+            )
         entries.append(
             {
                 "definition": portable(db, c.name, c.recipe_version_hash, c.params),

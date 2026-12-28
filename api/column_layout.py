@@ -7,9 +7,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from api.auth import Database
+from api.auth import Auth, Database
 from api.columns import Name, editable, version
 from api.contracts import ColumnSettings
+from api.http_columns import sees_request
 from api.paging import Paging
 from api.recipe_files import portable
 from api.table_history import clear_history
@@ -44,8 +45,8 @@ def columns(db, table_id, column_id):
 
 
 @router.get("", response_model=list[ColumnSettings])
-def list_columns(table_id: int, db: Database, page: Paging):
-    """List a table's columns in order, with what each one does. Keys are never included."""
+def list_columns(table_id: int, db: Database, page: Paging, auth: Auth):
+    """List a table's columns in order, with what each one does. Keys are never included. Only a signed-in owner sees the definition of an HTTP column."""
     if not db.get(Table, table_id, populate_existing=True):
         raise HTTPException(404, "Unknown table")
     items = db.scalars(
@@ -55,6 +56,7 @@ def list_columns(table_id: int, db: Database, page: Paging):
             .order_by(Column.position.asc().nulls_last(), Column.id)
         )
     ).all()
+    sources = {c.id: recipe_spec(db, c.recipe_version_hash).get("source") for c in items}
     return [
         {
             "id": c.id,
@@ -63,9 +65,11 @@ def list_columns(table_id: int, db: Database, page: Paging):
             "hidden": c.hidden,
             "run_if": c.run_if,
             "segments": [r["segment"] for r in c.segment_rules],
-            "source": recipe_spec(db, c.recipe_version_hash).get("source"),
+            "source": sources[c.id],
             "reads": reads(db, c),
-            "definition": definition(db, c),
+            "definition": definition(db, c)
+            if sources[c.id] != "http" or sees_request(auth)
+            else None,
         }
         for c in page.trim(items)
     ]

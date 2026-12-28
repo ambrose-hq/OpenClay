@@ -1,4 +1,5 @@
 import logging
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
@@ -95,7 +96,7 @@ def owner(client, db, monkeypatch):
 def test_a_live_link_serves_the_current_rows_until_it_ends(client, db, owner):
     table = imported(client)
     path = f"/v1/tables/{table}/sheet-link"
-    assert client.get(path).json() == {"created_at": None}
+    assert client.get(path).json() == {"created_at": None, "expires_at": None}
     made = client.post(path)
     assert made.status_code == 201 and made.headers["cache-control"] == "no-store"
     first = made.json()["link"]
@@ -120,6 +121,21 @@ def test_a_live_link_serves_the_current_rows_until_it_ends(client, db, owner):
     assert client.delete(path).status_code == 204
     assert public(second).status_code == 404
     assert client.delete(path).status_code == 404
+
+
+def test_a_live_link_ends_after_90_days(client, db, owner):
+    table = imported(client)
+    path = f"/v1/tables/{table}/sheet-link"
+    link = client.post(path).json()["link"]
+    saved = db.scalar(select(SheetLink))
+    for days, status in ((89, 200), (2, 404)):
+        saved.created_at -= timedelta(days=days)
+        db.commit()
+        assert client.get(link, headers={"Authorization": ""}).status_code == status
+    state = client.get(path).json()
+    assert state["created_at"] < state["expires_at"]
+    fresh = client.post(path).json()["link"]
+    assert client.get(fresh, headers={"Authorization": ""}).is_success
 
 
 def test_only_an_owner_of_the_workspace_can_make_a_live_link(client, db, owner):

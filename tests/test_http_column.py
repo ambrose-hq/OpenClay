@@ -71,8 +71,9 @@ def test_reads_a_value_and_shows_where_it_came_from(client, db, web):
     fact = db.scalar(select(Evidence).filter_by(table_id=table))
     assert fact.value == 1430 and fact.provider == "http"
     assert fact.quote == "company.staff[0].count: 1430"
-    assert fact.source_url == "https://api.acme.com/v1/companies?domain=example.org"
-    assert web.sent[0][:3] == ("GET", fact.source_url, None)
+    # Proof can be shared, so it names the website and leaves out the rest.
+    assert fact.source_url == "https://api.acme.com"
+    assert web.sent[0][:3] == ("GET", URL.replace("{{domain}}", "example.org"), None)
 
 
 def test_several_columns_share_one_request(client, db, web):
@@ -462,6 +463,37 @@ def test_only_owners_decide_where_a_saved_key_is_used(client, db, web, people): 
         ).json()["table_id"]
         moved = call(who, "POST", f"/tables/{other}/recipe", yaml_text=recipe)
         assert moved.status_code == status, moved.text
+
+
+def test_only_a_signed_in_owner_sees_what_is_asked(client, db, web, people):  # noqa: F811
+    table = client.post(
+        "/tables/import",
+        json={
+            "csv_text": "domain\nexample.org\n",
+            "mapping": {"domain": "domain"},
+            "row_key_field": "domain",
+        },
+        headers=people["owner"],
+    ).json()["table_id"]
+    path = f"/v1/tables/{table}"
+    rule = {"name": "size", "source": "input", "prompt": "Size", "input_field": "domain"}
+    hidden_address = URL.replace("companies", "hook-8f2c91")
+    for kind, body in (("research", rule), ("http", {"name": "x", "url": hidden_address})):
+        made = client.post(f"{path}/{kind}", json=body, headers=people["owner"])
+        assert made.status_code == 201, made.text
+    for who, sees in (
+        ("owner", True),
+        ("owner key", False),
+        ("member", False),
+        ("member key", False),
+    ):
+        listed = client.get(path + "/columns", headers=people[who])
+        plain, asked = listed.json()
+        assert plain["definition"] and asked["source"] == "http"
+        assert bool(asked["definition"]) == sees
+        recipe = client.get(path + "/recipe", headers=people[who])
+        assert recipe.status_code == (200 if sees else 403)
+        assert ("hook-8f2c91" in listed.text + recipe.text) == sees
 
 
 def test_paths_conversion_and_rename():

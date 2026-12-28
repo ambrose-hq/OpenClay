@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 from shared.http_column import Blank, call, convert, pick, shown
 from shared.models import Evidence
@@ -35,7 +36,8 @@ def http_cell(db, run, row, spec, fields, parents, meter):
         fact_key=spec["fact_key"],
         value_type=kind,
         value=value,
-        source_url=url,
+        # Proof can be shared, and the rest of an address can hold a secret.
+        source_url="https://" + urlsplit(url).hostname,
         quote=quote[:2000],
         provider="test" if meter.test_mode else "http",
         fetched_at=datetime.now(UTC),

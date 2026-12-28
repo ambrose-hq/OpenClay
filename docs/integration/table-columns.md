@@ -4,7 +4,10 @@ See [web questions](web-questions.md) for asking about several columns or for se
 answers at once.
 
 `GET /v1/tables/{id}/columns` lists the columns in order. Each `definition` can be
-changed and sent back to the route that edits that kind of column.
+changed and sent back to the route that edits that kind of column. For a column that calls
+another web service, only a signed-in owner sees the `definition`, because a web address
+can hold a secret. Others get null, and only a signed-in owner can download such a table's
+recipe.
 
 Use `PATCH /v1/tables/{id}/columns/{column_id}` with any of `name`, `position`
 (zero-based) and `hidden`. A successful response contains all three plus `id`.

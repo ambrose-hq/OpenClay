@@ -33,6 +33,7 @@ Google reads it again about once an hour. The link serves the same rows and colu
 the CSV export, including columns added later. Changes made in the sheet do not come back.
 
 Anyone who has the link can read the whole table, and anyone who can open the sheet can
-see the link. To end it, call `DELETE /v1/tables/{id}/sheet-link`, make a new link, or
-delete the table. `GET` on the same path says when the current link was made. A link can
+see the link. It works for 90 days, then make a new one. To end it sooner, call `DELETE /v1/tables/{id}/sheet-link`, make a new link, or
+delete the table. `GET` on the same path says when the current link was made
+and when it ends. A link can
 be read 60 times in 10 minutes.
