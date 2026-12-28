@@ -3,6 +3,7 @@ import Choose from "./Choose";
 import ClayImport from "./ClayImport";
 import CrmImport from "./CrmImport";
 import PasteList from "./PasteList";
+import { Goal } from "./Plan";
 import { SampleInvite } from "./Sample";
 import Upload from "./Upload";
 
@@ -23,6 +24,8 @@ export default function StartList({
   clearError,
   account,
   sample,
+  goal,
+  setGoal,
 }) {
   const [way, setWay] = useState("Upload a CSV");
   // The rows are saved by now, so say so if only opening the table fails.
@@ -64,6 +67,12 @@ export default function StartList({
   };
   return (
     <section>
+      <Goal goal={goal} change={setGoal}>
+        <p>
+          Optional. Once your companies are in, you get a research plan to check
+          and change. Nothing runs by itself.
+        </p>
+      </Goal>
       <Choose
         title="Start a list"
         text="Bring in the companies you want to research. Nothing runs until you start it."

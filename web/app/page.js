@@ -17,6 +17,7 @@ import ImportResult from "./components/ImportResult";
 import Keys from "./components/Keys";
 import Logo from "./components/Logo";
 import Note from "./components/Note";
+import Plan, { PlanSaved } from "./components/Plan";
 import Reports from "./components/Reports";
 import Rows from "./components/Rows";
 import RunChoices from "./components/RunChoices";
@@ -38,6 +39,7 @@ import {
   plainly,
   same,
 } from "./lib/filters";
+import { newPlan } from "./lib/plan";
 import { controlRun, runText } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
 import { LINKS, askForStar, remember, remembered } from "./lib/start";
@@ -91,6 +93,11 @@ export default function Home() {
     [menu, setMenu] = useState(false),
     // The table and page that the open panel was opened for.
     [choosing, setChoosing] = useState("");
+  // The goal typed before there is a table, then each table's plan that is not
+  // saved yet, and the columns of a plan that was just saved.
+  const [goal, setGoal] = useState(""),
+    [plans, setPlans] = useState({}),
+    [planned, setPlanned] = useState({});
   // What the Grid is asked to show, the saved view it came from, and the row
   // ids that the server found for it.
   const [query, setQuery] = useState(NONE),
@@ -122,7 +129,7 @@ export default function Home() {
       setBusy(false);
     }
   }
-  async function open(next, imported = null) {
+  async function open(next, imported = null, place = "Grid") {
     const list = await api("/tables");
     const selected = next || list[0]?.id;
     const data = selected ? await loadTable(selected) : null;
@@ -132,7 +139,7 @@ export default function Home() {
     setTable(data);
     setPage(
       selected
-        ? "Grid"
+        ? place
         : remembered(store).hidden
           ? "Start a list"
           : "Get started",
@@ -152,6 +159,7 @@ export default function Home() {
     const data = await loadTable(id);
     // Another table can be open by the time a slow answer arrives.
     if (current.current === id) setTable(data);
+    return data;
   }
   /** Say what happened to a view. An older error no longer matters then. */
   function say(words) {
@@ -280,6 +288,7 @@ export default function Home() {
   const begin = (selection) =>
     act(async () => {
       await controlRun("start", base, undefined, limits, selection);
+      setPlanned(drop);
       setChoosing("");
       await update();
     });
@@ -307,7 +316,36 @@ export default function Home() {
       await update();
     }, data);
   }
-  const showing = ["Columns", "Workflow", "Rows", "Copies"].includes(page)
+  const plan = plans[id];
+  const changePlan = (change) =>
+    setPlans((all) => (all[id] ? { ...all, [id]: change(all[id]) } : all));
+  const drop = (all) => ({ ...all, [id]: undefined });
+  function openPlan() {
+    if (!plan) setPlans({ ...plans, [id]: newPlan("") });
+    visit("Plan");
+  }
+  function leavePlan() {
+    visit("Grid");
+    // The button that had the focus is gone.
+    setTimeout(() => title.current?.focus());
+  }
+  const planning = !!(plan?.lines || plan?.goal);
+  /** Open the table that was just filled, and its plan when there is a goal. */
+  async function imported(result) {
+    const wanted = goal.trim();
+    const to = result.table_id;
+    if (!wanted) return open(to, result);
+    // Edits to an older plan of this table stay, next to the new goal.
+    setPlans((all) => ({
+      ...all,
+      [to]: all[to]?.lines ? { ...all[to], goal: wanted } : newPlan(wanted),
+    }));
+    await open(to, result, "Plan");
+    setGoal("");
+  }
+  const showing = ["Columns", "Workflow", "Rows", "Copies", "Plan"].includes(
+    page,
+  )
     ? "Grid"
     : page;
   const link = (name) =>
@@ -340,7 +378,16 @@ export default function Home() {
             <select
               aria-label="Table"
               value={id}
-              onChange={(e) => act(() => open(+e.target.value))}
+              // Off while the page works, so nobody leaves a table mid-save.
+              disabled={busy}
+              onChange={async (e) => {
+                const menu = e.currentTarget;
+                await act(() => open(+e.target.value));
+                // Being off took the focus away.
+                setTimeout(() => {
+                  if (document.activeElement === document.body) menu.focus();
+                });
+              }}
             >
               {tables.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -474,12 +521,25 @@ export default function Home() {
         )}
         {/* Hidden, not removed, so coming back to the Grid does not move focus. */}
         {report && (
-          <div hidden={page !== "Grid"}>
+          <div hidden={!["Grid", "Plan"].includes(page)}>
             <ImportResult report={report} close={() => setReport(null)} />
           </div>
         )}
         {page === "Grid" && table && (
           <>
+            {planned[id] && (
+              <PlanSaved
+                key={"planned " + id}
+                tableId={id}
+                {...planned[id]}
+                quiet={planning}
+                openKeys={() => visit("Keys")}
+                close={() => {
+                  setPlanned(drop);
+                  title.current.focus();
+                }}
+              />
+            )}
             <div className="title">
               <h2 ref={title} tabIndex={-1}>
                 {table.name} ·{" "}
@@ -488,6 +548,17 @@ export default function Home() {
                   {table.rows.length} {table.rows.length === 1 ? "row" : "rows"}
                 </span>
               </h2>
+              {planning ? (
+                <button className="primary" onClick={openPlan}>
+                  Back to the plan
+                </button>
+              ) : (
+                !table.columns.length && (
+                  <button className="primary" onClick={openPlan}>
+                    Plan the research
+                  </button>
+                )
+              )}
               <button onClick={() => visit("Columns")}>
                 Columns{hidden > 0 && ` (${hidden} hidden)`}
               </button>
@@ -604,6 +675,32 @@ export default function Home() {
             )}
           </>
         )}
+        {table && page === "Plan" && plan && (
+          <Plan
+            key={"Plan " + id}
+            act={act}
+            table={table}
+            tableId={id}
+            plan={plan}
+            change={changePlan}
+            reload={update}
+            saved={async (names, manage, earlier) => {
+              setPlans(drop);
+              setPlanned((all) => ({
+                ...all,
+                [id]: { names, manage, earlier },
+              }));
+              if (current.current === id) setPage("Grid");
+              await update();
+            }}
+            openKeys={() => visit("Keys")}
+            back={leavePlan}
+            discard={() => {
+              setPlans(drop);
+              leavePlan();
+            }}
+          />
+        )}
         {/* Hidden, not removed, so the answers stay while you look at the Grid. */}
         {table && (
           <Ask
@@ -712,7 +809,9 @@ export default function Home() {
             act={act}
             table={table}
             tableId={id}
-            imported={(result) => open(result.table_id, result)}
+            imported={imported}
+            goal={goal}
+            setGoal={setGoal}
             clearError={() => setError("")}
             account={{ menu, open: () => setMenu(true) }}
           />

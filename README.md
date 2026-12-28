@@ -701,6 +701,28 @@ on the Grid, or every row. Both include hidden columns. A live Google Sheet
 always holds the whole table. Agents use the same views through the API. See
 [table views](docs/integration/table-views.md).
 
+### Plan the research from a goal
+
+**Start a list** asks **What are you looking for?** Write it in your own words, such as
+“companies with at least 200 employees that sell to hospitals”, then bring in your
+companies. You get a plan with one line for each thing to find out. The box is
+optional. A table without columns also has a **Plan the research** button.
+
+Check every line, because the suggestion is only a starting point:
+
+- **Employees and funding** come from a field in your file, company data or the web,
+  with a lowest and a highest number. A field in your file is free. Values such as
+  `1,200` or `$40` are read as numbers. Values such as `51-200` stay blank.
+- **Industry and location** come from the same places and are only shown.
+- **Yes or no questions** are answered from the web, with proof. Each one must be
+  yes, must be no, or is only shown.
+
+The lines that count make a rule, which is saved as the column `fit`. **Use this
+plan** saves all the columns or none, and starts no run. It stays off while a line
+cannot run, and says why, for example that a key or its price in `OPENCLAY_PRICES` is
+missing. Company data asks only the services that have a key and a price when you
+save the plan. A plan that is not saved yet is lost when you reload the page.
+
 ### Choose what to run
 
 **Start run** opens a panel where you choose what to run and see the price first.
