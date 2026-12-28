@@ -316,18 +316,18 @@ def definitions(goal):
     rule = size_rule(text)
     rest = rule[2] if rule else text
     if rule or re.search(r"\b(employees?|headcount|company size|staff)\b", text):
-        research("employees", "Employee count", waterfall=["apollo", "hunter", "pdl", "web"])
+        research("employees", "Employee count", waterfall=["hunter", "pdl", "web"])
         if rule:
             expression, params, _ = rule
             criteria.append(expression)
     if re.search(r"\b(funded|funding|raised|investment)\b", text):
-        research("funding", "Total funding raised in USD", waterfall=["apollo", "pdl", "web"])
+        research("funding", "Total funding raised in USD", waterfall=["pdl", "web"])
     if re.search(
         r"\b(industry|sector|software|fintech|saas|healthcare|manufacturing)\b", text
     ):
-        research("industry", "Industry", waterfall=["hunter", "apollo", "web"])
+        research("industry", "Industry", waterfall=["hunter", "web"])
     if re.search(r"\b(headquarters|location|located|based in|country)\b", text):
-        research("location", "Headquarters location", waterfall=["apollo", "hunter", "web"])
+        research("location", "Headquarters location", waterfall=["hunter", "web"])
     hiring = hiring_rule(rest)
     if hiring is not None:
         research(

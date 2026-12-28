@@ -24,7 +24,7 @@ def test_preview_build_and_run(client, db, monkeypatch):
     assert columns["contacts"]["role"].lower() == "head of sales"
     assert columns["hiring"]["checker"]
     assert columns["contacts"]["providers"] == ["hunter"]
-    assert columns["employees"]["source"] == "apollo"
+    assert columns["employees"]["source"] == "hunter"
     body = {
         "goal": GOAL,
         "preview_id": proposal["preview_id"],
@@ -177,6 +177,8 @@ def test_company_facts_fall_back_to_the_web():
     columns, _, _ = plan("Find companies and their industry, location, headcount and funding")
     assert set(columns) == {"employees", "funding", "industry", "location"}
     assert all(c.waterfall[-1] == "web" for c in columns.values())
+    # Apollo only when a person asks for it.
+    assert not any("apollo" in c.waterfall for c in columns.values())
 
 
 @pytest.mark.parametrize(
