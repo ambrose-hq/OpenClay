@@ -51,6 +51,12 @@ export function changed(definition, form) {
   return body;
 }
 
+/** Which other forms on a column's page have changes. They go by their headings. */
+export const stillToSave = (forms) =>
+  forms.length
+    ? `Not saved yet: ${new Intl.ListFormat("en").format(forms.map((f) => `“${f}”`))}. Your changes are still here.`
+    : "";
+
 /** Why a column cannot be deleted yet. Undefined when nothing uses it. */
 export function usedBy({ columns, views, scheduled, auto_run, lookups = [] }) {
   const users = [

@@ -40,9 +40,9 @@ import {
   same,
 } from "./lib/filters";
 import { newPlan } from "./lib/plan";
-import { controlRun, runText } from "./lib/runs";
+import { controlRun, runText, updateCost } from "./lib/runs";
 import { thresholdName, withThreshold } from "./lib/simulate";
-import { LINKS, askForStar, remember, remembered } from "./lib/start";
+import { LINKS, askForStar, lastList, remember, remembered } from "./lib/start";
 import { ignoreSecondTap } from "./lib/taps";
 
 const TABS = [
@@ -59,6 +59,7 @@ const TABS = [
 ];
 const STALE = ["Table already running", "Choose existing columns"];
 const store = () => window.localStorage;
+const lists = lastList(() => window.sessionStorage);
 
 async function loadTable(id) {
   const [table, answers] = await Promise.all([
@@ -131,11 +132,12 @@ export default function Home() {
   }
   async function open(next, imported = null, place = "Grid") {
     const list = await api("/tables");
-    const selected = next || list[0]?.id;
+    const selected = next || lists.read(list) || list[0]?.id;
     const data = selected ? await loadTable(selected) : null;
     setTables(list);
     if (selected !== id) openView(null);
     setId(selected || "");
+    if (selected) lists.keep(selected);
     setTable(data);
     setPage(
       selected
@@ -587,7 +589,7 @@ export default function Home() {
                 {outdatedCount.toLocaleString()}{" "}
                 {outdatedCount === 1 ? "answer is" : "answers are"} out of date
                 because a fact behind {outdatedCount === 1 ? "it" : "them"}{" "}
-                changed.
+                changed. {updateCost(limits)}
                 <button
                   onClick={() =>
                     act(async () => {

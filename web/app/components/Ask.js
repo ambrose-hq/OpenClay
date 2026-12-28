@@ -250,13 +250,19 @@ export default function Ask({ hidden, act, table, tableId, inspect, added }) {
           Start over
         </button>
       ) : (
-        <div className={styles.ideas}>
-          {ideas(table).map((text) => (
-            <button key={text} onClick={() => ask(text)}>
-              {text}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className={styles.ideas}>
+            {ideas(table).map((text) => (
+              <button key={text} onClick={() => ask(text)}>
+                {text}
+              </button>
+            ))}
+          </div>
+          <p className={styles.reading}>
+            Each question can spend up to $0.05 with your AI key. These examples
+            can too.
+          </p>
+        </>
       )}
       <ol className={styles.turns} aria-live="polite">
         {turns.map(({ question, answer }, i) => (

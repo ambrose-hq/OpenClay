@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { aiForm, buildAi, columnName, example, KINDS } from "../lib/ai";
 import api from "../lib/api";
 import { insertAt } from "../lib/http";
@@ -7,8 +7,18 @@ import TriedAnswers from "./TriedAnswers";
 
 const TRIED = 3;
 
-/** Let a model write a column from what the table already holds. */
-export default function AiColumn({ act, table, tableId, added, editing }) {
+/**
+ * Let a model write a column from what the table already holds. `report` hears
+ * what the form holds, so a page can tell that it is not saved yet.
+ */
+export default function AiColumn({
+  act,
+  table,
+  tableId,
+  added,
+  editing,
+  report,
+}) {
   const base = `/v1/tables/${tableId}/ai`;
   const names = [...table.fields, ...table.columns.map((c) => c.name)].filter(
     (n) => n !== editing?.name,
@@ -26,6 +36,7 @@ export default function AiColumn({ act, table, tableId, added, editing }) {
   });
   const [tried, setTried] = useState();
   const cursor = useRef(0);
+  useEffect(() => report?.(form), [form]);
 
   function set(field, value) {
     setForm((f) => ({ ...f, [field]: value }));

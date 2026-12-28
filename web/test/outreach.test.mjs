@@ -8,7 +8,9 @@ import {
   contactColumns,
   pace,
   portion,
+  previewOf,
   readRule,
+  sameAddress,
 } from "../app/lib/outreach.js";
 
 const table = {
@@ -36,6 +38,36 @@ test("chooses rows by answer or segment, without the ones left out", () => {
   assert.deepEqual(chooseRows(table, "weak:1"), [12]);
   assert.deepEqual(chooseRows(table, "tag:EU"), [10]);
   assert.deepEqual(chooseRows(table, "tag:a:b"), [11]);
+});
+
+test("a person left out stays out when another row has their address", () => {
+  const people = {
+    ...table,
+    rows: [
+      { id: 1, inputs: { mail: "Ann@a.org" }, values: { 2: [] } },
+      { id: 2, inputs: { mail: " ann@a.org " }, values: {} },
+      { id: 3, inputs: {}, values: { 2: [{ email: "ann@a.org" }] } },
+    ],
+  };
+  const ann = { row_id: 1, to: "ann@a.org" };
+  assert.deepEqual(sameAddress(people, "field:mail", ann), [1, 2]);
+  assert.deepEqual(sameAddress(people, "column:2", { ...ann, row_id: 3 }), [3]);
+  // The row that was shown is always one of them.
+  assert.deepEqual(sameAddress(people, "field:other", ann), [1]);
+});
+
+test("the server is never asked for a preview of nobody", async () => {
+  const sent = [];
+  const send = async (path, body) => (sent.push(body), { emails: [1] });
+  assert.deepEqual(await previewOf(send, "/p", { row_ids: [] }), {
+    emails: [],
+    skipped: [],
+  });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(await previewOf(send, "/p", { row_ids: [4] }), {
+    emails: [1],
+  });
+  assert.deepEqual(sent, [{ row_ids: [4] }]);
 });
 
 test("only a list of people with emails can be a recipient", () => {
@@ -86,4 +118,17 @@ test("names a better version only when chance is an unlikely reason", () => {
   assert.equal(compare([v(200, 20, 50), v(200, 22, 50)]), early);
   assert.equal(portion(3, 25), "12%");
   assert.equal(portion(0, 0), "");
+});
+
+test("one address with an accent is found in both ways to write it", () => {
+  const people = {
+    rows: [
+      { id: 1, inputs: { mail: "Ann@bücher.example" } },
+      { id: 2, inputs: { mail: "ann@xn--bcher-kva.example" } },
+      { id: 3, inputs: { mail: "bob@bücher.example" } },
+      { id: 4, inputs: { mail: "not an address" } },
+    ],
+  };
+  const shown = { row_id: 2, to: "ann@xn--bcher-kva.example" };
+  assert.deepEqual(sameAddress(people, "field:mail", shown), [1, 2]);
 });

@@ -132,3 +132,112 @@ def test_append_with_overlapping_domains_and_different_headers(client):
         ["example.org", "First"],
         ["new.org", "A\nB"],
     ]
+
+
+def headers(client, text):
+    return client.post("/csv/headers", json={"csv_text": text}).json()
+
+
+def inputs(db, table_id):
+    query = select(Row.inputs).where(Row.table_id == table_id).order_by(Row.id)
+    return list(db.scalars(query))
+
+
+@pytest.mark.parametrize("separator", [";", "\t"])
+def test_reads_other_separators(client, db, separator):
+    text = (
+        '\ufeff"Company";Revenue;Site\r\n'
+        "Acme, Inc.;1,5;acme.example\r\n"
+        '"Two; ""lines""\r\nhere";2;two.example\r\n'
+        "\r\n"
+    ).replace(";", separator)
+    names = headers(client, text)
+    assert names == ["Company", "Revenue", "Site"]
+    data = {"csv_text": text, "mapping": {n: n.lower() for n in names}}
+    report = client.post("/tables/import", json=data | {"row_key_field": "site"})
+    assert report.json()["inserted"] == 2
+    assert inputs(db, report.json()["table_id"]) == [
+        {"company": "Acme, Inc.", "revenue": "1,5", "site": "acme.example"},
+        {
+            "company": f'Two{separator} "lines"\r\nhere',
+            "revenue": "2",
+            "site": "two.example",
+        },
+    ]
+
+
+@pytest.mark.parametrize("good", [2, 20])
+def test_reports_a_bad_line_in_a_file_with_semicolons(client, good):
+    rows = "".join(f"Company {i};c{i}.example\n" for i in range(good))
+    text = "Company;Site\n" + rows + "Short\n"
+    assert headers(client, text) == ["Company", "Site"]
+    data = payload("") | {"csv_text": text}
+    report = client.post("/tables/import", json=data).json()
+    assert report["inserted"] == good
+    assert [r["line"] for r in report["invalid_rows"]] == [good + 2]
+
+
+@pytest.mark.parametrize(
+    "text, names",
+    [
+        # Commas win, whatever else is in the header or the values.
+        ("Name;legal,Site;web\nA;b,a.example\nC;d,c.example\n", 2),
+        ('"Name;legal",Site\n"A;b",a.example\n', 2),
+        ("Name\tlegal,Site\nA\tb,a.example\n", 2),
+        # One column, with a semicolon or a tab in its header.
+        ("Name; legal\nAcme\nOther\n", 1),
+        ("Name; legal\nAcme; Inc\nOther\nThird\n", 1),
+        ("Name; legal\nA; b\nC\nE; f; g\nD; e\n", 1),
+        ('"Name;legal"\nA;b\nC;d\n', 1),
+        ("Name\tlegal\nAcme\n", 1),
+        # Nothing to compare the header with.
+        ("Name;legal\n", 1),
+    ],
+)
+def test_files_that_only_contain_a_semicolon_stay_the_same(client, db, text, names):
+    expected = list(csv.reader(io.StringIO(text)))
+    header = headers(client, text)
+    assert header == expected[0] and len(header) == names
+    data = {
+        "csv_text": text,
+        "mapping": {name: name for name in header},
+        "row_key_field": header[0],
+        "key_type": "text",
+    }
+    report = client.post("/tables/import", json=data).json()
+    assert report["invalid_rows"] == []
+    assert inputs(db, report["table_id"]) == [
+        dict(zip(header, record)) for record in expected[1:]
+    ]
+
+
+def test_headers_and_import_read_old_line_breaks_the_same_way(client):
+    text = "Company,Site\rAcme,acme.example\r"
+    assert headers(client, text) == ["Company", "Site"]
+    report = client.post("/tables/import", json=payload("") | {"csv_text": text})
+    assert report.json()["inserted"] == 1
+
+
+def test_no_table_when_no_row_can_be_added(client, db):
+    count = select(func.count()).select_from(Table)
+    before = db.scalar(count)
+    data = payload("".join(f"Company {i},none\n" for i in range(7)) + "Short\nBlank,\n")
+    response = client.post("/tables/import", json=data)
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "No table was made, because no row could be added."
+        " 7 rows: invalid domain (lines 2, 3, 4, 5, 6 and more)."
+        " 1 row: invalid field count or character (line 9)."
+        " 1 row: missing or oversized key (line 10)."
+    )
+    assert db.scalar(count) == before
+
+
+def test_empty_imports_that_still_work(client):
+    created = client.post("/tables/import", json=payload(""))
+    assert created.json()["inserted"] == 0
+    # Adding to a table reports the lines, as the table is already there.
+    path = f"/tables/{created.json()['table_id']}/import"
+    added = client.post(path, json=payload("Bad,none\n"))
+    assert added.status_code == 200
+    assert [r["line"] for r in added.json()["invalid_rows"]] == [2]

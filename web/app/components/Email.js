@@ -6,6 +6,8 @@ import {
   contactColumns,
   days,
   pace,
+  previewOf,
+  sameAddress,
   yesNoColumns,
 } from "../lib/outreach";
 import Mailboxes, { Mailbox } from "./Mailbox";
@@ -185,12 +187,16 @@ function Write({ table, tableId, act, mailboxes, sent }) {
   });
   function show(without, start = 0) {
     act(async () => {
-      const result = await api(base + "/preview", request(without)).catch(
-        (error) => {
-          if (error.message !== "Connect a mailbox first") throw error;
-          throw new Error("Ask a workspace owner to connect a mailbox first.");
-        },
-      );
+      const result = await previewOf(
+        api,
+        base + "/preview",
+        request(without),
+      ).catch((error) => {
+        // The old preview still has whoever was just left out, so it goes too.
+        change({ left: without });
+        if (error.message !== "Connect a mailbox first") throw error;
+        throw new Error("Ask a workspace owner to connect a mailbox first.");
+      });
       change({ left: without });
       setPreview(result);
       setAt(Math.min(start, Math.max(0, result.emails.length - 1)));
@@ -458,21 +464,35 @@ function Write({ table, tableId, act, mailboxes, sent }) {
                 </div>
               ))}
             </article>
-            <button onClick={() => show([...draft.left, letter.row_id], at)}>
+            <button
+              onClick={() =>
+                show(
+                  [...draft.left, ...sameAddress(table, draft.to, letter)],
+                  at,
+                )
+              }
+            >
               Leave out {nameOf(letter.row_id)}
             </button>
           </>
         )}
         {preview && !count && (
           <p className={styles.empty}>
-            There is nobody to email in these rows.
+            {left.length
+              ? "Nobody is left to email, so there is nothing to send."
+              : "There is nobody to email in these rows."}
           </p>
         )}
         {preview && (left.length > 0 || preview.skipped.length > 0) && (
           <div className={styles.skipped}>
             <h3>Not getting this email</h3>
             {left.length > 0 && (
-              <Reason title="You left them out" names={left.map(nameOf)}>
+              <Reason
+                title="You left them out"
+                names={left.map(nameOf)}
+                // With nobody left, this is the way back.
+                open={!count}
+              >
                 <button onClick={() => show([])}>Put them back</button>
               </Reason>
             )}
@@ -484,6 +504,9 @@ function Write({ table, tableId, act, mailboxes, sent }) {
               />
             ))}
           </div>
+        )}
+        {preview && !count && left.length > 0 && (
+          <button disabled>Approve and send</button>
         )}
         {count > 0 && (
           <div className={styles.approve}>
@@ -523,9 +546,9 @@ function Write({ table, tableId, act, mailboxes, sent }) {
   );
 }
 
-function Reason({ title, names, children }) {
+function Reason({ title, names, open, children }) {
   return (
-    <details>
+    <details open={open}>
       <summary>
         {title} <span>{names.length.toLocaleString()}</span>
       </summary>

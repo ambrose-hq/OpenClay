@@ -29,6 +29,38 @@ export function chooseRows(table, choice, left = []) {
     .map((row) => row.id);
 }
 
+/** An address as the server writes it, where "bücher" is "xn--bcher-kva". */
+function plain(address) {
+  const text = String(address ?? "")
+    .trim()
+    .toLowerCase();
+  const at = text.lastIndexOf("@") + 1;
+  try {
+    return text.slice(0, at) + new URL("http://" + text.slice(at)).hostname;
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * Rows to leave out together with the email that was shown. Another row can have
+ * the same address, and would get the email in its place.
+ */
+export function sameAddress(table, to, { row_id, to: address }) {
+  const at = to.indexOf(":") + 1;
+  const key = to.slice(at);
+  const find = to.startsWith("column:")
+    ? (row) => row.values[key]?.[0]?.email
+    : (row) => row.inputs[key];
+  return table.rows
+    .filter((row) => row.id === row_id || plain(find(row)) === plain(address))
+    .map((row) => row.id);
+}
+
+/** Ask for a preview. The server refuses an empty list, so it is not asked then. */
+export const previewOf = async (send, path, body) =>
+  body.row_ids.length ? send(path, body) : { emails: [], skipped: [] };
+
 /** Group left out rows by reason, the most common reason first. */
 export function byReason(skipped) {
   const groups = Map.groupBy(skipped, (s) => s.reason);

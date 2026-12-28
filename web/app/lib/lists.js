@@ -8,6 +8,10 @@ const SITE =
 
 export const isSite = (text) => SITE.test(text);
 
+// Pages about a company that are not its own website.
+export const PROFILE =
+  /^(https?:\/\/)?([\w-]+\.)*(linkedin|crunchbase|twitter|x|facebook|instagram|youtube|tiktok|github|glassdoor|pitchbook|clearbit|google)\.com([/?#]|$)/i;
+
 /** Throws a message to show when text is more than the server can take. */
 export function checkSize(text) {
   if (

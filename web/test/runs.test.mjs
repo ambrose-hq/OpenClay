@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { controlRun, runText } from "../app/lib/runs.js";
+import { controlRun, runText, updateCost } from "../app/lib/runs.js";
 
 const limits = { budget: "5", cell_budget: "0.1" };
 const realFetch = globalThis.fetch;
@@ -82,4 +82,21 @@ test("a paused run says why, even for a reason with no words yet", () => {
     /^Paused because the budget ran out, 6 of 36/,
   );
   assert.match(runText({ ...paused, reason: "new" }), /^Paused because new,/);
+});
+
+test("updating answers says what it can spend before anyone presses it", () => {
+  const says = (budget, cell_budget) => updateCost({ budget, cell_budget });
+  assert.equal(
+    says("5", "0.1"),
+    "Updating can spend up to $5, your budget above.",
+  );
+  assert.match(
+    says("0", "0.1"),
+    /^Updating spends nothing, because your budget/,
+  );
+  assert.match(
+    says("", "0.1"),
+    /^Updating spends nothing, because your budget/,
+  );
+  assert.match(says("5", "0"), /^Updating spends nothing, because “Per cell”/);
 });

@@ -455,6 +455,10 @@ compare trimmed case-sensitive text instead.
   per column, with missing results blank. Text that could be interpreted as
   a spreadsheet formula is prefixed with an apostrophe.
 - Imports accept up to 10 million characters and 256 mapped columns.
+- Files can use commas, semicolons or tabs. Commas are used whenever they split
+  the header.
+- When no row can be added, no table is made, and the refusal says why. A file
+  with only headers still makes an empty table.
   A malformed header, mapping or quoting rejects the request. Bad row widths
   and invalid keys are reported alongside successful rows.
 
