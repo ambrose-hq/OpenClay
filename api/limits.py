@@ -8,6 +8,7 @@ import ipaddress
 import threading
 import time
 from collections import Counter, defaultdict, deque
+from contextlib import contextmanager
 
 from fastapi import Depends, HTTPException, Request
 
@@ -31,9 +32,9 @@ waiting: Counter = Counter()
 gate = threading.Lock()
 
 
-def one_of_few(db=Depends(get_session)):
-    """Keep slow requests from using up the connections that everyone shares."""
-    workspace = workspace_id(db)
+@contextmanager
+def place(workspace):
+    """Keep slow requests from using up what everyone shares."""
     with gate:
         if waiting[workspace] >= EACH_WORKSPACE or waiting.total() >= EVERYONE:
             raise HTTPException(
@@ -45,6 +46,11 @@ def one_of_few(db=Depends(get_session)):
     finally:
         with gate:
             waiting[workspace] -= 1
+
+
+def one_of_few(db=Depends(get_session)):
+    with place(workspace_id(db)):
+        yield
 
 
 def client_ip(request: Request):

@@ -1,7 +1,6 @@
 """Keyless page retrieval with bounded downloads and origin-specific robots rules."""
 
 import socket
-import time
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -9,7 +8,7 @@ import urllib3
 from sqlalchemy.orm import Session
 from trafilatura import extract
 
-from shared.hooks import public
+from shared.hooks import public, within
 from shared.provider_runtime import (
     Disallowed,
     ProviderError,
@@ -20,6 +19,7 @@ from shared.provider_runtime import (
 
 AGENT = "OpenClayBot"
 LIMIT = 2_000_000
+SECONDS = 10
 
 
 def public_address(url: str):
@@ -56,6 +56,7 @@ def download(url: str, *, robots=False) -> Result:
             if parsed.scheme == "https"
             else urllib3.HTTPConnectionPool(ip)
         )
+        connections.ConnectionCls = within(SECONDS, parsed.scheme == "https")
         target = parsed._replace(
             scheme="", netloc="", fragment="", path=parsed.path or "/"
         ).geturl()
@@ -72,7 +73,7 @@ def download(url: str, *, robots=False) -> Result:
                 redirect=False,
                 retries=False,
                 preload_content=False,
-                timeout=urllib3.Timeout(total=10),
+                timeout=urllib3.Timeout(total=SECONDS),
             ) as response,
         ):
             if response.status == 429:
@@ -88,10 +89,9 @@ def download(url: str, *, robots=False) -> Result:
             if kind not in ("text/plain", "text/html", "application/xhtml+xml"):
                 raise ProviderError("Unsupported content type")
             raw = bytearray()
-            deadline = time.monotonic() + 10
             while chunk := response.read1(65536, decode_content=False):
                 raw.extend(chunk)
-                if len(raw) > LIMIT or time.monotonic() > deadline:
+                if len(raw) > LIMIT:
                     raise ProviderError("Page exceeded download limits")
         content = raw.decode("utf-8", errors="replace")
         if kind != "text/plain" and not robots:

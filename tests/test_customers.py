@@ -5,7 +5,7 @@ from sqlalchemy import select
 from test_signin import CONFIRM, COOKIE, MAGIC, browser, mails  # noqa: F401
 from test_workspaces import account
 
-from shared.models import CustomerInvite, User, Workspace
+from shared.models import CustomerInvite, SignInLink, User, Workspace
 
 PATH = "/v1/customers"
 ACME = {"company": " Acme ", "email": "Ann@acme.example"}
@@ -20,8 +20,6 @@ def admin(browser, db, monkeypatch):  # noqa: F811
 
 def later(db, email):
     """Put the last email more than a minute back."""
-    from shared.models import SignInLink
-
     db.get(CustomerInvite, email).sent_at -= timedelta(minutes=2)
     for link in db.scalars(select(SignInLink).filter_by(email=email)):
         link.sent_at -= timedelta(minutes=2)
@@ -86,10 +84,24 @@ def test_company_starts_its_own_named_workspace(browser, db, mails, admin):  # n
 def test_expired_email_still_lets_them_sign_in(browser, db, mails, admin):  # noqa: F811
     browser.post(PATH, json=ACME, headers=admin)
     later(db, "ann@acme.example")
+    for link in db.scalars(select(SignInLink)):
+        link.expires_at -= timedelta(hours=48)
+    db.commit()
     old = token(mails)
     browser.post(MAGIC, json={"email": "ann@acme.example"})
     assert len(mails) == 2 and browser.post(CONFIRM, json=old).status_code == 400
     browser.post(CONFIRM, json=token(mails))
+    assert browser.get("/v1/workspaces").json()[0]["name"] == "Acme"
+
+
+def test_a_sign_in_link_does_not_end_an_invitation(browser, db, mails, admin):  # noqa: F811
+    browser.post(PATH, json=ACME, headers=admin)
+    invitation = token(mails)
+    later(db, "ann@acme.example")
+    # Anyone can type Ann's address on the sign-in page.
+    browser.post(MAGIC, json={"email": "ann@acme.example"})
+    assert len(mails) == 2
+    assert browser.post(CONFIRM, json=invitation).json()["role"] == "owner"
     assert browser.get("/v1/workspaces").json()[0]["name"] == "Acme"
 
 
@@ -172,8 +184,8 @@ ASK = "/v1/invite-requests"
 
 
 def test_a_website_request_is_approved(browser, db, mails, admin):  # noqa: F811
-    first = {"email": "Ann@acme.example", "wants": "Old"}
-    again = {"email": "ann@acme.example", "wants": " Dental\x00 groups "}
+    first = {"email": "Ann@acme.example", "wants": " Dental\x00 groups "}
+    again = {"email": "ann@acme.example", "wants": "Written by someone else"}
     for body in (first, again):
         reply = browser.post(ASK, json=body, headers={"Origin": "https://site.example"})
         assert reply.status_code == 204 and not reply.content

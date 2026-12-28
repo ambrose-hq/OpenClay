@@ -6,7 +6,9 @@ import socket
 import ssl
 import threading
 import time
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 import anyio
 import pytest
@@ -19,7 +21,7 @@ from test_sheets import owner  # noqa: F401
 
 from api import sheets
 from api.csv_io import Download
-from shared import hooks
+from shared import hooks, inbox, pages
 from shared.calculation import calculate, parse
 from shared.http_column import PLACE, send
 from shared.provider_runtime import ProviderError
@@ -93,8 +95,9 @@ def test_a_deeply_nested_reply_is_refused(monkeypatch):
 
 
 @pytest.fixture
-def website(tmp_path):
-    """A website that sends one byte at a time and never finishes."""
+def website(tmp_path, request):
+    """A server that sends one byte at a time and never finishes."""
+    secure = getattr(request, "param", True)
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "localhost")])
     now = datetime.now(UTC)
@@ -125,8 +128,13 @@ def website(tmp_path):
 
     def serve():
         try:
-            with context.wrap_socket(server.accept()[0], server_side=True) as reader:
-                reader.recv(4096)
+            reader = server.accept()[0]
+            if secure:
+                reader = context.wrap_socket(reader, server_side=True)
+            with reader:
+                reader.settimeout(0.3)
+                with suppress(TimeoutError):  # A mail server speaks first.
+                    reader.recv(4096)
                 reader.sendall(begin[0])
                 while not stop.wait(0.05):
                     reader.sendall(b"a")
@@ -165,6 +173,96 @@ def test_a_website_cannot_stretch_the_time_limit(website, monkeypatch, start):
     with pytest.raises((ValueError, OSError, urllib3.exceptions.HTTPError)):
         hooks.request("GET", "https://slow.example", None, {}, 500_000, 1)
     assert time.monotonic() - began < 2
+
+
+@pytest.mark.parametrize("website", [True, False], indirect=True)
+def test_a_page_cannot_stretch_the_time_limit(website, monkeypatch):
+    port, begin = website
+    begin.append(b"HTTP/1.1 200 OK\r\nX-Slow: ")
+    secure, plain = urllib3.HTTPSConnectionPool, urllib3.HTTPConnectionPool
+    monkeypatch.setattr(
+        pages.urllib3,
+        "HTTPSConnectionPool",
+        lambda ip, **_: secure("127.0.0.1", port, cert_reqs="CERT_NONE"),
+    )
+    monkeypatch.setattr(
+        pages.urllib3, "HTTPConnectionPool", lambda ip: plain("127.0.0.1", port)
+    )
+    monkeypatch.setattr(pages, "SECONDS", 1)
+    for url in ("https://slow.example", "http://slow.example"):
+        parsed = urlsplit(url), "127.0.0.1"
+        monkeypatch.setattr(pages, "public_address", lambda _, found=parsed: found)
+        began = time.monotonic()
+        with pytest.raises(ProviderError):
+            pages.download(url)
+        assert time.monotonic() - began < 2
+
+
+def test_a_plain_page_is_read_whole(monkeypatch):
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        with server.accept()[0] as reader:
+            reader.recv(4096)
+            reader.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nAll")
+            reader.sendall(b" of it")
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    pool = urllib3.HTTPConnectionPool
+    here = ("127.0.0.1", server.getsockname()[1])
+    monkeypatch.setattr(pages.urllib3, "HTTPConnectionPool", lambda ip: pool(*here))
+    parsed = urlsplit("http://quick.example"), here[0]
+    monkeypatch.setattr(pages, "public_address", lambda _: parsed)
+    assert pages.download("http://quick.example").data["text"] == "All of it"
+    thread.join(5)
+    server.close()
+
+
+def test_a_mail_server_cannot_stretch_the_time_limit(website, monkeypatch):
+    port, begin = website
+    begin.append(b"* OK ")
+    context = ssl.create_default_context()
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    monkeypatch.setattr(inbox, "resolve", lambda host: "127.0.0.1")
+    monkeypatch.setattr(inbox, "VISIT", 1)
+    began = time.monotonic()
+    with pytest.raises(inbox.UNREADABLE):
+        inbox.Inbox("mail.example", port, ssl_context=context, timeout=20)
+    assert time.monotonic() - began < 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["a" * 50_000, "a." * 25_000, "a@" + "b-" * 24_000, "a@a" * 16_000, "<" * 50_000],
+)
+def test_a_notice_takes_no_longer_than_its_text(text):
+    began = time.monotonic()
+    raw = b"From: postmaster@example.org\r\n\r\n" + text.encode()
+    inbox.ADDRESS.findall(inbox.notice_text(raw))
+    assert time.monotonic() - began < 0.5
+
+
+def test_addresses_in_a_notice_are_found():
+    text = "To: <ann.lee+x@mail.example.org>, bob@example.co.uk."
+    found = ["ann.lee+x@mail.example.org", "bob@example.co.uk"]
+    assert inbox.ADDRESS.findall(text) == found
+
+
+def test_only_the_newest_messages_are_read(monkeypatch):
+    asked = []
+
+    class Box:
+        def search(self, charset, query):
+            return "OK", [b" ".join(b"%d" % i for i in range(1, 21))]
+
+        def fetch(self, ids, parts):
+            asked.append(ids)
+            return "OK", [(b"head", b"body"), b")"]
+
+    monkeypatch.setattr(inbox, "BATCH", 3)
+    assert len(list(inbox.messages(Box(), "ALL", "", 5))) == 2
+    assert asked == ["16,17,18", "19,20"]
 
 
 class Database:

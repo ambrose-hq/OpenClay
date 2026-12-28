@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 
-from api.auth import Database
+from api.auth import Auth, Database, for_good
 from api.columns import editable
 from api.contracts import TableCreated
 from api.paging import Paging
@@ -57,8 +57,9 @@ def table_versions(table_id: int, db: Database, page: Paging):
 
 
 @router.delete("/versions/{version_id}", status_code=204)
-def delete_table_version(table_id: int, version_id: int, db: Database):
-    """Permanently remove one saved version and its stored data."""
+def delete_table_version(table_id: int, version_id: int, db: Database, auth: Auth):
+    """Permanently remove one saved version and its stored data. Owner required."""
+    for_good(auth)
     removed = db.scalar(
         delete(TableVersion)
         .where(TableVersion.table_id == table_id, TableVersion.id == version_id)

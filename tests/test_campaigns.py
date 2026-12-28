@@ -275,6 +275,26 @@ def test_results_come_from_the_mailbox(client, server, inbox, clock, db):  # noq
     assert results(client, table) == [(0, 6, 2, 1, 1)]
 
 
+def test_an_email_that_cannot_be_read_hides_no_other(
+    client, server, inbox, clock, db
+):  # noqa: F811
+    connect(client, imap_host=IMAP)
+    table = people(client, *addresses(3))
+    assert approve(client, table).status_code == 201
+    send_all(db, clock)
+    now = clock.now
+    inbox.arrives(now, "x@example.net", Auto_Submitted="n\xf6")
+    inbox.arrives(now, ":" * 5000)
+    inbox.arrives(now, "postmaster@example.org", Content_Type="message/rfc822" * 9)
+    # A notice that the email arrived is no bounce.
+    for status in ("delivered", "relayed"):
+        arrived = bounce(status, "p2@example.net")
+        inbox.arrives(now, "postmaster@example.org", **arrived)
+    inbox.arrives(now, "p0@example.net")
+    assert check_one(db)
+    assert results(client, table) == [(0, 3, 1, 0, 0)]
+
+
 def test_an_answer_counts_for_the_last_campaign_before_it(
     client, server, inbox, clock, db
 ):  # noqa: F811

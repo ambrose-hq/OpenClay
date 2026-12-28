@@ -1,4 +1,7 @@
-from sqlalchemy import func, select
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import func, select, update
 from test_incoming import receive
 from test_linked_tables import lookup
 from test_reasoning import setup
@@ -256,3 +259,66 @@ def test_permanent_removal_is_atomic_and_explicit(client, db, hosted):  # noqa: 
     assert client.post(url, json=body).is_success
     assert not db.scalar(select(VersionPart.version_id))
     assert client.get(base(restore(client, t))).json()["rows"] == []
+
+
+def test_arriving_rows_never_push_out_what_people_can_undo(client, db, hosted):  # noqa: F811
+    _, owner = account(db, "alice")
+    client.headers.update(owner)
+    t, root, ids = make(client, db)
+    assert client.post(root + "/delete", json={"row_ids": ids[:1]}).is_success
+    fields = client.get(base(t)).json()["fields"]
+    key = client.get(base(t)).json()["key_field"]
+    mapping = {"mapping": {field: field for field in fields}}
+    link = client.put(base(t) + "/incoming", json=mapping, headers=owner).json()
+    token = {"Authorization": "Bearer " + link["token"]}
+    for post in range(KEEP + 2):
+        data = [{key: f"{post}-{n}.example"} for n in range(100)]
+        assert client.post(link["path"], json=data, headers=token).is_success
+    # Only the state before the first of them is saved that day.
+    versions = client.get(base(t) + "/versions").json()
+    assert [v["reason"] for v in versions] == ["Received rows", "Deleted 1 rows"]
+    assert len(client.get(base(restore(client, t))).json()["rows"]) == len(ids) - 1
+    for _ in range(KEEP + 2):
+        db.execute(
+            update(TableVersion).values(
+                created_at=TableVersion.created_at - timedelta(days=1)
+            )
+        )
+        assert client.post(link["path"], json=data, headers=token).is_success
+    reasons = [v["reason"] for v in client.get(base(t) + "/versions").json()]
+    assert reasons == ["Received rows"] * KEEP + ["Deleted 1 rows"]
+
+
+def test_only_an_owner_deletes_for_good(client, db, hosted):  # noqa: F811
+    from shared.auth import issue_token
+    from shared.models import Membership, User
+
+    wid, owner = account(db, "alice")
+    client.headers.update(owner)
+    t, *_ = setup(client)
+    rid = client.get(base(t)).json()["rows"][0]["id"]
+    user = User(email="member@example.org")
+    db.add(user)
+    db.flush()
+    db.add(Membership(workspace_id=wid, user_id=user.id, role="member"))
+    db.flush()
+    member = {"Authorization": "Bearer " + issue_token(db, wid, user.id, kind="session")}
+    url = base(t) + "/rows/delete"
+    for_good = {"row_ids": [rid], "permanent": True}
+    assert client.post(url, json=for_good, headers=member).status_code == 403
+    assert client.post(url, json={"row_ids": [rid]}, headers=member).is_success
+    (version,) = client.get(base(t) + "/versions").json()
+    url = base(t) + f"/versions/{version['id']}"
+    assert client.delete(url, headers=member).status_code == 403
+    assert client.delete(url).status_code == 204
+
+
+def test_an_agent_never_deletes_for_good():
+    from fastapi import HTTPException
+
+    from api.auth import for_good
+
+    for_good(None)  # Without sign-in, everyone is the owner.
+    for_good(({"role": "owner"}, "access"))
+    with pytest.raises(HTTPException):
+        for_good(({"role": "owner"}, "mcp"))

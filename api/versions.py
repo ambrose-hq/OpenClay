@@ -27,6 +27,7 @@ from shared.runs import SegmentConflict, inputs, plan, row_stage
 from shared.workspaces import recipe_spec, workspace_id
 
 KEEP = 10
+INTAKE = "Incoming webhook"
 LARGE_IMPORT = 100
 
 
@@ -163,9 +164,12 @@ def snapshot(db, table_id, reason):
                     workspace_id=wid, version_id=version, part=index, payload=data
                 )
             )
+        # Rows that arrive by themselves must not push out what people can undo.
+        arrived = TableVersion.actor == INTAKE
         old = (
             select(TableVersion.id)
             .filter_by(table_id=table_id)
+            .where(arrived if db.info["version_actor"] == INTAKE else ~arrived)
             .order_by(TableVersion.id.desc())
             .offset(KEEP)
         )

@@ -6,7 +6,7 @@ import time
 from urllib.parse import urlsplit
 
 import urllib3
-from urllib3.connection import HTTPSConnection
+from urllib3.connection import HTTPConnection, HTTPSConnection
 
 
 def public(address):
@@ -47,23 +47,37 @@ def destination(url):
     return target
 
 
-def within(timeout):
-    """A connection that ends on time, also when the reply comes a few bytes at a time."""
+class Plain(socket.socket):
+    """A socket whose reads can be replaced, as an encrypted one already allows."""
+
+
+def ending(sock, end, longest=None):
+    """Make every read stop at `end`, also when data comes a few bytes at a time."""
+    if type(sock) is socket.socket:
+        timeout = sock.gettimeout()
+        sock = Plain(sock.family, sock.type, sock.proto, fileno=sock.detach())
+        sock.settimeout(timeout)
+    receive = sock.recv_into
+
+    def recv_into(*args):
+        # A timeout covers one read, so give each read only the time left.
+        if (left := end - time.monotonic()) <= 0:
+            raise TimeoutError
+        sock.settimeout(min(left, longest or left))
+        return receive(*args)
+
+    sock.recv_into = recv_into
+    return sock
+
+
+def within(timeout, secure=True):
+    """A connection that ends on time, headers included."""
     end = time.monotonic() + timeout
 
-    class Connection(HTTPSConnection):
+    class Connection(HTTPSConnection if secure else HTTPConnection):
         def connect(self):
             super().connect()
-            sock, receive = self.sock, self.sock.recv_into
-
-            def recv_into(*args):
-                # A timeout covers one read, so give each read only the time left.
-                if (left := end - time.monotonic()) <= 0:
-                    raise TimeoutError
-                sock.settimeout(left)
-                return receive(*args)
-
-            sock.recv_into = recv_into
+            self.sock = ending(self.sock, end)
 
     return Connection
 

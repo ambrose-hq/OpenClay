@@ -22,7 +22,7 @@ def admin(caller: SessionUser, request: Request):
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(hosted), Depends(admin)])
 public = APIRouter(prefix="/v1", dependencies=[Depends(hosted)])
-WAITING = 1000
+WAITING = 20_000
 
 
 class NewCustomer(Mailbox):
@@ -99,12 +99,16 @@ def request_invite(body: Ask, db: Database):
         raise HTTPException(404, "This server takes no requests")
     if db.scalar(select(func.count()).select_from(InviteRequest)) >= WAITING:
         raise HTTPException(429, "Too many requests are waiting. Try again later")
-    # Asking again replaces the earlier request. The reply never says who has asked.
-    asked = {"wants": body.wants.replace("\x00", "").strip(), "asked_at": datetime.now(UTC)}
+    # The first request stays, because anyone can type someone else's address here.
+    # The reply never says who has asked.
     db.execute(
         insert(InviteRequest)
-        .values(email=body.email, **asked)
-        .on_conflict_do_update(index_elements=["email"], set_=asked)
+        .values(
+            email=body.email,
+            wants=body.wants.replace("\x00", "").strip(),
+            asked_at=datetime.now(UTC),
+        )
+        .on_conflict_do_nothing()
     )
     db.commit()
 

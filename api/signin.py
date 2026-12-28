@@ -174,9 +174,14 @@ def deliver(db, email, caller=None, company=None):
     if not company and db.scalar(recent):
         return {"status": "accepted"}
     db.execute(delete(SignInLink).where(SignInLink.expires_at <= now))
-    db.execute(delete(SignInLink).filter_by(email=email, workspace_id=wid))
     token = secrets.token_urlsafe(32)
     lifetime = timedelta(hours=48) if caller or company else timedelta(minutes=15)
+    # Anyone can ask for a sign-in link, so it must not end a longer invitation.
+    db.execute(
+        delete(SignInLink)
+        .filter_by(email=email, workspace_id=wid)
+        .where(SignInLink.expires_at - SignInLink.sent_at <= lifetime)
+    )
     db.add(
         SignInLink(
             digest=digest(token),

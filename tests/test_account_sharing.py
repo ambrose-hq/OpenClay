@@ -196,3 +196,38 @@ def test_invites_expire_rotate_and_require_owner(client, db, monkeypatch):
             },
         )
         assert result.status_code == 404 and invalid not in result.text
+
+
+def test_rows_deleted_for_good_leave_shared_accounts(client, db, monkeypatch):
+    from test_research import add, imported
+
+    monkeypatch.setenv("OPENCLAY_AUTH", "on")
+    _, alice = account(db, "origin")
+    _, bob = account(db, "recipient")
+    client.headers.update(alice)
+    t = imported(client)
+    csv = {
+        "csv_text": "site,count\none.example,1\n",
+        "mapping": {"site": "domain", "count": "count"},
+        "row_key_field": "domain",
+    }
+    assert client.post(f"/v1/tables/{t}/import", json=csv).is_success
+    column = add(client, t, source="input", input_field="count").json()["id"]
+    run(client, db, t)
+    first, second = db.scalars(select(Row.id).filter_by(table_id=t).order_by(Row.id))
+    root = "/v1/account-shares"
+    body = {"table_id": t, "row_ids": [first, second], "column_ids": [column]}
+    grant = client.post(root, json={**body, "invite_code": invite(client, bob)}).json()
+    url = f"{root}/{grant['id']}"
+    assert client.post(url + "/accept", headers=bob).is_success
+    shared = client.get(url, headers=bob)
+    assert len(shared.json()["accounts"]) == 2 and "row_id" not in shared.text
+    delete = f"/v1/tables/{t}/rows/delete"
+    # A deletion that can be undone changes nothing that was shared.
+    assert client.post(delete, json={"row_ids": [first]}).is_success
+    assert len(client.get(url, headers=bob).json()["accounts"]) == 2
+    body = {"row_ids": [first], "permanent": True}
+    assert client.post(delete, json=body).is_success
+    (left,) = client.get(url, headers=bob).json()["accounts"]
+    assert left["domain"] == "one.example"
+    assert client.post(delete, json=body).status_code == 404
