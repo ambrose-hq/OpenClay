@@ -23,7 +23,7 @@ def test_preview_build_and_run(client, db, monkeypatch):
     assert columns["fit"]["params"]["minimum"] == 250
     assert columns["contacts"]["role"].lower() == "head of sales"
     assert columns["hiring"]["checker"]
-    assert columns["contacts"]["providers"] == ["hunter", "apollo"]
+    assert columns["contacts"]["providers"] == ["hunter"]
     assert columns["employees"]["source"] == "apollo"
     body = {
         "goal": GOAL,
@@ -118,6 +118,47 @@ def test_no_part_of_a_goal_is_dropped_or_reversed(goal, formula, params):
     assert (rule, values) == (formula, params)
     if "matches" in columns:
         assert goal in columns["matches"].prompt and columns["matches"].checker
+
+
+@pytest.mark.parametrize(
+    "goal,rule",
+    [
+        ("Companies in the US with over 100 employees", "employees > minimum and matches"),
+        ("companies in the us with over 100 employees", "employees > minimum and matches"),
+        ("Companies in the US", "matches"),
+        ("US companies hiring engineers", "hiring and matches"),
+        ("Give us companies hiring engineers", "hiring"),
+        ("find us companies with over 100 employees", "employees > minimum"),
+    ],
+)
+def test_the_country_is_not_read_as_the_word_us(goal, rule):
+    columns, formula, _ = plan(goal)
+    assert formula == rule
+    assert "matches" not in columns or goal in columns["matches"].prompt
+
+
+@pytest.mark.parametrize(
+    "goal", ["companies with contact emails", "Find companies with contacts", "Companies in the US"]
+)
+def test_every_goal_gives_at_least_one_column(client, goal):
+    shown = client.post(PATH + "/preview", json={"goal": goal})
+    assert shown.is_success and goal in shown.json()["columns"][0]["prompt"]
+
+
+def test_words_taken_out_leave_no_mark_in_a_question():
+    columns, rule, _ = plan("Find the head of sales at software companies in New York")
+    asked = [c.prompt for c in columns.values() if getattr(c, "checker", None)]
+    assert asked == [
+        'Does this describe the company: "software companies"?',
+        'Does this describe the company: "in New York"?',
+    ]
+    assert columns["contacts"].role == "head of sales"
+    columns, _, _ = plan("CTO of fintech startups based in Spain")
+    assert columns["fintech"].prompt == 'Does this describe the company: "fintech startups"?'
+    # Two conditions around the words that were read are judged together.
+    goal = "Retailers with over 50 employees near Berlin using HubSpot"
+    columns, rule, _ = plan(goal)
+    assert rule == "employees > minimum and matches" and goal in columns["matches"].prompt
 
 
 def test_plain_lists_add_no_extra_question():

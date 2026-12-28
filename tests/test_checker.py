@@ -85,13 +85,13 @@ def test_contacts_estimate_before_refresh(client, db, monkeypatch):
         "OPENCLAY_PRICES", '{"hunter.contacts":0.03,"apollo.contact":0.04}'
     )
     t = imported(client)
-    assert contacts(client, t, limit=3).is_success
+    assert contacts(client, t, limit=3, providers=["hunter", "apollo"]).is_success
     criterion = {"name": "fit", "formula": "sales != []"}
     assert client.post(f"/tables/{t}/reasoning", json=criterion).is_success
     result = client.post(
         f"/v1/tables/{t}/simulate", json={"name": "test", "criterion": criterion}
     )
-    assert Decimal(result.json()["summary"]["refresh_estimate"]) == Decimal("0.15")
+    assert Decimal(result.json()["summary"]["refresh_estimate"]) == Decimal("0.21")
     assert db.scalar(select(Evidence)) is None
     from api.scenarios import PreviewMeter
 

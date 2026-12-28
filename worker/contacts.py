@@ -17,7 +17,7 @@ def find_contacts(spec, target, meter):
         if provider == "hunter":
             answer = meter.call(
                 "hunter.contacts",
-                meter.price("hunter.contacts"),
+                meter.price("hunter.contacts") * limit,
                 lambda s: meter.providers(s).hunter_contacts(domain, role, limit),
             )
             contacts = answer.data.get("contacts", [])

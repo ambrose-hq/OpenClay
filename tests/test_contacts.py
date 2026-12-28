@@ -62,10 +62,12 @@ def test_contacts_work_address_and_confidence(client, db, monkeypatch):
         lambda self, db: self.__dict__.update(db=db, transport=transport),
     )
     t = imported(client)
-    assert add(client, t, providers=["hunter"]).status_code == 201
+    created = add(client, t, limit=2)
+    assert created.json()["spec"]["providers"] == ["hunter"]  # Apollo only when asked for.
     assert run(client, db, t)["done"] == 1
     fact = db.scalar(select(Evidence))
-    assert fact.provider == "hunter" and fact.cost == Decimal("0.03")
+    # Hunter charges for each email it returns, also one we do not keep.
+    assert fact.provider == "hunter" and fact.cost == Decimal("0.06")
     (person,) = fact.value
     assert person["email"] == "jane@example.org" and person["confidence"] == 92
     assert b"unused" not in db.scalar(select(ResponseCache.response))

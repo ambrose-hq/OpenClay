@@ -430,8 +430,9 @@ class Contacts(BaseModel):
     input_field: str
     role: str = Field(min_length=1, max_length=120)
     limit: int = Field(default=1, ge=1, le=5)
+    # Apollo only when asked for, since its terms limit this use.
     providers: list[Literal["hunter", "apollo"]] = Field(
-        default_factory=lambda: ["hunter", "apollo"], min_length=1, max_length=2
+        default_factory=lambda: ["hunter"], min_length=1, max_length=2
     )
     verify_emails: bool = False
     mobile_numbers: bool = False
