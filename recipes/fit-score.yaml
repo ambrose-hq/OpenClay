@@ -1,0 +1,25 @@
+version: 1
+title: Fit score
+about: What each company does, a score from 0 to 100 for how well it fits what you sell, and a yes or no from that score.
+group: Good fit
+columns:
+  - definition:
+      name: company_summary
+      input_field: domain
+      source: web
+      prompt: What does the company do, and who is it for?
+      value_type: string
+      checker: true
+  - definition:
+      name: fit_score
+      instruction: >-
+        We sell software that helps sales teams find new customers.
+        Score how well this company fits as a customer.
+        What the company does: {{company_summary}}
+      value_type: number
+      lowest: 0
+      highest: 100
+  - definition:
+      name: good_fit
+      formula: fit_score >= lowest_score
+      params: {lowest_score: 70}

@@ -59,6 +59,10 @@ class Entry(BaseModel):
 class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: Literal[1]
+    # What the template library shows about a file. A table does not keep these.
+    title: str | None = Field(None, max_length=120)
+    about: str | None = Field(None, max_length=300)
+    group: str | None = Field(None, max_length=60)
     columns: list[Entry] = Field(min_length=1, max_length=100)
 
 

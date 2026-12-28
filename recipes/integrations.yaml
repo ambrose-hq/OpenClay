@@ -1,0 +1,12 @@
+version: 1
+title: Integrations
+about: The other products each company says it works with.
+group: Tools and product
+columns:
+  - definition:
+      name: integrations_offered
+      input_field: domain
+      source: web
+      prompt: Which other products does the company say its product integrates with?
+      value_type: list
+      checker: true

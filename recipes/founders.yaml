@@ -1,0 +1,16 @@
+version: 1
+title: Founders and chief executive
+about: Who started each company and who runs it now.
+group: People and first emails
+columns:
+  - definition:
+      name: company_leaders
+      input_field: domain
+      source: web
+      prompt: The company's founders and chief executive
+      answers:
+        - {name: founders, prompt: "Who founded the company?", value_type: list}
+        - {name: chief_executive, prompt: "Who is the chief executive now?", value_type: string}
+      checker: true
+  - definition: {name: founders, column: company_leaders, answer: founders}
+  - definition: {name: chief_executive, column: company_leaders, answer: chief_executive}

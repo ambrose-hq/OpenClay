@@ -1,8 +1,16 @@
 version: 1
+title: Head of sales
+about: The name and job title of the person who leads sales.
+group: People and first emails
 columns:
   - definition:
-      name: sales_leads
-      role: Head of Sales
+      name: sales_lead
       input_field: domain
-      providers: [hunter, apollo]
-      limit: 2
+      source: web
+      prompt: The person who leads sales at the company
+      answers:
+        - {name: sales_lead_name, prompt: "What is the full name of the person who leads sales?", value_type: string}
+        - {name: sales_lead_title, prompt: "What is that person's job title?", value_type: string}
+      checker: true
+  - definition: {name: sales_lead_name, column: sales_lead, answer: sales_lead_name}
+  - definition: {name: sales_lead_title, column: sales_lead, answer: sales_lead_title}

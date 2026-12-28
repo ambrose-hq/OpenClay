@@ -1,0 +1,17 @@
+version: 1
+title: Opening line
+about: A recent fact about each company, and a first sentence for an email that uses it.
+group: People and first emails
+columns:
+  - definition:
+      name: recent_fact
+      input_field: domain
+      source: web
+      prompt: What is one specific, recent thing the company has done or announced?
+      value_type: string
+      checker: true
+  - definition:
+      name: opening_line
+      instruction: >-
+        Write one friendly opening sentence for a sales email.
+        Mention this fact in plain words, without praise: {{recent_fact}}
