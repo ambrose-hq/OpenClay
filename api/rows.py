@@ -8,9 +8,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import String, cast, delete, select, update
 
-from api.auth import Database
+from api.auth import Auth, Database, for_good
 from api.columns import editable
 from api.paging import Paging
+from api.shares import withdraw_rows
 from api.table_history import clear_history
 from api.versions import purge_version_rows, snapshot
 from shared.domains import normalize_domain
@@ -114,15 +115,18 @@ def remove(db, table_id, ids):
 
 
 @router.post("/delete")
-def delete_rows(table_id: int, body: DeleteRows, db: Database) -> dict:
-    """Delete rows with undo by default. Permanent deletion also removes their answers and proof from this table's versions."""
+def delete_rows(table_id: int, body: DeleteRows, db: Database, auth: Auth) -> dict:
+    """Delete rows with undo by default. Permanent deletion needs an owner. It also removes their answers and proof from this table's versions and from accounts shared with other workspaces."""
+    if body.permanent:
+        for_good(auth)
     editable(db, table_id)
     live = selected(db, table_id, body.row_ids, allow_archived=body.permanent)
     if body.permanent:
         # A previous undoable deletion may have left only the archived rows.
         with db.begin_nested():
             archived = purge_version_rows(db, table_id, set(body.row_ids))
-            if set(body.row_ids) - live.keys() - archived:
+            shared = withdraw_rows(db, table_id, set(body.row_ids))
+            if set(body.row_ids) - live.keys() - archived - shared:
                 raise HTTPException(404, "Unknown row")
             if live:
                 remove(db, table_id, list(live))

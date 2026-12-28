@@ -1,5 +1,5 @@
-import { useState } from "react";
-import api from "../lib/api";
+import { useEffect, useState } from "react";
+import api, { isMember } from "../lib/api";
 import { problemText } from "../lib/imports";
 import { edits, findRows, newRow, rowName } from "../lib/tools";
 import styles from "./Tools.module.css";
@@ -203,10 +203,14 @@ export default function Rows({ act, table, tableId, changed, back }) {
   const [picked, setPicked] = useState([]);
   const [sure, setSure] = useState(false);
   const [forGood, setForGood] = useState(false);
+  const [member, setMember] = useState(false);
   const [open, setOpen] = useState(null);
   const [said, setSaid] = useState("");
   const found = findRows(rows, find);
   const editing = rows.find((row) => row.id === open);
+  useEffect(() => {
+    isMember().then(setMember);
+  }, []);
 
   async function finish(message) {
     await changed();
@@ -308,17 +312,19 @@ export default function Rows({ act, table, tableId, changed, back }) {
             Their answers and proof in this table are deleted too, and emails
             still waiting for them are cancelled.{" "}
             {forGood
-              ? "They are also removed from the saved versions of this table, so nobody can restore them."
+              ? "They are also removed from the saved versions of this table and from accounts you shared with other workspaces, so nobody can restore them."
               : "The table as it is now stays under Copies, where you can restore it."}
           </p>
-          <label className={styles.check}>
-            <input
-              type="checkbox"
-              checked={forGood}
-              onChange={(e) => setForGood(e.target.checked)}
-            />
-            Delete them from saved versions too
-          </label>
+          {!member && (
+            <label className={styles.check}>
+              <input
+                type="checkbox"
+                checked={forGood}
+                onChange={(e) => setForGood(e.target.checked)}
+              />
+              Delete them from saved versions and shared accounts too
+            </label>
+          )}
         </div>
       )}
       <ul className={styles.list}>

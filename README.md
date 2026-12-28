@@ -160,7 +160,8 @@ The following paths omit the proxy's `/api` prefix.
   `POST /v1/customers/cancel`. It starts empty, so nobody has the page.
   A website can pass on people who ask for an invitation with `POST /v1/invite-requests`
   and `{"email":"…","wants":"…"}`. They wait on the same page to be approved or
-  declined, and are deleted after 12 months.
+  declined, and are deleted after 12 months. A second request from the same address
+  does not change the first.
 - Owners can use `GET /v1/members`, `DELETE /v1/members/{user_id}`,
   `GET /v1/invites` and `POST /v1/invites/cancel` with `{"email":"…"}`. Removing a
   member ends their sessions, access keys and connected agents at once.
@@ -174,7 +175,9 @@ The following paths omit the proxy's `/api` prefix.
   as owners, and get a session for that workspace only. After one successful
   sign-in, `PATCH /v1/company-login` with `{"required":true}` makes it the only way
   in for members. Owners can always sign in by email. Use your own tenant's issuer
-  with Entra ID, not `common`, and add the `email` claim to its ID token. To remove
+  with Entra ID, not `common`, and add the `email` claim to its ID token. If the
+  provider does not send `email_verified`, an owner's first company sign-in must be in
+  a browser where they are already signed in by email. To remove
   someone for good, remove them at the provider too.
 - `GET /v1/workspaces` lists the signed-in user's memberships. Send
   `{"workspace_id":2}` to `POST /v1/workspaces/switch` to rotate the session.
@@ -822,7 +825,8 @@ in text imports. Imports, lookups and runs never write notes.
    references, dates and web quotes. It gives no access to the source table.
 4. Either owner can DELETE `/v1/account-shares/{id}` to decline or revoke.
    This clears the payload and preserves the consent timeline. Source table
-   deletion also withdraws access. Revocation cannot erase copies a recipient
+   deletion also withdraws access, and deleting rows for good takes them out of the
+   snapshot. Revocation cannot erase copies a recipient
    has already saved.
 
 ## Licence

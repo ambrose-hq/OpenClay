@@ -17,11 +17,11 @@ from api.columns import editable
 from api.limits import client_ip, spend
 from api.requests import lock
 from api.runs import Money
-from api.versions import LARGE_IMPORT, attribution, snapshot
+from api.versions import INTAKE, LARGE_IMPORT, attribution, snapshot
 from shared.auth import digest
 from shared.domains import normalize_domain
 from shared.hashing import content_hash
-from shared.models import IncomingReceipt, Row, Run, Table
+from shared.models import IncomingReceipt, Row, Run, Table, TableVersion
 from shared.runs import PlanError, plan
 from shared.sandbox import enabled
 from shared.workspaces import workspace_scope
@@ -143,9 +143,15 @@ def accept(db, table_id, token, nonce, data):
                 IncomingReceipt(table_id=table_id, nonce=key, fingerprint=fingerprint)
             )
         pending = parse_rows(data, table)
-        if len(pending) >= LARGE_IMPORT:
-            with attribution(db, "Incoming webhook"):
-                snapshot(db, table_id, f"Received {len(pending)} rows")
+        # One version a day, from before that day's rows, so the older ones last.
+        today = select(TableVersion.id).where(
+            TableVersion.table_id == table_id,
+            TableVersion.actor == INTAKE,
+            TableVersion.created_at > now - timedelta(days=1),
+        )
+        if len(pending) >= LARGE_IMPORT and not db.scalar(today.limit(1)):
+            with attribution(db, INTAKE):
+                snapshot(db, table_id, "Received rows")
         stmt = insert(Row)
         # The table lock serializes intake with start/resume. New keys are
         # outside a running job's pinned row list. Coalesce edits in arrival order.

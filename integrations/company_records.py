@@ -16,6 +16,8 @@ ATTIO = "https://api.attio.com/v2/objects/companies/records"
 PIPEDRIVE_FIELDS = {"name", "website", "employee_count"}
 ATTIO_SLUG = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]{0,99}")
 PAGE_SIZE = 100
+# Seconds to send one page of rows, so a slow CRM does not hold up the server.
+LONGEST = 300
 
 
 def pipedrive_url(instance_url):
@@ -232,7 +234,11 @@ def update(provider, fields, key, values):
 
 def push(provider, fields, pending, definitions, failed):
     updated = 0
+    end = time.monotonic() + LONGEST
     for key, values in pending.items():
+        if time.monotonic() > end:
+            failed.append(failure(key, "The CRM answered too slowly. Send it again"))
+            continue
         try:
             typed = {k: definitions[k].convert(v) for k, v in values.items()}
             update(provider, fields, key, typed)

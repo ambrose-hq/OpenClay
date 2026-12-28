@@ -10,6 +10,7 @@ from datetime import timedelta
 from email import message_from_bytes
 from email.utils import getaddresses
 
+from shared.hooks import ending
 from shared.mail import resolve
 
 UNREADABLE = (imaplib.IMAP4.error, OSError, ValueError)
@@ -19,11 +20,12 @@ HEADERS = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM IN-REPLY-TO REFERENCES AU
 # A failure notice often names only the address, without linking to our email.
 NOTICES = 'OR FROM "mailer-daemon" FROM "postmaster"'
 WHOLE = "(INTERNALDATE BODY.PEEK[]<0.50000>)"
-DELAYED = re.compile(r"^Action:\s*delayed", re.IGNORECASE | re.MULTILINE)
-FAILED = re.compile(r"^Action:\s*failed", re.IGNORECASE | re.MULTILINE)
-ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-# The newest messages read in one folder at a time, and how many are asked for at once.
-MOST, BATCH = 5000, 500
+ACTION = re.compile(r"^Action:\s*(\w+)", re.IGNORECASE | re.MULTILINE)
+ADDRESS = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+")
+# The newest messages and notices read in one folder, and how many are asked for at once.
+MOST, MOST_NOTICES, BATCH = 5000, 500, 500
+# Seconds for one answer from the mail server, and for the whole visit.
+STEP, VISIT = 20, 180
 # The two mail servers' clocks can differ a little.
 SLACK = timedelta(minutes=2)
 
@@ -32,7 +34,8 @@ class Inbox(imaplib.IMAP4_SSL):
     def _create_socket(self, timeout):
         # Connect to the checked address while verifying TLS against the original hostname.
         sock = socket.create_connection((resolve(self.host), self.port), timeout)
-        return self.ssl_context.wrap_socket(sock, server_hostname=self.host)
+        sock = self.ssl_context.wrap_socket(sock, server_hostname=self.host)
+        return ending(sock, time.monotonic() + VISIT, timeout)
 
 
 def quoted(value):
@@ -50,7 +53,7 @@ def sign_in(login):
     if not login["imap_host"]:
         raise ValueError
     box = Inbox(
-        login["imap_host"], 993, ssl_context=ssl.create_default_context(), timeout=20
+        login["imap_host"], 993, ssl_context=ssl.create_default_context(), timeout=STEP
     )
     try:
         box.login(login["username"], login["password"])
@@ -61,8 +64,27 @@ def sign_in(login):
 
 
 def leave(box):
-    with suppress(*UNREADABLE):
+    try:
         box.logout()
+    except UNREADABLE:
+        with suppress(OSError):
+            box.shutdown()
+
+
+def messages(box, query, parts, most):
+    """Read the newest messages that match."""
+    hits = (ok(box.search(None, query))[0] or b"").split()[-most:]
+    for start in range(0, len(hits), BATCH):
+        ids = b",".join(hits[start : start + BATCH]).decode()
+        yield from (i for i in ok(box.fetch(ids, parts)) if isinstance(i, tuple))
+
+
+def safely(read, *args):
+    """Skip an email that cannot be read, so that it does not hide all the others."""
+    try:
+        return read(*args)
+    except Exception:  # Anyone can write to this mailbox, and break the parser.
+        return None
 
 
 def folders(box):
@@ -97,10 +119,11 @@ def answered(login, address, since, message_ids):
     query = "OR " * (len(wanted) - 1) + " ".join(wanted)
     recent = since_day(since)
     searches = [
-        (f"{recent} {query}", HEADERS, lambda i: is_answer(i, *known)),
+        (f"{recent} {query}", HEADERS, MOST, lambda i: is_answer(i, *known)),
         (
             f"{recent} {NOTICES} TEXT {quoted(address)}",
             WHOLE,
+            MOST_NOTICES,
             lambda i: is_bounce(i, address, since),
         ),
     ]
@@ -113,21 +136,21 @@ def answered(login, address, since, message_ids):
                 if required:
                     raise imaplib.IMAP4.error("refused")
                 continue
-            for query, parts, matches in searches:
-                hits = (ok(box.search(None, query))[0] or b"").split()
-                if not hits:
-                    continue
-                for item in ok(box.fetch(b",".join(hits).decode(), parts)):
-                    if isinstance(item, tuple) and matches(item):
+            for query, parts, most, matches in searches:
+                for item in messages(box, query, parts, most):
+                    if safely(matches, item):
                         return True
         return False
     finally:
         leave(box)
 
 
+def arrival(item):
+    return time.mktime(imaplib.Internaldate2tuple(item[0]))
+
+
 def is_recent(item, since):
-    moment = imaplib.Internaldate2tuple(item[0])
-    return moment is not None and time.mktime(moment) >= since.timestamp()
+    return arrival(item) >= since.timestamp()
 
 
 def from_mail_server(headers):
@@ -148,8 +171,9 @@ def notice_text(raw):
             texts.append((part.get_payload(decode=True) or b"").decode("latin-1"))
         elif part.get_content_type() == "message/delivery-status":
             status = part.as_string()
-            # The server is still trying. Another notice follows if it gives up.
-            if DELAYED.search(status) and not FAILED.search(status):
+            # It arrived, or the server is still trying and says so if it gives up.
+            actions = {action.lower() for action in ACTION.findall(status)}
+            if actions and "failed" not in actions:
                 return ""
             texts.append(status)
     return "\n".join(texts)
@@ -193,11 +217,12 @@ def outcomes(login, own, since, threads):
                 return key
         return None
 
-    def read(item, moment):
+    def read(item):
+        moment = arrival(item)
         headers = message_from_bytes(item[1])
         if from_mail_server(headers):
             return
-        if (headers.get("Auto-Submitted") or "no").strip().lower() != "no":
+        if str(headers.get("Auto-Submitted") or "no").strip().lower() != "no":
             return
         senders = {a.lower() for _, a in getaddresses(headers.get_all("From", []))}
         if senders & own:
@@ -208,7 +233,8 @@ def outcomes(login, own, since, threads):
         if key:
             found[key] = "replied"
 
-    def read_notice(item, moment):
+    def read_notice(item):
+        moment = arrival(item)
         text = notice_text(item[1])
         key = next(
             (links[i] for i in re.findall(r"<[^<>\s]+>", text) if i in links), None
@@ -226,17 +252,13 @@ def outcomes(login, own, since, threads):
                 if required:
                     raise imaplib.IMAP4.error("refused")
                 continue
-            for query, parts, take in (
-                (recent, HEADERS, read),
-                (f"{recent} {NOTICES}", WHOLE, read_notice),
+            for query, parts, most, take in (
+                (recent, HEADERS, MOST, read),
+                (f"{recent} {NOTICES}", WHOLE, MOST_NOTICES, read_notice),
             ):
-                hits = (ok(box.search(None, query))[0] or b"").split()[-MOST:]
-                for start in range(0, len(hits), BATCH):
-                    ids = b",".join(hits[start : start + BATCH]).decode()
-                    for item in ok(box.fetch(ids, parts)):
-                        if isinstance(item, tuple) and is_recent(item, since - SLACK):
-                            moment = time.mktime(imaplib.Internaldate2tuple(item[0]))
-                            take(item, moment)
+                for item in messages(box, query, parts, most):
+                    if safely(is_recent, item, since - SLACK):
+                        safely(take, item)
         return found
     finally:
         leave(box)

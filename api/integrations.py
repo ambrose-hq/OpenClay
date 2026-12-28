@@ -16,6 +16,7 @@ from api.auth import Auth, Database
 from api.contracts import DestinationInfo
 from api.grid import grid
 from api.keys import KeyRoute
+from api.limits import one_of_few
 from api.paging import Paging
 from integrations import company_records, crm_fields, hubspot, salesforce, slack
 from shared.credentials import cipher
@@ -397,7 +398,10 @@ def push_records(db, table_id, provider, body):
     }
 
 
-@router.post("/tables/{table_id}/push/pipedrive", dependencies=[Depends(manage)])
+@router.post(
+    "/tables/{table_id}/push/pipedrive",
+    dependencies=[Depends(manage), Depends(one_of_few)],
+)
 def push_pipedrive(table_id: int, body: RecordPush, db: Database):
     """Owner session required. Update organizations by pipedrive_id or id_field.
     Map columns to name, website, employee_count or custom field hashes.
@@ -406,7 +410,10 @@ def push_pipedrive(table_id: int, body: RecordPush, db: Database):
     return push_records(db, table_id, "pipedrive", body)
 
 
-@router.post("/tables/{table_id}/push/attio", dependencies=[Depends(manage)])
+@router.post(
+    "/tables/{table_id}/push/attio",
+    dependencies=[Depends(manage), Depends(one_of_few)],
+)
 def push_attio(table_id: int, body: RecordPush, db: Database):
     """Owner session required. Update companies by attio_id or id_field.
     Map columns to writable attribute slugs. Supplied multiselect values replace

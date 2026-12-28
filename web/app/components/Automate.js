@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import api from "../lib/api";
+import api, { isMember } from "../lib/api";
 import { money } from "../lib/format";
 import { example, receiving } from "../lib/links";
 import links from "./Links.module.css";
@@ -143,12 +143,8 @@ function AutoRun({ act, table, tableId }) {
   const [day, setDay] = useState("");
   const [each, setEach] = useState("");
   async function load() {
-    const [saved, me] = await Promise.all([
-      api(base),
-      // Fails when the app runs without sign-in. Then everyone can change this.
-      api("/v1/me").catch(() => null),
-    ]);
-    setMember(!!me && me.role !== "owner");
+    const [saved, limited] = await Promise.all([api(base), isMember()]);
+    setMember(limited);
     setSettings(saved);
     if (!saved?.column_ids) return;
     setChosen(saved.column_ids);

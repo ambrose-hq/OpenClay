@@ -18,6 +18,7 @@ test("every code the server can send has words", () => {
   for (const code of codes) assert.ok(problem("#" + code), code);
   assert.equal(problem(""), "");
   assert.equal(problem("#other"), "");
+  assert.equal(problem("#constructor"), "");
 });
 
 test("the setup goes one step at a time", () => {

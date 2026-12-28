@@ -17,3 +17,10 @@ export default async function api(path, body, method = body ? "POST" : "GET") {
     );
   return data;
 }
+
+/** Whether this person may not do what only a workspace owner can. */
+export async function isMember() {
+  // Fails when the app runs without sign-in. Then everyone can do everything.
+  const me = await api("/v1/me").catch(() => null);
+  return !!me && me.role !== "owner";
+}

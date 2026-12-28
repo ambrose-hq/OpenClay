@@ -142,6 +142,12 @@ def me(caller: Annotated[dict, Depends(identity)]):
 Owner = Annotated[dict, Depends(owner)]
 
 
+def for_good(auth):
+    """Only owners, and no agent, may delete what nobody can bring back."""
+    if auth and (auth[0]["role"] != "owner" or auth[1] == "mcp"):
+        raise HTTPException(403, "Only a workspace owner can delete this for good")
+
+
 class NewAccessKey(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 

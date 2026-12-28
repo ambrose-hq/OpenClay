@@ -27,11 +27,12 @@ class Provider:
     def __init__(self):
         self.issuer, self.records, self.sent = ISSUER, {}, []
         self.claims, self.key, self.status = {}, KEY, 200
-        self.methods = {}
+        self.methods, self.watch = {}, lambda: None
 
     def fetch(self, method, url, body, headers, limit=0, timeout=10):
         assert limit and timeout <= 10
         self.sent.append((method, url, body, headers))
+        self.watch()
         if url.endswith("/.well-known/openid-configuration"):
             reply = {
                 "issuer": self.issuer,
@@ -98,9 +99,11 @@ def start(browser, domain="acme.example"):  # noqa: F811
     }
 
 
-def sign_in(browser, provider, who, subject=None, **changes):  # noqa: F811
+def sign_in(browser, provider, who, subject=None, session=None, **changes):  # noqa: F811
     """Go through the provider and return where the browser lands."""
     asked = start(browser)
+    if session:
+        browser.cookies.set(COOKIE, session["Authorization"].removeprefix("Bearer "))
     now = int(time.time())
     provider.claims = {
         "iss": provider.issuer,
@@ -110,6 +113,7 @@ def sign_in(browser, provider, who, subject=None, **changes):  # noqa: F811
         "iat": now,
         "nonce": asked["nonce"],
         "email": who,
+        "email_verified": True,
     } | changes
     path = asked["redirect_uri"].removeprefix(ORIGIN + "/api")
     reply = browser.get(path, params={"code": "abc", "state": asked["state"]})
@@ -188,6 +192,7 @@ def test_people_join_as_members_of_that_workspace_only(browser, provider, db):  
     db.execute(
         text("UPDATE users SET email='ann@acme.example' WHERE email LIKE 'ann@%'")
     )
+    db.commit()
     connect(browser, provider, owner)
     assert sign_in(browser, provider, "Ann@acme.example") == "/"
     me = browser.get("/v1/me").json()
@@ -383,3 +388,55 @@ def test_requiring_and_removing_end_the_right_access(browser, provider, db):  # 
 def test_off_without_sign_in(client):
     assert client.get("/v1/auth/company").status_code == 404
     assert client.get(PATH).status_code == 404
+
+
+def test_only_our_own_page_starts_a_sign_in(browser, provider, db):  # noqa: F811
+    _, owner = account(db, "owner")
+    connect(browser, provider, owner)
+    ask = {"url": "/v1/auth/company", "params": {"domain": "acme.example"}}
+    for site in ("cross-site", "same-site", "none"):
+        sent = browser.get(**ask, headers={"Sec-Fetch-Site": site})
+        assert sent.headers["location"] == ORIGIN + "/sign-in#company-start"
+    sent = browser.get(**ask, headers={"Sec-Fetch-Site": "same-origin"})
+    assert sent.headers["location"].startswith(ISSUER)
+
+
+def test_an_unchecked_email_never_makes_an_owner(browser, provider, db):  # noqa: F811
+    _, owner = account(db, "owner")
+    _, other = account(db, "other")
+    db.execute(
+        text("UPDATE users SET email='boss@acme.example' WHERE email LIKE 'owner@%'")
+    )
+    db.commit()
+    connect(browser, provider, owner)
+    unchecked = {"email_verified": None}
+    ann, boss = "ann@acme.example", "boss@acme.example"
+    assert sign_in(browser, provider, ann, **unchecked) == "/"
+    refused = "/sign-in#company-owner"
+    assert sign_in(browser, provider, boss, **unchecked) == refused
+    assert sign_in(browser, provider, boss, session=other, **unchecked) == refused
+    assert browser.get("/v1/me").json()["user"]["email"] == "other@example.org"
+    # The owner proves it once, in a browser where they are signed in by email.
+    assert sign_in(browser, provider, boss, session=owner, **unchecked) == "/"
+    assert sign_in(browser, provider, boss, **unchecked) == "/"
+    assert browser.get("/v1/me").json()["role"] == "owner"
+
+
+def test_a_slow_provider_holds_no_connection(browser, provider, db):  # noqa: F811
+    from api import limits
+
+    wid, owner = account(db, "owner")
+    held = []
+    provider.watch = lambda: held.append((db.in_transaction(), limits.waiting[wid]))
+    connect(browser, provider, owner)
+    assert sign_in(browser, provider, "ann@acme.example") == "/"
+    assert held == [(False, 1)] * 3 and not limits.waiting[wid]
+    # Only a few wait at once. The others are asked to try again.
+    limits.waiting[wid] = limits.EACH_WORKSPACE
+    try:
+        busy = "/sign-in#company-busy"
+        assert sign_in(browser, provider, "ann@acme.example") == busy
+        assert browser.put(PATH, headers=owner, json=settings()).status_code == 429
+        assert browser.post(PATH + "/verify", headers=owner).status_code == 429
+    finally:
+        limits.waiting.clear()
