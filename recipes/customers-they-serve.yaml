@@ -1,0 +1,16 @@
+version: 1
+title: Who they sell to
+about: The kind of customer each company sells to, and the industries it names.
+group: Good fit
+columns:
+  - definition:
+      name: target_customers
+      input_field: domain
+      source: web
+      prompt: Who the company sells to
+      answers:
+        - {name: customer_type, prompt: "What kind of customer does the company sell to, such as small businesses, large companies or consumers?", value_type: string}
+        - {name: customer_industries, prompt: "Which industries does the company say it serves?", value_type: list}
+      checker: true
+  - definition: {name: customer_type, column: target_customers, answer: customer_type}
+  - definition: {name: customer_industries, column: target_customers, answer: customer_industries}

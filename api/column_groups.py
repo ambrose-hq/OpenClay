@@ -34,13 +34,35 @@ def get_group(db, group_id):
     return group
 
 
+def fields(recipe):
+    """The input fields a saved recipe reads."""
+    definitions = [entry["definition"] for entry in recipe["columns"]]
+    return sorted({d["input_field"] for d in definitions if "input_field" in d})
+
+
+def mapped(table, saved, mapping):
+    """The recipe, reading the fields chosen in this table. Others match by name."""
+    required = set(fields(saved))
+    chosen = {field: mapping.get(field, field) for field in required}
+    if not mapping.keys() <= required or not set(chosen.values()) <= set(
+        table.input_fields
+    ):
+        raise HTTPException(
+            422, "Map each input to a field in the destination table"
+        )
+    recipe = Recipe.model_validate(saved)
+    for entry in recipe.columns:
+        if hasattr(entry.definition, "input_field"):
+            entry.definition.input_field = chosen[entry.definition.input_field]
+    return recipe
+
+
 def summary(group):
-    definitions = [entry["definition"] for entry in group.recipe["columns"]]
     return {
         "id": group.id,
         "name": group.name,
-        "columns": [d["name"] for d in definitions],
-        "fields": sorted({d["input_field"] for d in definitions if "input_field" in d}),
+        "columns": [entry["definition"]["name"] for entry in group.recipe["columns"]],
+        "fields": fields(group.recipe),
     }
 
 
@@ -112,18 +134,7 @@ def apply_column_group(table_id: int, group_id: int, body: ApplyGroup, db: Datab
     """Install a snapshot atomically. Omitted mappings match input fields by name."""
     group = get_group(db, group_id)
     table = editable(db, table_id)
-    required = set(summary(group)["fields"])
-    mapping = {field: body.mapping.get(field, field) for field in required}
-    if not body.mapping.keys() <= required or not set(mapping.values()) <= set(
-        table.input_fields
-    ):
-        raise HTTPException(
-            422, "Map each group input to a field in the destination table"
-        )
-    recipe = Recipe.model_validate(group.recipe)
-    for entry in recipe.columns:
-        if hasattr(entry.definition, "input_field"):
-            entry.definition.input_field = mapping[entry.definition.input_field]
+    recipe = mapped(table, group.recipe, body.mapping)
     created = install(db, table, recipe)
     db.commit()
     return {"columns": created}

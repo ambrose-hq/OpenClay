@@ -1,0 +1,12 @@
+version: 1
+title: Product launches
+about: New products or big features announced in the last 12 months.
+group: Good timing
+columns:
+  - definition:
+      name: product_launches
+      input_field: domain
+      source: web
+      prompt: Which new products or major features has the company announced in the last 12 months?
+      value_type: list
+      checker: true

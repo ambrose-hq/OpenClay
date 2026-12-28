@@ -1,0 +1,18 @@
+version: 1
+title: Latest funding round
+about: The newest round each company announced, with its size and date.
+group: Good timing
+columns:
+  - definition:
+      name: latest_funding
+      input_field: domain
+      source: web
+      prompt: The company's most recent funding round
+      answers:
+        - {name: round_name, prompt: "What was the round called, such as Seed or Series A?", value_type: string}
+        - {name: round_amount, prompt: "How much was raised in the round, in USD?", value_type: number}
+        - {name: round_date, prompt: "When was the round announced?", value_type: date}
+      checker: true
+  - definition: {name: round_name, column: latest_funding, answer: round_name}
+  - definition: {name: round_amount, column: latest_funding, answer: round_amount}
+  - definition: {name: round_date, column: latest_funding, answer: round_date}

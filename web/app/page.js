@@ -24,6 +24,7 @@ import { SampleNotice } from "./components/Sample";
 import Scenario from "./components/Scenario";
 import Schedule from "./components/Schedule";
 import StartList from "./components/StartList";
+import Templates from "./components/Templates";
 import { openSample } from "./lib/sample";
 import api from "./lib/api";
 import { explain } from "./lib/errors";
@@ -46,6 +47,7 @@ const TABS = [
   "Grid",
   "Ask",
   "Add column",
+  "Templates",
   "Simulate",
   "Email",
   "New rows",
@@ -722,6 +724,18 @@ export default function Home() {
             table={table}
             tableId={id}
             save={save}
+            added={async () => {
+              setPage("Grid");
+              await update();
+            }}
+          />
+        )}
+        {table && page === "Templates" && (
+          <Templates
+            key={"Templates " + id}
+            act={act}
+            table={table}
+            tableId={id}
             added={async () => {
               setPage("Grid");
               await update();

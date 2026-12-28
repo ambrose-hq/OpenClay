@@ -1,0 +1,16 @@
+version: 1
+title: Open jobs
+about: How many jobs each company lists, and whether that shows it is growing.
+group: Good timing
+columns:
+  - definition:
+      name: open_jobs
+      input_field: domain
+      source: web
+      prompt: How many open jobs does the company list on its careers page?
+      value_type: number
+      checker: true
+  - definition:
+      name: growing_team
+      formula: open_jobs >= fewest_jobs
+      params: {fewest_jobs: 10}

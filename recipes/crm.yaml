@@ -1,0 +1,12 @@
+version: 1
+title: CRM they use
+about: Which CRM each company uses, such as Salesforce or HubSpot.
+group: Tools and product
+columns:
+  - definition:
+      name: crm_used
+      input_field: domain
+      source: web
+      prompt: Which CRM does the company use, according to its job posts or a published case study?
+      value_type: string
+      checker: true

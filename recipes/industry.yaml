@@ -1,7 +1,11 @@
 version: 1
+title: Industry
+about: The industry each company is in.
+group: Good fit
 columns:
   - definition:
       name: industry
       input_field: domain
       prompt: Industry
-      waterfall: [hunter, apollo]
+      waterfall: [pdl, web]
+      checker: true

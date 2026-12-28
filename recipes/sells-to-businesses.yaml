@@ -1,0 +1,12 @@
+version: 1
+title: Sells to businesses
+about: Yes or no, so you can take out companies that only sell to consumers.
+group: Good fit
+columns:
+  - definition:
+      name: sells_to_businesses
+      input_field: domain
+      source: web
+      prompt: Does the company sell to other businesses?
+      value_type: bool
+      checker: true

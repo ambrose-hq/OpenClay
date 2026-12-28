@@ -1,7 +1,11 @@
 version: 1
+title: Headquarters
+about: The city and country each company is run from.
+group: Good fit
 columns:
   - definition:
       name: headquarters
       input_field: domain
       prompt: Headquarters location
-      waterfall: [pdl, hunter, apollo]
+      waterfall: [pdl, web]
+      checker: true

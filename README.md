@@ -621,9 +621,22 @@ The others need a contacts column with Apollo. `job_change` follows each person 
 Later checks pay to look up new people, at most the column's `limit` at a time, and add those who
 joined the company in the last 90 days. A person without a start date is not reported.
 
+### Templates
+
+The Templates page lists ready-made columns, such as company size, open jobs
+or an opening line. Open one to see its columns, choose the field that has the
+company website, and add it. Adding is free, and a run is started separately.
+
+Each file in [recipes/](recipes/) is one template. To contribute one, add a
+file with a `title`, an `about` line, a `group` from `GROUPS` in
+`api/templates.py`, and columns whose names no other template uses. Read them
+all at `/v1/templates`. POST `{"mapping":{"domain":"website"}}` to
+`/v1/tables/{table_id}/templates/{template_id}` to add one. An optional
+`instructions` object rewords what the AI is asked, by column name.
+
 ### Portable recipes
 
-GET `/v1/recipes` for six [starter recipes](recipes/) for tables with a
+GET `/v1/recipes` for the same templates as YAML, for tables with a
 `domain` field. POST a starter's `yaml_text` in a JSON object to
 `/v1/tables/{table_id}/recipe`. Import validates the entire file, including
 dependencies, before adding columns. Start a run separately. GET the same

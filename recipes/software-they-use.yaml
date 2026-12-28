@@ -1,0 +1,12 @@
+version: 1
+title: Software they use
+about: Tools each company names in its job posts, help pages or case studies.
+group: Tools and product
+columns:
+  - definition:
+      name: software_used
+      input_field: domain
+      source: web
+      prompt: Which software tools does the company say it uses, for example in its job posts?
+      value_type: list
+      checker: true
