@@ -33,8 +33,8 @@ configuration on a trusted local machine.
 2. Choose **Add column**, name it `employees`, select **Research** and
    **Imported field**, and choose `count`. Ask “How many employees?” and save.
 3. Add another column named `fit`. Choose **Formula** and enter `employees >= 200`.
-4. Keep both budgets at zero. Choose **Start run**. When it completes,
-   click any result for its value, source, quote, cost and past results.
+4. Keep both budgets at zero. Choose **Start run**, then **Start now**. When it
+   completes, click any result for its value, source, quote, cost and past results.
 5. In **Simulate**, select `fit`. Enter `at least 500 employees` and choose
    **Suggest formula**, or enter `employees >= 500` directly. Check the formula,
    name the scenario Large, and choose **Preview**.
@@ -674,12 +674,41 @@ number filters skip them and sorting by number puts them last.
 **Save as a view** keeps the filters and the order under a name. Everyone in the
 workspace can use, change and delete a view. A view always shows the current
 rows, and deleting one never deletes rows. Filters do not change what **Email**,
-**Reports**, **Ask** or a run use.
+**Reports** or **Ask** use. A run uses them only if you choose
+[the rows that match](#choose-what-to-run).
 
 With a filter on, **Export** offers two files: the matching rows, in the order
 on the Grid, or every row. Both include hidden columns. A live Google Sheet
 always holds the whole table. Agents use the same views through the API. See
 [table views](docs/integration/table-views.md).
+
+### Choose what to run
+
+**Start run** opens a panel where you choose what to run and see the price first.
+Nothing is spent until you choose **Start now**.
+
+- **Which rows:** every row or, if you start from the Grid with a filter on, the
+  rows that match.
+- **How many:** all of them, or the first ones in the order they were added.
+- **Which answers:** all, only empty ones, or only ones whose last try failed.
+  With all, an answer that is up to date is not redone. With the other two, the
+  first 10 rows are the first 10 that need it. An answer that is missing a fact it
+  needs did not fail, so choose empty ones to try it again. A column can also run
+  only on some rows: see **When it runs** on its settings under **Columns**. Rows
+  that do not fit are skipped for free. Empty ones stay empty, so choosing empty
+  ones, or the first 10 of them, picks them again each time. Agents set this as a
+  [run condition](docs/integration/run-choices.md#saved-run-condition).
+- **Which columns:** every column, including hidden ones, or the ones you tick.
+  Facts that a ticked column needs run too.
+
+The price is an estimate. **About** uses your prices and what each AI model has
+cost here on average. **Roughly** means that an AI model has not been paid for
+here yet, so the price is a guess from your set prices, and the real cost can be
+higher. If the price is not known, a price in `OPENCLAY_PRICES` or a search key is
+missing. Add it first, because cells without a price can fail. If a column runs
+only on some rows, the price can change, because answers found during the run can
+make more rows fit. A run still pauses at your budgets, or a little before them.
+See [choosing run scope](docs/integration/run-choices.md) for the API.
 
 ### Import from Clay
 

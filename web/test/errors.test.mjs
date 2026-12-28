@@ -197,6 +197,13 @@ test("says what to do about a segment with no rows", () => {
   );
 });
 
+test("says what to do when a run is already going", () => {
+  assert.equal(
+    explain("Table already running"),
+    "Another run was going on this table, so yours did not start. Try again when it ends.",
+  );
+});
+
 test("leaves every other message alone", () => {
   for (const message of [
     "Name is already in use",
