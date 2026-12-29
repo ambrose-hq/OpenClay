@@ -29,23 +29,30 @@ buckets: dict[tuple, deque] = defaultdict(deque)
 # Requests that wait for another service hold a database connection or two.
 EACH_WORKSPACE, EVERYONE = 4, 10
 waiting: Counter = Counter()
+# Returning from a company's login needs no session, so it has places of its own.
+# One visitor gets fewer than a workspace, and cannot keep a whole company out.
+EACH_VISITOR = 2
+returning: Counter = Counter()
+visitors: Counter = Counter()
 gate = threading.Lock()
 
 
 @contextmanager
-def place(workspace):
+def place(who, waiting=waiting, each=EACH_WORKSPACE):
     """Keep slow requests from using up what everyone shares."""
     with gate:
-        if waiting[workspace] >= EACH_WORKSPACE or waiting.total() >= EVERYONE:
+        if waiting[who] >= each or waiting.total() >= EVERYONE:
             raise HTTPException(
                 429, "Too many of these are running. Try again in a moment."
             )
-        waiting[workspace] += 1
+        waiting[who] += 1
     try:
         yield
     finally:
         with gate:
-            waiting[workspace] -= 1
+            waiting[who] -= 1
+            if not waiting[who]:
+                del waiting[who]
 
 
 def one_of_few(db=Depends(get_session)):

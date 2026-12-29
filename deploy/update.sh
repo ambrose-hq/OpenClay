@@ -19,6 +19,8 @@ back() {
 	# The earlier version does not start on a newer database, so undo that change first.
 	if [ -n "$schema" ]; then
 		$compose stop api worker || true
+		# Undoing it can drop what people saved since the update, so keep a copy first.
+		$compose exec -T backup sh /backup.sh once </dev/null || echo "that copy failed" >&2
 		$compose run --rm -T --no-deps api alembic downgrade "$schema" </dev/null || true
 	fi
 	git checkout -q --detach "$live"

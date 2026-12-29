@@ -50,9 +50,9 @@ segment saves its rule for future runs until you undo it, replace it, or apply
 a rule to all rows.
 To permanently remove a table and its history, use
 `DELETE /tables/{table_id}?confirm=ExactName` in the [API docs](http://localhost:8000/docs).
-Stop runs first. Provider keys and recipe definitions remain. Saved copies of
-search results, pages and AI replies are shared by the workspace's tables, so
-they are erased when they expire, within about 24 hours.
+Only an owner can, and never through MCP. Stop runs first. Provider keys and recipe
+definitions remain. Saved copies of search results, pages and AI replies are shared
+by the workspace's tables, so they are erased when they expire, within about 24 hours.
 
 ## Python clients
 

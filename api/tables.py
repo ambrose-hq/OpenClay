@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from api.auth import Auth, for_good
 from api.columns import Database
 from api.contracts import TableCreated
 from shared.models import Table
@@ -34,7 +35,7 @@ def create(body: NewTable, db: Database):
 
 
 @router.delete("/tables/{table_id}", status_code=204)
-def delete_table(table_id: int, confirm: str, db: Database):
+def delete_table(table_id: int, confirm: str, db: Database, auth: Auth):
     from sqlalchemy import String, cast, delete, select, text, update
 
     from api.columns import editable
@@ -55,6 +56,7 @@ def delete_table(table_id: int, confirm: str, db: Database):
         Scenario,
     )
 
+    for_good(auth)
     table = editable(db, table_id)
     if confirm != table.name:
         raise HTTPException(409, "Confirm the exact table name")
