@@ -369,7 +369,8 @@ cannot create one. Changing the Google password revokes it.
    `recipient_field` or `recipient_column_id` (a contacts column, first contact per row).
    Use `{{field}}` for input fields and columns, and `{{contact.name}}`,
    `{{contact.first_name}}` and `{{contact.title}}` with a contacts column. The
-   response has every rendered email and the reason for each skipped row.
+   response has every rendered email and the reason for each skipped row. An email's
+   `outdated` names the columns it uses whose answers are out of date.
 2. Repeat the same body with the returned `approval` to `POST /v1/tables/{id}/emails`.
    A changed table, message or sender returns 409 and needs a new preview.
    With authentication on, this requires a browser session.
@@ -833,6 +834,11 @@ to the proposed value. A research option lists outstanding rows, without
 assuming they will qualify. Its cost sums configured fixed prices across
 the waterfall. Unknown or variable costs return null. The accept option
 keeps the current result. Generating options never calls a provider.
+
+Research in a scenario follows each column's saved condition, like a run. A row
+whose fact was skipped, failed in its last run or was not found lists it under
+`unanswered` instead of `missing`. It does not qualify, `summary.unanswered`
+counts it, and applying the scenario clears its old answer. Undo restores it.
 
 ### Simulate tipping points
 

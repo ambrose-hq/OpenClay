@@ -21,6 +21,9 @@ from shared.sandbox import enabled
 from shared.workspaces import recipe_spec, workspace_id
 
 BATCH = 250
+# In a recipe that only got new column names: the version its answers were made
+# with, and the name that each column had then.
+RENAMED = "renamed"
 
 
 class PlanError(Exception):
@@ -156,17 +159,19 @@ def inputs(row, stage, spec, upstream, blocked=()):
         for name, col_id in stage["deps"].items()
         if col_id in upstream and (row.id, col_id) not in blocked
     }
+    # New column names alone must not make an answer look out of date.
+    first = spec.get(RENAMED, {"version": stage["version"], "names": {}})
     hashes = {
-        name: content_hash([run.value, run.evidence_ids])
+        first["names"].get(name, name): content_hash([run.value, run.evidence_ids])
         for name, run in parents.items()
     }
     if "lookup_hash" in stage:
         hashes["$lookup"] = stage["lookup_hash"]
     return (
         input_hash(
-            _test_version(stage["version"])
+            _test_version(first["version"])
             if stage.get("test_mode")
-            else stage["version"],
+            else first["version"],
             values,
             hashes,
             spec.get("model"),
@@ -204,10 +209,11 @@ def latest(db, rows, columns):
 
 
 def outdated(db, table_id, rows, live, *, sample=False):
-    """Answers a run would redo because a fact behind them changed.
+    """Answers a run would redo because their question or a fact behind them changed.
 
-    `live` maps row and column ids to the current result's id and change kind.
-    Results written after all their facts are current, so only the rest are hashed.
+    `live` maps row and column ids to the current result's id, change kind and
+    recipe version. Results of the current recipe that were written after all their
+    facts are current, so only the rest are hashed.
     """
     specs = {}
     try:
@@ -222,12 +228,16 @@ def outdated(db, table_id, rows, live, *, sample=False):
         if specs[s["version"]].get("inputs")
         and specs[s["version"]].get("source") in ("ai", "calculated", "input")
     }
-    stages = [
-        s for s in stages if s["all_deps"] or s.get("lookup") or s["id"] in reads_inputs
-    ]
+
+    def reworded(stage, cells):
+        _, kind, version = cells.get(stage["id"], (None, "user_correction", None))
+        # An answer does not show which params it was made with.
+        return kind != "user_correction" and (
+            version != stage["version"] or stage["params"]
+        )
 
     def suspect(stage, cells):
-        own, kind = cells.get(stage["id"], (None, "user_correction"))
+        own, kind, _ = cells.get(stage["id"], (None, "user_correction", None))
         return kind != "user_correction" and (
             stage.get("lookup")
             or stage["id"] in reads_inputs
@@ -235,7 +245,20 @@ def outdated(db, table_id, rows, live, *, sample=False):
             or any(d not in cells or cells[d][0] > own for d in stage["all_deps"])
         )
 
-    rows = [r for r in rows if any(suspect(s, live.get(r.id, {})) for s in stages)]
+    suspects = {}
+    for row in rows:
+        cells = live.get(row.id, {})
+        if found := {
+            s["id"] for s in stages if suspect(s, cells) or reworded(s, cells)
+        }:
+            suspects[row.id] = found
+    rows = [r for r in rows if r.id in suspects]
+    # Leave out the columns that are fine everywhere and read nothing in doubt.
+    doubted = set().union(*suspects.values())
+    for stage in stages:
+        if not doubted.isdisjoint(stage["all_deps"]):
+            doubted.add(stage["id"])
+    stages = [s for s in stages if s["id"] in doubted]
     columns = {c for s in stages for c in (s["id"], *s["all_deps"])}
     # Published sample answers use the original live inputs in either workspace mode.
     mode = not sample and enabled(db)
@@ -263,12 +286,19 @@ def outdated(db, table_id, rows, live, *, sample=False):
                 except SegmentConflict:
                     continue
                 carried = not set(found).isdisjoint(rule["deps"].values())
-                if not carried and not suspect(stage, live[row.id]):
+                if not carried and stage["id"] not in suspects[row.id]:
+                    continue
+                # A run would skip it, so the mark could never go away.
+                if not allowed(stage, row, cells):
                     continue
                 version = rule["version"]
                 if stage["id"] in linked:
                     rule = lookups.bind(rule, linked[stage["id"]].get(row.id))
                 digest = inputs(row, rule, specs[version], cells)[0]
+                if digest != current.input_hash and not suspect(stage, live[row.id]):
+                    # Only turning test mode on or off is not a new question.
+                    rule = {**rule, "test_mode": not mode}
+                    digest = inputs(row, rule, specs[version], cells)[0]
                 if carried or digest != current.input_hash:
                     found.append(stage["id"])
             if found:

@@ -113,6 +113,11 @@
   margin-right: auto;
   font-variant-numeric: tabular-nums;
 }
+.old {
+  width: 100%;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
 .letter {
   width: 100%;
   border: 1px solid var(--rule);

@@ -6,14 +6,22 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, insert, select
+from sqlalchemy import any_, delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
-from api.columns import Database, Reasoning, editable, reasoning_spec, version
+from api.columns import (
+    Database,
+    Reasoning,
+    editable,
+    reasoning_spec,
+    same_recipe,
+    version,
+)
 from api.contracts import ScenarioReport
 from api.limits import one_of_few
 from api.runs import Money
+from shared import lookups
 from shared.changes import explain
 from shared.credentials import CredentialError
 from shared.formulas import formula_value, partial_answer
@@ -23,12 +31,13 @@ from shared.models import (
     Cell,
     CellRun,
     Column,
+    Job,
     Row,
     Run,
     Scenario,
 )
 from shared.provider_runtime import Disallowed, LostResponse, ProviderError
-from shared.runs import SegmentConflict, inputs, latest, segment_rule
+from shared.runs import SegmentConflict, allowed, inputs, latest, plan, segment_rule
 from shared.samples import sample_date
 from shared.sandbox import ProviderMode, enabled
 from shared.similar import examples
@@ -203,17 +212,55 @@ def expected_hash(row, column, spec, test_mode):
     )[0]
 
 
-def is_current(db, row, column, cols, facts, test_mode, recipes, checked):
+def table_only(spec, test_mode):
+    """Why only a run in the table can answer this column. Empty when Simulate can."""
+    if spec.get("depends_on") or spec.get("source") in ("ai", "http", "lookup"):
+        return "Run {} in the table first"
+    if spec.get("mobile_numbers") and not test_mode:
+        return "Run {} in the table first. Mobile numbers take minutes to find"
+    return ""
+
+
+def unanswered_cells(db, table_id, columns):
+    """The cells whose last try in the table ended without an answer."""
+    tries = (
+        select(Job.row_id, Job.column_id, Job.status)
+        .join(Run, Run.id == Job.run_id)
+        .where(Run.table_id == table_id, Job.column_id.in_(columns))
+        .distinct(Job.row_id, Job.column_id)
+        .order_by(Job.row_id, Job.column_id, Run.id.desc())
+    )
+    return {
+        (row, column)
+        for row, column, status in db.execute(tries)
+        if status in ("failed", "unsupported")
+    }
+
+
+def waits_for(stages, stage, row, facts, tried):
+    """The column to run before anyone can tell whether this cell runs, if any."""
+    for cid in stage["condition_deps"].values():
+        if cid in facts or (row.id, cid) in tried:
+            continue
+        # Without its answer the condition is not met, unless it still gets one.
+        if allowed(stages[cid], row, facts):
+            return stages[cid]["name"]
+        if name := waits_for(stages, stages[cid], row, facts, tried):
+            return name
+    return None
+
+
+def is_current(db, row, column, cols, facts, test_mode, recipes, checked, linked):
     """Share validation between the baseline and proposed rule on this row."""
     if column.id not in checked:
         checked[column.id] = False
         checked[column.id] = matches_row(
-            db, row, column, cols, facts, test_mode, recipes, checked
+            db, row, column, cols, facts, test_mode, recipes, checked, linked
         )
     return checked[column.id]
 
 
-def matches_row(db, row, column, cols, facts, test_mode, recipes, checked):
+def matches_row(db, row, column, cols, facts, test_mode, recipes, checked, linked):
     """Whether a worked-out answer still matches its recipe and everything it was made from."""
     fact = facts.get(column.id)
     if fact is None:
@@ -238,8 +285,12 @@ def matches_row(db, row, column, cols, facts, test_mode, recipes, checked):
         "params": params,
         "deps": {name: cols[name].id for name in names},
     }
+    if column.id in linked:
+        stage = lookups.bind(stage, linked[column.id].get(row.id))
     return fact.input_hash == inputs(row, stage, spec, facts)[0] and all(
-        is_current(db, row, cols[name], cols, facts, test_mode, recipes, checked)
+        is_current(
+            db, row, cols[name], cols, facts, test_mode, recipes, checked, linked
+        )
         for name in names
         if cols[name].id in facts
     )
@@ -265,12 +316,26 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     }
     prices = ResearchPrices(db, meter)
     specs = {k: recipe_spec(db, cols[k].recipe_version_hash) for k in deps}
+    recipes = {}
+    stages = {s["id"]: s for s in plan(db, scenario.table_id, [], recipes=recipes)}
+    # What a condition reads comes first, so research can settle both at once.
+    order = sorted(deps, key=lambda name: [*stages].index(deps[name]))
+    linked = {
+        cid: lookups.matches(db, recipes[s["version"]], rows, live, s["deps"])
+        for cid, s in stages.items()
+        if s.get("lookup")
+    }
+    only_runs = {k: table_only(source, meter.test_mode) for k, source in specs.items()}
+    # Research that found nothing here is not paid for again.
+    tried = {tuple(cell) for cell in meta.get("tried", [])}
+    if any(only_runs[k] or "run_if" in stages[cid] for k, cid in deps.items()):
+        here = {cid for k, cid in deps.items() if not only_runs[k]}
+        tried |= unanswered_cells(db, scenario.table_id, stages.keys() - here)
     baseline = {
         version: recipe_spec(db, version)
         for version in {target.recipe_version_hash}
         | {rule["recipe_version_hash"] for rule in target.segment_rules}
     }
-    recipes = {}
     details = []
     pending = []
     refresh_cost = Decimal(meta.get("refresh_cost", "0"))
@@ -291,6 +356,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     }
     correction_state = verify_corrections(meta, memory)
     memory_hits = 0
+    found_nothing = [*meta.get("tried", [])]
     run = None
     if refresh is not None:
         if sample:
@@ -329,7 +395,11 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                         fact = original.get(column.id)
                         if fact is None:
                             continue
-                        if column.kind == "research" and not fact.corrected:
+                        if (
+                            column.kind == "research"
+                            and not fact.corrected
+                            and allowed(stages[column.id], row, original)
+                        ):
                             if name not in specs:
                                 specs[name] = recipe_spec(
                                     db, column.recipe_version_hash
@@ -344,8 +414,9 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                                     meter.test_mode,
                                     recipes,
                                     checked,
+                                    linked,
                                 )
-                                if specs[name].get("depends_on")
+                                if specs[name].get("depends_on") or column.id in linked
                                 else fact.input_hash
                                 == expected_hash(
                                     row, column, specs[name], meter.test_mode
@@ -358,20 +429,41 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 except (KeyError, TypeError, ValueError):
                     pass
         parents = original.copy()
-        missing = []
+        missing, unanswered = [], []
         pinned = bool(current and current.corrected)
-        for name, cid in deps.items():
+        for name in order:
+            cid = deps[name]
             if pinned:
                 continue
             item = cols[name]
+            wait = None
+            if not allowed(stages[cid], row, parents):
+                wait = waits_for(stages, stages[cid], row, parents, tried)
+                if wait is None:
+                    # A run skips this cell too, and reads whatever it holds.
+                    parents.pop(cid, None)
+                    if cid in original:
+                        parents[cid] = original[cid]
+                        reused += 1
+                    else:
+                        unanswered.append(name)
+                    continue
             if (row.id, cid) in existing:
                 parents[cid] = existing[row.id, cid]
             expected = expected_hash(row, item, specs[name], meter.test_mode)
             if cid in parents and not (
                 is_current(
-                    db, row, item, cols, original, meter.test_mode, recipes, checked
+                    db,
+                    row,
+                    item,
+                    cols,
+                    original,
+                    meter.test_mode,
+                    recipes,
+                    checked,
+                    linked,
                 )
-                if specs[name].get("depends_on")
+                if specs[name].get("depends_on") or cid in linked
                 else parents[cid].corrected or parents[cid].input_hash == expected
             ):
                 del parents[cid]
@@ -384,7 +476,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 reused += int(parents[cid] is original.get(cid))
                 continue
             source = specs[name]
-            if saved:
+            if saved and not wait:
                 if run is None:
                     run = Run(
                         table_id=scenario.table_id,
@@ -418,14 +510,13 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 parents[cid] = fact
                 memory_hits += 1
                 reused += 1
+            elif (row.id, cid) in tried:
+                unanswered.append(name)
             elif refresh is not None and row.id in refresh and item.kind == "research":
-                if source.get("depends_on") or source["source"] in ("ai", "http"):
-                    raise HTTPException(409, f"Run {name} in the table first")
-                if source.get("mobile_numbers") and not meter.test_mode:
-                    raise HTTPException(
-                        409,
-                        f"Run {name} in the table first. Mobile numbers take minutes to find",
-                    )
+                if wait:
+                    raise HTTPException(409, f"Run {wait} in the table first")
+                if only_runs[name]:
+                    raise HTTPException(409, only_runs[name].format(name))
                 start = meter.cost
                 try:
                     meter.column_name = item.name
@@ -440,7 +531,9 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                         item.params,
                     )
                 except Unsupported:
-                    missing.append(name)
+                    unanswered.append(name)
+                    tried.add((row.id, cid))
+                    found_nothing.append([row.id, cid])
                 else:
                     fact = CellRun(
                         change=explain(db, original.get(cid), ids),
@@ -465,7 +558,10 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         digest, _, facts = inputs(row, stage, spec, parents)
         values = {name: fact.value for name, fact in facts.items()}
         # Missing inputs only require a refresh when they can change the answer.
-        if missing and partial_answer(spec, meta["params"], values) is not None:
+        settled = bool(missing or unanswered) and (
+            partial_answer(spec, meta["params"], values) is not None
+        )
+        if settled:
             missing = []
         if not meter.test_mode:
             for name in missing:
@@ -479,7 +575,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         mode = "refresh"
         if pinned:
             after, mode = current.value, "correction"
-        elif not missing:
+        elif not missing and (settled or not unanswered):
             if previous and previous.input_hash == digest:
                 after, mode = previous.value, previous.mode
             else:
@@ -494,29 +590,32 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                         meter,
                         examples(db, row, target.name, values, spec, meta["version"]),
                     )
-                except (ValueError, TypeError, Unsupported):
+                except Unsupported:
+                    unanswered = [k for k, value in values.items() if value is None]
+                except (ValueError, TypeError):
                     raise HTTPException(
                         422, "Criterion incompatible with stored facts"
                     ) from None
+                else:
+                    pending.append(
+                        {
+                            "row_id": row.id,
+                            "column_id": target.id,
+                            "table_id": row.table_id,
+                            "scenario_id": scenario.id,
+                            "recipe_version_hash": meta["version"],
+                            "change": explain(db, current, [], criteria=True),
+                            "input_hash": digest,
+                            "value": after,
+                            "mode": mode,
+                            "model": spec.get("model"),
+                            "cost": meter.cost - start,
+                            "evidence_ids": sorted(
+                                {i for f in facts.values() for i in f.evidence_ids}
+                            ),
+                        }
+                    )
                 replay_cost += meter.cost - start
-                pending.append(
-                    {
-                        "row_id": row.id,
-                        "column_id": target.id,
-                        "table_id": row.table_id,
-                        "scenario_id": scenario.id,
-                        "recipe_version_hash": meta["version"],
-                        "change": explain(db, current, [], criteria=True),
-                        "input_hash": digest,
-                        "value": after,
-                        "mode": mode,
-                        "model": spec.get("model"),
-                        "cost": meter.cost - start,
-                        "evidence_ids": sorted(
-                            {i for f in facts.values() for i in f.evidence_ids}
-                        ),
-                    }
-                )
         change = (
             "refresh"
             if missing
@@ -538,6 +637,8 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
                 "change": change,
                 "facts": values,
                 "missing": missing,
+                # Research cannot answer these. The rule may do without them.
+                "unanswered": unanswered,
                 "mode": mode,
                 "criterion": spec.get("formula") or spec.get("prompt"),
             }
@@ -563,6 +664,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
         total=len(rows),
         before=sum(r["before"] is True for r in details),
         after=sum(r["after"] is True for r in details),
+        unanswered=sum(r["after"] is None and not r["missing"] for r in details),
         reused_pct=round(100 * reused / max(1, len(rows) * len(deps)), 2),
         formula_cost="0",
         replay_cost=str(replay_cost),
@@ -578,6 +680,7 @@ def evaluate(db, scenario, budget, snapshot_data, refresh=None):
     scenario.versions = {
         **meta,
         "corrections_stamp": correction_state,
+        "tried": found_nothing,
         "details": details,
         "summary": summary,
         "replay_cost": str(replay_cost),
@@ -622,6 +725,7 @@ def simulate(table_id: int, body: Draft, db: Database):
     if not target or target.kind != "reasoning":
         raise HTTPException(422, "Choose a reasoning column")
     spec = reasoning_spec(body.criterion, cols)
+    spec = same_recipe(db, target.recipe_version_hash, spec)
     for dep in spec["depends_on"]:
         if cols[dep].kind != "research":
             raise HTTPException(422, "Choose direct research facts for simulation")
@@ -753,6 +857,21 @@ def apply(sid: int, body: Apply, db: Database):
             }
         )
     point(db, pointers)
+    # The rule has no answer here, so its old one must not stay. A run does the same.
+    cleared = {
+        r["row_id"]: live[r["row_id"]][target.id].id
+        for r in m["details"]
+        if r["after"] is None
+        and r["row_id"] in chosen
+        and target.id in live.get(r["row_id"], {})
+    }
+    if cleared:
+        changes += [[row, target.id, old] for row, old in cleared.items()]
+        db.execute(
+            delete(Cell).where(
+                Cell.row_id == any_(list(cleared)), Cell.column_id == target.id
+            )
+        )
     db.flush()
     s.status = "applied"
     s.versions = {

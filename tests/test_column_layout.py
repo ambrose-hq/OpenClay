@@ -34,7 +34,7 @@ def test_layout_and_formula_rename(client, db):
     )
     assert spec["depends_on"] == ["staff"] and "staff" in spec["formula"]
     replay = run(client, db, table)
-    assert replay["skipped"] == 1 and replay["done"] == 1
+    assert replay["skipped"] == 2 and replay["done"] == 0
     assert client.patch(column, json={"hidden": False}).json()["hidden"] is False
 
 

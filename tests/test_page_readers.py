@@ -421,4 +421,5 @@ def test_preview_respects_robots(client, db, web):
     web.save("serper", "openai", "youcom", *READERS)
     web.robots = "User-agent: *\nDisallow: /"
     report, _ = refreshed(client)
-    assert report["summary"]["refresh"] == 1 and web.calls == []
+    summary = report["summary"]
+    assert (summary["refresh"], summary["unanswered"]) == (0, 1) and web.calls == []

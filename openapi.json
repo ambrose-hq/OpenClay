@@ -4476,6 +4476,13 @@
             "title": "From Name",
             "type": "string"
           },
+          "outdated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outdated",
+            "type": "array"
+          },
           "row_id": {
             "title": "Row Id",
             "type": "integer"
@@ -4512,7 +4519,8 @@
           "to",
           "subject",
           "body",
-          "follow_ups"
+          "follow_ups",
+          "outdated"
         ],
         "title": "RenderedEmail",
         "type": "object"

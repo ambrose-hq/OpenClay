@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { money } from "../app/lib/format.js";
-import { optionText, tippingText, withThreshold } from "../app/lib/simulate.js";
+import {
+  optionText,
+  tippingText,
+  unansweredText,
+  withThreshold,
+} from "../app/lib/simulate.js";
 
 const result = {
   column: "fit",
@@ -77,4 +82,12 @@ test("money never shows scientific notation", () => {
   assert.equal(money("0.0000004"), "<$0.0001");
   assert.equal(money("1234.5"), "$1,234.5");
   assert.equal(money(null), "Unknown");
+});
+
+test("says how many accounts have no answer to judge", () => {
+  assert.equal(
+    unansweredText(1),
+    "1 account can’t qualify, because a column this rule reads was skipped or found nothing for it.",
+  );
+  assert.match(unansweredText(2), /^2 accounts .* for them\.$/);
 });

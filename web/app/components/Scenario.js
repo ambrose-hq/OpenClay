@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { money, show } from "../lib/format";
-import { optionText, thresholdName, tippingText } from "../lib/simulate";
+import {
+  optionText,
+  thresholdName,
+  tippingText,
+  unansweredText,
+} from "../lib/simulate";
 import styles from "./Scenario.module.css";
 
 const GROUPS = [
@@ -52,6 +57,9 @@ export default function Scenario({ result, change, tryOption }) {
         {s.refresh > 0 &&
           ` · about ${money(s.refresh_estimate)} to research the rest`}
       </p>
+      {s.unanswered > 0 && (
+        <p className={styles.cost}>{unansweredText(s.unanswered)}</p>
+      )}
 
       {!!options.length && (
         <section className={styles.panel} aria-label="Ways to reach your target">
@@ -166,6 +174,9 @@ export default function Scenario({ result, change, tryOption }) {
             )}
             {!!r.missing.length && (
               <span>Missing: {r.missing.join(", ")}</span>
+            )}
+            {r.unanswered?.length > 0 && (
+              <span>No answer for: {r.unanswered.join(", ")}</span>
             )}
           </li>
         ))}

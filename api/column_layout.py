@@ -18,7 +18,7 @@ from api.versions import snapshot
 from shared.calculation import parse
 from shared.http_column import renamed
 from shared.models import Column, RecipeVersion, Schedule, Table, TableView
-from shared.runs import PlanError, plan
+from shared.runs import RENAMED, PlanError, plan
 from shared.workspaces import recipe_spec
 
 router = APIRouter(prefix="/v1/tables/{table_id}/columns")
@@ -115,8 +115,20 @@ def rename(db, table, items, target, name):
             spec.get("use_examples") and target.name in {"industry", "employees"}
         ):
             raise HTTPException(409, f"Update the rule in {col.name} before renaming")
+        first = spec.get(
+            RENAMED,
+            {
+                "version": rule["recipe_version_hash"]
+                if rule
+                else col.recipe_version_hash,
+                "names": {},
+            },
+        )
+        names = first["names"].copy()
+        names[name] = names.pop(target.name, target.name)
         updated = {
             **spec,
+            RENAMED: {**first, "names": names},
             "depends_on": sorted(
                 name if dep == target.name else dep for dep in spec["depends_on"]
             ),

@@ -6,6 +6,7 @@ import {
   chooseRows,
   compare,
   contactColumns,
+  outdatedEmails,
   pace,
   portion,
   previewOf,
@@ -131,4 +132,37 @@ test("one address with an accent is found in both ways to write it", () => {
   };
   const shown = { row_id: 2, to: "ann@xn--bcher-kva.example" };
   assert.deepEqual(sameAddress(people, "field:mail", shown), [1, 2]);
+});
+
+test("names the outdated answers that an email rests on", () => {
+  const old = {
+    columns: [
+      { id: 1, name: "fit" },
+      { id: 2, name: "size" },
+    ],
+    rows: [
+      { id: 10, outdated: [1] },
+      { id: 11, outdated: [1, 2] },
+      { id: 12, outdated: [2] },
+    ],
+  };
+  const emails = [
+    { row_id: 10, outdated: [] },
+    { row_id: 11, outdated: ["size"] },
+    { row_id: 12, outdated: [] },
+  ];
+  // The server names what the message uses.
+  for (const choice of ["all", "tag:1"])
+    assert.deepEqual(outdatedEmails(old, choice, emails), [
+      { row_id: 11, names: ["size"] },
+    ]);
+  // The answer that chose the rows counts as well, once.
+  for (const choice of ["yes:1", "weak:1"])
+    assert.deepEqual(outdatedEmails(old, choice, emails), [
+      { row_id: 10, names: ["fit"] },
+      { row_id: 11, names: ["size", "fit"] },
+    ]);
+  assert.deepEqual(outdatedEmails(old, "yes:2", [emails[1]]), [
+    { row_id: 11, names: ["size"] },
+  ]);
 });

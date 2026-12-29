@@ -19,6 +19,9 @@ to the previous name get new versions, including segment overrides. The
 server rewrites formula identifiers, leaving quoted strings intact. Free-text
 prompts remain as written. Rename conflicts with parameter names and
 required example fields return 409. Historical observations are unchanged.
+A new name alone runs nothing again: answers made under the old name stay current.
+Changing a column's question, model or parameters marks its old answers in the
+row's `outdated` list until the next run.
 
 Before deleting, read `GET /v1/tables/{id}/columns/{column_id}/dependencies`.
 The result includes dependent `columns`, saved `views` and a `scheduled`

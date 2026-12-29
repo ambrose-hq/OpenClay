@@ -232,14 +232,16 @@ def recipe_changes(db, flush_context, instances):
             snapshot(db, col.table_id, f"Edited column {col.name}")
 
 
-def copied_hash(cell, row, stage, spec, old, new):
+def copied_hash(db, cell, row, stage, old, new):
     """Rebind proof IDs only for answers current at the time of the snapshot."""
     digest = cell["input_hash"]
-    if not spec.get("depends_on"):
-        return digest
     try:
         effective = row_stage(stage, row)
     except SegmentConflict:
+        return digest
+    # The column's own recipe, because the answer's one can have older names.
+    spec = recipe_spec(db, effective["version"])
+    if not spec.get("depends_on"):
         return digest
     if spec.get("source") == "lookup":
         source = (cell["change"] or {}).get("lookup")
@@ -276,7 +278,6 @@ def materialize(db, name, metadata, batches, *, sample_on=None):
         db.add(columns[old])
     db.flush()
     stages = {s["id"]: s for s in plan(db, table.id, [])} if columns else {}
-    specs = {}
     archive = None
     for batch in batches:
         rows = {}
@@ -337,10 +338,8 @@ def materialize(db, name, metadata, batches, *, sample_on=None):
             rid = cell["row_id"]
             cid = columns[cell["column_id"]].id
             version = cell["recipe_version_hash"]
-            if version not in specs:
-                specs[version] = recipe_spec(db, version)
             digest = copied_hash(
-                cell, rows[rid], stages[cid], specs[version], before[rid], after[rid]
+                db, cell, rows[rid], stages[cid], before[rid], after[rid]
             )
             old = cell["change"] or {}
             change = {"kind": "copied"}

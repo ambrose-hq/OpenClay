@@ -194,8 +194,8 @@ export default function History({ base, row, column, title, changed, close }) {
           )}
           {row.outdated.includes(column.id) && (
             <p className={styles.notice}>
-              Out of date: a fact behind this answer changed. Update it from the
-              table.
+              Out of date: the question, or a fact behind this answer, changed.
+              Update it from the table.
             </p>
           )}
           {weak && <Weak />}
