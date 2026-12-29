@@ -28,7 +28,14 @@ const KINDS = [
 ];
 const FEW = 12;
 
-export default function HttpColumn({ act, table, tableId, added, editing }) {
+export default function HttpColumn({
+  act,
+  table,
+  tableId,
+  added,
+  editing,
+  report,
+}) {
   const base = `/v1/tables/${tableId}/http`;
   const names = [...table.fields, ...table.columns.map((c) => c.name)].filter(
     (n) => n !== editing?.name,
@@ -55,7 +62,17 @@ export default function HttpColumn({ act, table, tableId, added, editing }) {
         }
       : { path: null },
   );
+  // Kept here, because the field for it goes away with an old reply.
+  const [cost, setCost] = useState(
+    editing ? String(Number(editing.definition.cost)) : "",
+  );
   const cursor = useRef({ field: "url", at: 0 });
+  // A reply without the saved value clears the choice, which changes nothing yet.
+  const chosen =
+    editing && choice.path === null
+      ? [editing.definition.path, editing.definition.value_type]
+      : [choice.path, choice.kind];
+  useEffect(() => report?.([form, ...chosen, cost]), [form, choice, cost]);
 
   useEffect(() => {
     act(async () => setKeys(await api("/v1/http-keys?limit=500")));
@@ -109,7 +126,6 @@ export default function HttpColumn({ act, table, tableId, added, editing }) {
 
   function add(e) {
     e.preventDefault();
-    const cost = new FormData(e.currentTarget).get("cost") || "0";
     act(async () => {
       const request = await prepare();
       const body = {
@@ -117,7 +133,7 @@ export default function HttpColumn({ act, table, tableId, added, editing }) {
         name: editing?.name || choice.name.trim(),
         path: choice.path,
         value_type: choice.kind,
-        cost,
+        cost: cost || "0",
       };
       if (editing) await api(`${base}/${editing.id}`, body, "PUT");
       else await api(base, body);
@@ -344,13 +360,13 @@ export default function HttpColumn({ act, table, tableId, added, editing }) {
               <label>
                 Price per row ($)
                 <input
-                  name="cost"
                   type="number"
                   min="0"
                   max="100"
                   step="any"
                   placeholder="0"
-                  defaultValue={editing && Number(editing.definition.cost)}
+                  value={cost}
+                  onChange={(e) => setCost(e.target.value)}
                 />
                 <small>
                   What the service charges you. Counts towards budgets.

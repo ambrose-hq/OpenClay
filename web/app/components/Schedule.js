@@ -20,6 +20,9 @@ export default function Schedule({ table, tableId, act, inspect, added }) {
   const [schedule, setSchedule] = useState();
   const [alerts, setAlerts] = useState([]);
   const [signal, setSignal] = useState("");
+  const [saved, setSaved] = useState("");
+  // Only stopping clears the form. Saving keeps it, so its message is heard.
+  const [stops, setStops] = useState(0);
   const read = (kind) =>
     api(base + "/alerts?limit=100" + (kind && "&signal=" + kind));
   async function load() {
@@ -50,6 +53,8 @@ export default function Schedule({ table, tableId, act, inspect, added }) {
               act(async () => {
                 await api(base + "/schedule", null, "DELETE");
                 await load();
+                setSaved("");
+                setStops(stops + 1);
               })
             }
           >
@@ -59,7 +64,7 @@ export default function Schedule({ table, tableId, act, inspect, added }) {
       )}
       <div className={styles.split}>
         <Plan
-          key={schedule?.next_run}
+          key={stops}
           table={table}
           tableId={tableId}
           act={act}
@@ -67,10 +72,16 @@ export default function Schedule({ table, tableId, act, inspect, added }) {
           schedule={schedule}
           save={(body) =>
             act(async () => {
+              setSaved("");
               await api(base + "/schedule", body, "PUT");
               await load();
+              setSaved(
+                schedule ? "Your changes are saved." : "Checking is on.",
+              );
             })
           }
+          saved={saved}
+          edited={() => setSaved("")}
         />
         <div>
           <div className={styles.summary}>
@@ -137,7 +148,7 @@ export default function Schedule({ table, tableId, act, inspect, added }) {
   );
 }
 
-function Plan({ table, tableId, act, added, schedule, save }) {
+function Plan({ table, tableId, act, added, schedule, save, saved, edited }) {
   const [chosen, setChosen] = useState(schedule?.column_ids ?? []);
   const [rule, setRule] = useState(readRule(schedule?.alert_if));
   const [watches, setWatches] = useState(
@@ -167,6 +178,7 @@ function Plan({ table, tableId, act, added, schedule, save }) {
   return (
     <form
       className={styles.form}
+      onChange={edited}
       onSubmit={(e) => {
         e.preventDefault();
         const { frequency, budget, cell_budget } = Object.fromEntries(
@@ -322,6 +334,9 @@ function Plan({ table, tableId, act, added, schedule, save }) {
         </label>
       )}
       <button>{schedule ? "Save changes" : "Start checking"}</button>
+      <p role="status">
+        {saved && `${saved} Next check ${when(schedule.next_run)}.`}
+      </p>
     </form>
   );
 }

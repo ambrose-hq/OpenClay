@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from api.contracts import ImportReport
-from api.grid import grid_columns
+from api.grid import grid_columns, read_csv
 from api.versions import LARGE_IMPORT, snapshot
 from api.views import GridQuery, apply_query
 from shared.db import get_session
@@ -37,9 +37,7 @@ class ImportCSV(BaseModel):
 
 
 def parse_upload(upload: ImportCSV, key_type: str):
-    reader = csv.reader(
-        io.StringIO(upload.csv_text.removeprefix("\ufeff"), newline=""), strict=True
-    )
+    reader = read_csv(upload.csv_text, strict=True)
     header = next(reader, [])
     mapping = upload.mapping
     fields = list(mapping.values())
@@ -71,6 +69,20 @@ def parse_upload(upload: ImportCSV, key_type: str):
                 yield line, None, str(exc)
                 continue
         yield line, key, inputs
+
+
+def nothing_added(invalid):
+    """Say what was wrong with a file that had no row to add."""
+    problems = {}
+    for row in invalid:
+        problems.setdefault(row["reason"], []).append(row["line"])
+    parts = ["No table was made, because no row could be added."]
+    # The web app reads these sentences to put them in its own words.
+    for reason, lines in sorted(problems.items(), key=lambda p: -len(p[1])):
+        s = "" if len(lines) == 1 else "s"
+        first = ", ".join(map(str, lines[:5])) + (" and more" if lines[5:] else "")
+        parts.append(f"{len(lines)} row{s}: {reason} (line{s} {first}).")
+    return " ".join(parts)
 
 
 @router.post("/import", response_model=ImportReport)
@@ -119,6 +131,8 @@ def import_csv(upload: ImportCSV, table_id: int | None, db: Session):
     except csv.Error as exc:
         raise HTTPException(422, f"Malformed CSV: {exc}") from exc
 
+    if table_id is None and invalid and not pending:
+        raise HTTPException(422, nothing_added(invalid))
     if table_id is not None and len(pending) >= LARGE_IMPORT:
         snapshot(db, table.id, f"Imported CSV with {len(pending)} rows")
     db.add(table)

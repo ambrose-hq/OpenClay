@@ -30,29 +30,10 @@ const fact = (name, prompt, ...waterfall) => ({
   input_field: "domain",
   ...AI,
 });
-const EMPLOYEES = fact(
-  "employees",
-  "Employee count",
-  "apollo",
-  "hunter",
-  "pdl",
-  "web",
-);
-const FUNDING = fact(
-  "funding",
-  "Total funding raised in USD",
-  "apollo",
-  "pdl",
-  "web",
-);
-const INDUSTRY = fact("industry", "Industry", "hunter", "apollo", "web");
-const LOCATION = fact(
-  "location",
-  "Headquarters location",
-  "apollo",
-  "hunter",
-  "web",
-);
+const EMPLOYEES = fact("employees", "Employee count", "hunter", "pdl", "web");
+const FUNDING = fact("funding", "Total funding raised in USD", "pdl", "web");
+const INDUSTRY = fact("industry", "Industry", "hunter", "web");
+const LOCATION = fact("location", "Headquarters location", "hunter", "web");
 const ask = (name, prompt) => ({
   name,
   prompt,
@@ -671,10 +652,18 @@ test("company data asks only the services that work", () => {
     key("hunter", "hunter.contacts"),
     key("apollo", "apollo.contact"),
   ];
-  assert.deepEqual(only(all).waterfall, ["apollo", "hunter", "pdl"]);
-  assert.deepEqual(only(all, FUNDING).waterfall, ["apollo", "pdl"]);
-  assert.deepEqual(only(all, INDUSTRY).waterfall, ["hunter", "apollo", "pdl"]);
-  assert.deepEqual(only(all, LOCATION).waterfall, ["apollo", "hunter", "pdl"]);
+  // Apollo only when a person asks for it, also with an Apollo key.
+  assert.deepEqual(only(all).waterfall, ["hunter", "pdl"]);
+  assert.deepEqual(only(all, FUNDING).waterfall, ["pdl"]);
+  assert.deepEqual(only(all, INDUSTRY).waterfall, ["hunter", "pdl"]);
+  assert.deepEqual(only(all, LOCATION).waterfall, ["hunter", "pdl"]);
+});
+
+test("an Apollo key alone is not company data", () => {
+  const w = world({ keys: [key("apollo", "apollo.contact"), ...WEB] });
+  const plan = suggest("x", [EMPLOYEES]);
+  assert.match(checkPlan(plan, w).lines[0].places[1].off, /People Data Labs/);
+  assert.equal(definitions(plan, w)[0].source, "web");
 });
 
 test("without company data a fact comes from the web, with proof", () => {

@@ -1,6 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
-import { changed as edited, describe, formFor, usedBy } from "../lib/tools";
+import {
+  changed as edited,
+  describe,
+  formFor,
+  stillToSave,
+  usedBy,
+} from "../lib/tools";
 import { ANSWERS } from "../lib/web";
 import AiColumn from "./AiColumn";
 import CalculatedColumn from "./CalculatedColumn";
@@ -19,7 +25,7 @@ const FORMS = {
 };
 
 /** Change a research question or a yes or no rule. */
-function QuestionForm({ table, column, save }) {
+function QuestionForm({ table, column, save, report }) {
   const { definition } = column;
   const others = table.columns
     .map((c) => c.name)
@@ -37,6 +43,11 @@ function QuestionForm({ table, column, save }) {
         .map((key) => [key, definition[key]])
         .concat(web ? [["checker", !!definition.checker]] : []),
     ),
+  );
+  // Ticking a column off and on again changes the order, not the rule.
+  useEffect(
+    () => report({ ...form, depends_on: form.depends_on?.toSorted() }),
+    [form],
   );
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
   const text = (key) => ({
@@ -199,19 +210,60 @@ function Remove({ act, path, name, done }) {
   );
 }
 
-function Column({ act, table, tableId, column, saved, open, back }) {
+const NAME = "Column name";
+const DOES = "What it does";
+const WHEN = "When it runs";
+
+function Column({ act, table, tableId, column, reload, close, open, back }) {
   const base = `/v1/tables/${tableId}/columns/${column.id}`;
   const [name, setName] = useState(column.name);
   const kind = formFor(column);
   const Form = FORMS[kind];
+  // What each form held when it opened and what it holds now, by its heading.
+  const [opened, held] = [useRef({}), useRef({})];
+  const report = (form) => (holds) => {
+    held.current[form] = JSON.stringify(holds);
+    opened.current[form] ??= held.current[form];
+  };
+  // How often each form was saved, and what to say below the last one.
+  const [saves, setSaves] = useState({ [DOES]: 0, [WHEN]: 0 });
+  const [said, setSaid] = useState(null);
+  const notice = useRef(null);
+  // Saving turned the pressed button off, which took the focus away.
+  useEffect(() => notice.current?.focus(), [said]);
+  const unsaved = (except) =>
+    [
+      name.trim() !== column.name && NAME,
+      ...[DOES, WHEN].filter((f) => held.current[f] !== opened.current[f]),
+    ].filter((form) => form && form !== except);
+  /** Leave the page, unless another form on it still has changes. */
+  async function saved(form, message) {
+    const others = unsaved(form);
+    await reload();
+    if (!others.length) return close(message);
+    // This form starts again from what the server has now.
+    delete opened.current[form];
+    setSaves((all) => ({ ...all, [form]: all[form] + 1 }));
+    setSaid({ form, text: `${message} ${stillToSave(others)}` });
+  }
   const done = () =>
     saved(
+      DOES,
       `${column.name} is saved. Its answers are still the old ones until you start a run.`,
     );
+  const note = (form) =>
+    said?.form === form && (
+      <p className="notice" role="status" tabIndex={-1} ref={notice}>
+        {said.text}
+      </p>
+    );
+  const mayLeave = () =>
+    !unsaved().length ||
+    confirm("Leave this page? Your unsaved changes will be lost.");
   return (
     <section>
       <div className={styles.buttons}>
-        <button type="button" onClick={back}>
+        <button type="button" onClick={() => mayLeave() && back()}>
           All columns
         </button>
       </div>
@@ -221,7 +273,7 @@ function Column({ act, table, tableId, column, saved, open, back }) {
           act(
             async () => {
               await api(base, { name: name.trim() }, "PATCH");
-              await saved(`${column.name} is now called ${name.trim()}.`);
+              await saved(NAME, `${column.name} is now called ${name.trim()}.`);
             },
             { name: name.trim() },
           );
@@ -243,8 +295,11 @@ function Column({ act, table, tableId, column, saved, open, back }) {
         </label>
         <button disabled={name.trim() === column.name}>Rename</button>
       </form>
+      {note(NAME)}
       {Form && (
         <Form
+          key={DOES + saves[DOES]}
+          report={report(DOES)}
           act={act}
           table={table}
           tableId={tableId}
@@ -254,6 +309,8 @@ function Column({ act, table, tableId, column, saved, open, back }) {
       )}
       {["research", "rule"].includes(kind) && (
         <QuestionForm
+          key={DOES + saves[DOES]}
+          report={report(DOES)}
           table={table}
           column={column}
           save={(build) => {
@@ -264,6 +321,7 @@ function Column({ act, table, tableId, column, saved, open, back }) {
           }}
         />
       )}
+      {note(DOES)}
       {!kind && (
         <p className={styles.quiet}>
           {column.source === "answer"
@@ -279,21 +337,27 @@ function Column({ act, table, tableId, column, saved, open, back }) {
           table={table}
           tableId={tableId}
           column={column}
-          open={open}
+          open={(id) => mayLeave() && open(id)}
         />
       )}
       <RunWhen
+        key={WHEN + saves[WHEN]}
+        report={report(WHEN)}
         act={act}
         table={table}
         path={base}
         column={column}
-        saved={saved}
+        saved={(message) => saved(WHEN, message)}
       />
+      {note(WHEN)}
       <Remove
         act={act}
         path={base}
         name={column.name}
-        done={() => saved(`${column.name} is deleted.`)}
+        done={async () => {
+          await reload();
+          close(`${column.name} is deleted.`);
+        }}
       />
     </section>
   );
@@ -319,16 +383,12 @@ export default function Columns({
   useEffect(() => {
     act(load);
   }, []);
-  async function saved(message) {
-    await Promise.all([load(), changed()]);
-    setOpen(null);
-    setSaid(message);
-  }
+  const reload = () => Promise.all([load(), changed()]);
   const set = (column, change) =>
     act(async () => {
       setSaid("");
       await api(`${base}/${column.id}`, change, "PATCH");
-      await Promise.all([load(), changed()]);
+      await reload();
     });
 
   const chosen = columns?.find((c) => c.id === open);
@@ -340,7 +400,11 @@ export default function Columns({
         table={table}
         tableId={tableId}
         column={chosen}
-        saved={saved}
+        reload={reload}
+        close={(message) => {
+          setOpen(null);
+          setSaid(message);
+        }}
         open={openTable}
         back={() => setOpen(null)}
       />

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
-import { asks, fieldLabel, firstField, grouped, taken } from "../lib/templates";
+import {
+  asks,
+  clashText,
+  fieldLabel,
+  firstField,
+  grouped,
+} from "../lib/templates";
 import { describe } from "../lib/tools";
 import styles from "./Templates.module.css";
 
@@ -73,7 +79,7 @@ export default function Templates({ act, table, tableId, added }) {
 
 function Template({ template, table, heading, back, add }) {
   const { title, about, columns, fields } = template;
-  const clash = taken(template, table);
+  const clash = clashText(columns, table);
   const written = columns.filter((c) => c.source === "ai");
   const count = `${columns.length} ${columns.length === 1 ? "column" : "columns"}`;
 
@@ -115,11 +121,8 @@ function Template({ template, table, heading, back, add }) {
         </div>
         <form className={styles.form} onSubmit={submit}>
           <h3>Add it to {table.name}</h3>
-          {clash.length ? (
-            <p>
-              This table already has {new Intl.ListFormat("en").format(clash)},
-              so this template can’t be added here.
-            </p>
+          {clash ? (
+            <p>{clash}</p>
           ) : (
             <>
               {fields.map((field) => (

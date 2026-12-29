@@ -1,6 +1,6 @@
 import { columnName } from "./ai.js";
 import { plainly } from "./filters.js";
-import { isSite } from "./lists.js";
+import { PROFILE, isSite } from "./lists.js";
 import { PROVIDERS, providerName } from "./providers.js";
 
 /**
@@ -14,7 +14,7 @@ export const FACTS = {
     title: "Employees",
     prompt: "Employee count",
     type: "number",
-    order: ["apollo", "hunter", "pdl"],
+    order: ["hunter", "pdl"],
     looks: /employee|head ?count|\bstaff\b|(company|team) size/,
     only: "employees employee headcount head staff company team size number num no of count total current estimated approximate linkedin range on full time",
   },
@@ -22,7 +22,7 @@ export const FACTS = {
     title: "Funding",
     prompt: "Total funding raised in USD",
     type: "number",
-    order: ["apollo", "pdl"],
+    order: ["pdl"],
     looks: /funding|raised/,
     only: "total funding raised amount in us usd dollars",
   },
@@ -30,7 +30,7 @@ export const FACTS = {
     title: "Industry",
     prompt: "Industry",
     type: "string",
-    order: ["hunter", "apollo", "pdl"],
+    order: ["hunter", "pdl"],
     looks: /industry|\bsector\b/,
     only: "company primary main industry sector group name linkedin",
   },
@@ -38,7 +38,7 @@ export const FACTS = {
     title: "Location",
     prompt: "Headquarters location",
     type: "string",
-    order: ["apollo", "hunter", "pdl"],
+    order: ["hunter", "pdl"],
     looks: /headquarter|\bhq\b|location|\bcountry\b|\bcity\b/,
     only: "company primary main headquarters headquarter hq location country region state city address billing name linkedin",
   },
@@ -364,9 +364,6 @@ const plainWords = (field) =>
     .replace(/[_\W]+/g, " ");
 const mostlyUnread = ({ filled, unread }) => unread * 2 > filled;
 
-// Pages about a company that are not its own website.
-const PROFILE =
-  /^(https?:\/\/)?([\w-]+\.)*(linkedin|crunchbase|twitter|x|facebook|instagram|youtube|tiktok|github|glassdoor|pitchbook|clearbit|google)\.com([/?#]|$)/i;
 const NOT_A_SITE =
   /linkedin|crunchbase|twitter|facebook|instagram|youtube|tiktok|github|logo|image|picture|photo|icon|career|\bjobs?\b|blog|e ?mail(?! domain)/;
 
@@ -416,9 +413,9 @@ function unusable(field) {
 
 const SEARCH = PROVIDERS["Web search"];
 const MODELS = PROVIDERS["AI model"];
-const DATA = ["apollo", "hunter", "pdl"];
-const serviceName = (id) =>
-  ({ apollo: "Apollo", hunter: "Hunter" })[id] || providerName(id);
+// Without Apollo, which a plan never chooses for a person.
+const DATA = ["hunter", "pdl"];
+const serviceName = (id) => (id === "hunter" ? "Hunter" : providerName(id));
 
 /** What works with the saved keys, and in words what is missing. */
 function services({ keys, setup, manage, plan }) {

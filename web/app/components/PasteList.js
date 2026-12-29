@@ -1,5 +1,6 @@
 import { useState } from "react";
 import api from "../lib/api";
+import { nothingAdded } from "../lib/imports";
 import { checkSize, parseSites, sitesCSV } from "../lib/lists";
 
 export default function PasteList({ act, open }) {
@@ -19,6 +20,8 @@ export default function PasteList({ act, open }) {
             row_key_field: "domain",
             key_type: "domain",
             name,
+          }).catch((e) => {
+            throw new Error(nothingAdded(e.message, pasted));
           });
           // The rows are saved, so clear the form to stop a second import.
           setText("");

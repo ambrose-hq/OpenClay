@@ -21,6 +21,15 @@ export function controlRun(action, base, runId, limits, selection = {}) {
   return api("/runs/" + runId + "/" + action, body, "POST");
 }
 
+/** What "Update them" can spend. It starts at once, without a price. */
+export function updateCost({ budget, cell_budget }) {
+  if (!(Number(budget) > 0))
+    return "Updating spends nothing, because your budget above is $0. Raise it for answers that cost money.";
+  if (!(Number(cell_budget) > 0))
+    return "Updating spends nothing, because “Per cell” above is $0. Raise it for answers that cost money.";
+  return `Updating can spend up to ${money(budget)}, your budget above.`;
+}
+
 const STATUS = {
   running: "Running",
   completed: "Finished",

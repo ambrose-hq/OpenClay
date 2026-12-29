@@ -1,6 +1,13 @@
 import { useState } from "react";
 import api from "../lib/api";
-import { checkFile, importError, sameFields } from "../lib/imports";
+import {
+  checkFile,
+  importError,
+  keyType,
+  nothingAdded,
+  sameFields,
+  unreadable,
+} from "../lib/imports";
 
 // `sheet` asks for a link to a Google Sheet in place of a file.
 export default function Upload({ act, table, tableId, imported, sheet }) {
@@ -10,14 +17,15 @@ export default function Upload({ act, table, tableId, imported, sheet }) {
   const [fields, setFields] = useState([]);
   const [destination, setDestination] = useState("");
   const [name, setName] = useState("Companies");
+  const [key, setKey] = useState("");
   const [kind, setKind] = useState("domain");
+  const [odd, setOdd] = useState("");
   const matches = sameFields(table?.fields, fields.filter(Boolean));
   const adding = matches && destination === "add";
   async function choose(read) {
     setHeaders([]);
     setDestination("");
     setName("Companies");
-    setKind("domain");
     if (!read) return;
     const csv_text = await read();
     checkFile(csv_text, what);
@@ -25,22 +33,34 @@ export default function Upload({ act, table, tableId, imported, sheet }) {
     setFields(names.map((h) => h.trim().toLowerCase().replace(/\W+/g, "_")));
     setHeaders(names);
     setCSV(csv_text);
+    setOdd(unreadable(csv_text));
+    pick(
+      names.find((h) => /domain|site/i.test(h)) ?? names[0],
+      names,
+      csv_text,
+    );
   }
-  async function send(form) {
+  function pick(name, names = headers, text = csv) {
+    setKey(name);
+    setKind(keyType(names, name, text));
+  }
+  async function send() {
     const mapping = Object.fromEntries(
       headers.map((h, i) => [h, fields[i]]).filter(([, v]) => v),
     );
     const body = {
       csv_text: csv,
       mapping,
-      row_key_field: mapping[form.get("key")] || "",
+      row_key_field: mapping[key] || "",
     };
-    if (!adding)
-      return api("/tables/import", { ...body, name, key_type: kind });
     try {
-      return await api("/tables/" + tableId + "/import", body);
+      return adding
+        ? await api("/tables/" + tableId + "/import", body)
+        : await api("/tables/import", { ...body, name, key_type: kind });
     } catch (e) {
-      throw new Error(importError(e.message, table.name));
+      throw new Error(
+        adding ? importError(e.message, table.name) : nothingAdded(e.message),
+      );
     }
   }
   return (
@@ -56,7 +76,7 @@ export default function Upload({ act, table, tableId, imported, sheet }) {
             }),
           );
         act(async () => {
-          const report = await send(form);
+          const report = await send();
           try {
             await imported(report);
           } catch {
@@ -105,14 +125,20 @@ export default function Upload({ act, table, tableId, imported, sheet }) {
       )}
       {!!headers.length && (
         <>
+          {odd && (
+            <p className="notice" role="status">
+              Some letters in this {what} cannot be read, such as “{odd}”.
+              {!sheet &&
+                " To fix them, save it as CSV UTF-8 and choose it again."}
+            </p>
+          )}
           <label>
             Row key
-            <select
-              name="key"
-              defaultValue={headers.find((h) => /domain|site/i.test(h))}
-            >
+            <select value={key} onChange={(e) => pick(e.target.value)}>
               {headers.map((h) => (
-                <option key={h}>{h}</option>
+                <option key={h} value={h}>
+                  {h}
+                </option>
               ))}
             </select>
           </label>

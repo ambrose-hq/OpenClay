@@ -5,6 +5,7 @@
   padding: var(--s4) 0 var(--s3);
 }
 .ideas {
+  margin-bottom: var(--s3);
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2);

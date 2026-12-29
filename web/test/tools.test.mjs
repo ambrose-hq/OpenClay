@@ -10,6 +10,7 @@ import {
   formFor,
   newRow,
   rowName,
+  stillToSave,
   usedBy,
 } from "../app/lib/tools.js";
 
@@ -104,6 +105,18 @@ test("a saved request fills the form and saves back the same", () => {
     back.url = back.url.replace("my%20key", "my+key");
     assert.deepEqual(back, saved);
   }
+});
+
+test("a page says which of its other forms are not saved yet", () => {
+  assert.equal(stillToSave([]), "");
+  assert.equal(
+    stillToSave(["What it does"]),
+    "Not saved yet: “What it does”. Your changes are still here.",
+  );
+  assert.equal(
+    stillToSave(["Column name", "When it runs"]),
+    "Not saved yet: “Column name” and “When it runs”. Your changes are still here.",
+  );
 });
 
 test("deleting says what still uses a column", () => {

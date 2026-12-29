@@ -30,6 +30,21 @@ export function asks({ definition }, columns) {
   return instruction || prompt;
 }
 
+/** Why a template cannot be added here, and what to do instead. */
+export function clashText(columns, table) {
+  const names = taken({ columns }, table);
+  if (!names.length) return "";
+  const list = new Intl.ListFormat("en").format(
+    names.map((name) => `“${name}”`),
+  );
+  return `This table already has ${list}, so this template can’t be added as it is. ${
+    // A field comes from the file and keeps its name.
+    names.some((name) => table.fields.includes(name))
+      ? "Use what your file has, or choose “Add column”, then “The web”, and ask the same with another name."
+      : "Rename what is there under “Columns” on the Grid, then come back."
+  }`;
+}
+
 /** Names the table already uses, so the template cannot add them again. */
 export const taken = (template, { fields, columns }) =>
   template.columns

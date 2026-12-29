@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
 import { insertAt } from "../lib/http";
 import { ANSWERS, blank, buildWeb, MOST, webForm } from "../lib/web";
@@ -20,7 +20,14 @@ function AnswerType(props) {
 }
 
 /** Ask the web about each row, for one answer or for several at once. */
-export default function WebColumn({ act, table, tableId, added, editing }) {
+export default function WebColumn({
+  act,
+  table,
+  tableId,
+  added,
+  editing,
+  report,
+}) {
   const names = [...table.fields, ...table.columns.map((c) => c.name)].filter(
     (n) => n !== editing?.name,
   );
@@ -40,6 +47,7 @@ export default function WebColumn({ act, table, tableId, added, editing }) {
         },
   );
   const cursor = useRef(0);
+  useEffect(() => report?.(form), [form]);
   const set = (field, value) => setForm((f) => ({ ...f, [field]: value }));
   const text = (field) => ({
     value: form[field],

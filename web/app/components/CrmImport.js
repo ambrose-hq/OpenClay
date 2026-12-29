@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
 import { cameFrom, CRMS, importAll } from "../lib/crm";
-import { call } from "../session";
+import { call, localMode } from "../session";
 
 /** The connected CRMs. Undefined while loading, null for people who may not see them. */
 export function useConnected(menu) {
@@ -21,6 +21,11 @@ export function useConnected(menu) {
 /** Bring in companies from a CRM the owner has connected. It only reads the CRM. */
 export default function CrmImport({ act, table, tableId, open, account }) {
   const saved = useConnected(account.menu);
+  // Without sign-in there is no account menu, which is where a CRM is connected.
+  const [local, setLocal] = useState(false);
+  useEffect(() => {
+    call("/me").catch((e) => setLocal(localMode(e)));
+  }, []);
   const [provider, setProvider] = useState("hubspot");
   const [name, setName] = useState("");
   const [into, setInto] = useState("new");
@@ -76,10 +81,16 @@ export default function CrmImport({ act, table, tableId, open, account }) {
         <p>Only a workspace owner can import from a CRM. Ask yours to do it.</p>
       ) : saved && !saved.includes(provider) ? (
         <>
-          <p>{label} is not connected yet.</p>
-          <button type="button" className="primary" onClick={account.open}>
-            Connect {label}
-          </button>
+          <p>
+            {label} is not connected yet.
+            {local &&
+              " Connecting a CRM needs sign-in, which is off on this server. Whoever runs the server can turn it on."}
+          </p>
+          {!local && (
+            <button type="button" className="primary" onClick={account.open}>
+              Connect {label}
+            </button>
+          )}
         </>
       ) : (
         saved && (

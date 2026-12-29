@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   asks,
+  clashText,
   fieldLabel,
   firstField,
   grouped,
@@ -60,4 +61,18 @@ test("templates stay in order under their headings", () => {
     ["A", [a, c]],
     ["B", [b]],
   ]);
+});
+
+test("a template that does not fit says what to do instead", () => {
+  const table = { fields: ["staff"], columns: [{ name: "line" }] };
+  const one = clashText([columns[0]], table);
+  assert.match(one, /^This table already has “staff”,/);
+  assert.match(one, /“Add column”.*“The web”.*another name/);
+  assert.match(
+    clashText(columns, table),
+    /has “staff” and “line”,.*“Add column”/,
+  );
+  // A column can be renamed, and a field of the file cannot.
+  assert.match(clashText([columns[4]], table), /line.*Rename.*“Columns”/);
+  assert.equal(clashText([columns[2]], table), "");
 });

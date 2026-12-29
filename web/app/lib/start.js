@@ -1,8 +1,5 @@
 export const LINKS = {
   github: "https://github.com/ambrose-hq/OpenClay",
-  // Placeholders until the profiles exist.
-  x: "https://x.com",
-  linkedin: "https://www.linkedin.com",
 };
 
 const NAME = "get-started";
@@ -23,6 +20,21 @@ export function remember(store, change) {
   } catch {}
   return next;
 }
+
+/** The list that was open, so a reload shows it again. Each browser tab has its own. */
+export const lastList = (store) => ({
+  read(tables) {
+    try {
+      const id = Number(store().getItem("last-list"));
+      return tables.find((t) => t.id === id)?.id;
+    } catch {}
+  },
+  keep(id) {
+    try {
+      store().setItem("last-list", id);
+    } catch {}
+  },
+});
 
 /** The cards in order. A member cannot add keys or invite, so does not see those. */
 export function steps({ role, keys, tables, team }, opened) {
@@ -56,22 +68,6 @@ export function steps({ role, keys, tables, team }, opened) {
       text: "Work on the same tables and share what you have already researched.",
       action: "Invite someone",
       done: team > 1,
-    },
-    {
-      id: "x",
-      title: "Follow us on X",
-      text: "Short posts when something new is ready.",
-      action: "Open X",
-      link: LINKS.x,
-      done: !!opened.x,
-    },
-    {
-      id: "linkedin",
-      title: "Follow us on LinkedIn",
-      text: "Product news and how teams use it.",
-      action: "Open LinkedIn",
-      link: LINKS.linkedin,
-      done: !!opened.linkedin,
     },
   ].filter(Boolean);
 }

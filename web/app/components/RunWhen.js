@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import api from "../lib/api";
 import { CHECKS, condition, readCondition } from "../lib/links";
 import links from "./Links.module.css";
 import styles from "./Tools.module.css";
 
 /** Run a column only on the rows that need it. */
-export default function RunWhen({ act, table, path, column, saved }) {
+export default function RunWhen({ act, table, path, column, saved, report }) {
   const { run_if } = column;
   const shown = run_if ? readCondition(run_if) : undefined;
   const [mode, setMode] = useState(
@@ -15,6 +15,10 @@ export default function RunWhen({ act, table, path, column, saved }) {
     shown || { field: "", check: "filled", value: "" },
   );
   const [formula, setFormula] = useState(run_if || "");
+  useEffect(
+    () => report([mode, { simple: form, formula }[mode]]),
+    [mode, form, formula],
+  );
   const bools = table.columns
     .filter((c) => c.value_type === "bool")
     .map((c) => c.name);

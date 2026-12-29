@@ -1,5 +1,6 @@
 import csv
 import io
+from itertools import islice
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import any_, select
@@ -28,10 +29,41 @@ from shared.signals import watchable
 router = APIRouter()
 
 
+def separator(text):
+    """A comma, unless only a semicolon or a tab splits the header and the rows.
+
+    A one-column file can have a semicolon in its header, so most of the
+    first rows must have as many values as the header. The rest are bad lines.
+    """
+    try:
+        header = next(csv.reader(io.StringIO(text, newline="")), [])
+        if len(header) != 1:
+            return ","
+        for mark in ";\t":
+            reader = csv.reader(io.StringIO(text, newline=""), delimiter=mark)
+            columns = len(next(reader))
+            if columns == 1:
+                continue
+            fits = [len(row) == columns for row in islice(reader, 1000) if row]
+            if sum(fits) > len(fits) / 2:
+                return mark
+    except csv.Error:
+        pass  # Whoever reads the file reports what is wrong with it.
+    return ","
+
+
+def read_csv(text, strict=False):
+    """Read a file that someone uploads. The header and the rows must agree."""
+    text = text.lstrip("\ufeff")
+    return csv.reader(
+        io.StringIO(text, newline=""), delimiter=separator(text), strict=strict
+    )
+
+
 @router.post("/csv/headers")
 def headers(body: dict[str, str]):
     try:
-        return next(csv.reader(io.StringIO(body.get("csv_text", "").lstrip("\ufeff"))))
+        return next(read_csv(body.get("csv_text", "")))
     except (StopIteration, csv.Error):
         raise HTTPException(422, "Invalid CSV header") from None
 

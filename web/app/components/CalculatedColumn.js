@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
 import { buildCalculation, EXAMPLES, named, RESULTS } from "../lib/calculate";
 import { insertAt } from "../lib/http";
@@ -12,6 +12,7 @@ export default function CalculatedColumn({
   tableId,
   added,
   editing,
+  report,
 }) {
   const base = `/v1/tables/${tableId}/calculated`;
   const names = [...table.fields, ...table.columns.map((c) => c.name)].filter(
@@ -22,11 +23,12 @@ export default function CalculatedColumn({
     request: "",
     formula: editing?.definition.formula || "",
     value_type: editing?.definition.value_type || "number",
-    name: editing?.name || "",
+    name: "",
   });
   const [tried, setTried] = useState();
   const [wrote, setWrote] = useState("");
   const cursor = useRef(0);
+  useEffect(() => report?.(form), [form]);
 
   function set(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -59,7 +61,11 @@ export default function CalculatedColumn({
   function add(e) {
     e.preventDefault();
     act(async () => {
-      const body = named(buildCalculation(form, names), form.name);
+      const body = named(
+        buildCalculation(form, names),
+        // The column can have got another name since this form opened.
+        editing?.name || form.name,
+      );
       if (editing) await api(`${base}/${editing.id}`, body, "PUT");
       else await api(base, body);
       await added();
