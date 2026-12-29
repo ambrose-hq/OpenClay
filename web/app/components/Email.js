@@ -5,6 +5,7 @@ import {
   chooseRows,
   contactColumns,
   days,
+  outdatedEmails,
   pace,
   previewOf,
   sameAddress,
@@ -237,6 +238,8 @@ function Write({ table, tableId, act, mailboxes, sent }) {
   };
   const letter = preview?.emails[at];
   const count = preview?.emails.length;
+  const old = preview ? outdatedEmails(table, draft.rows, preview.emails) : [];
+  const oldHere = old.find((email) => email.row_id === letter?.row_id);
   return (
     <div className={styles.split}>
       <form
@@ -429,6 +432,25 @@ function Write({ table, tableId, act, mailboxes, sent }) {
             Every email appears here before anything is sent.
           </p>
         )}
+        {old.length > 0 && (
+          <div className="notice" role="status">
+            <span>
+              {old.length.toLocaleString()} of these {count.toLocaleString()}{" "}
+              {count === 1 ? "email" : "emails"}{" "}
+              {old.length === 1 ? "uses" : "use"} answers that are out of date (
+              {[...new Set(old.flatMap(({ names }) => names))].join(", ")}).
+              Update them in the table first, or leave{" "}
+              {old.length === 1 ? "that person" : "those people"} out.
+            </span>
+            <button
+              onClick={() =>
+                show([...draft.left, ...old.map((email) => email.row_id)])
+              }
+            >
+              Leave {old.length === 1 ? "that person" : "them"} out
+            </button>
+          </div>
+        )}
         {letter && (
           <>
             <div className={styles.pager}>
@@ -443,6 +465,11 @@ function Write({ table, tableId, act, mailboxes, sent }) {
                 Next
               </button>
             </div>
+            {oldHere && (
+              <p className={styles.old}>
+                Out of date: {oldHere.names.join(", ")}
+              </p>
+            )}
             <article className={styles.letter}>
               <dl>
                 <dt>From</dt>

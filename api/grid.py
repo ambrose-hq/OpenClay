@@ -189,13 +189,14 @@ def grid(table_id: int, db: Database, page=None, definition=None):
     elif page and page.offset:
         row_filter = Cell.row_id >= items[0].id if items else False
     weak = rejected(db, table_id, selected_ids)
-    for row, col, value, result, kind, proof in db.execute(
+    for row, col, value, result, kind, version, proof in db.execute(
         select(
             Cell.row_id,
             Cell.column_id,
             CellRun.value,
             CellRun.id,
             CellRun.change["kind"].astext,
+            CellRun.recipe_version_hash,
             CellRun.evidence_ids,
         )
         .join(CellRun, Cell.latest_run_id == CellRun.id)
@@ -205,7 +206,7 @@ def grid(table_id: int, db: Database, page=None, definition=None):
         )
     ):
         rows[row]["values"][col] = value
-        live.setdefault(row, {})[col] = (result, kind)
+        live.setdefault(row, {})[col] = (result, kind, version)
         if not weak.isdisjoint(proof):
             rows[row].setdefault("weak", []).append(col)
     sample_on = sample_date(db, table_id)

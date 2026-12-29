@@ -75,23 +75,28 @@ def crossings(spec, params, details):
                 continue
             context = {**params, **row["facts"]}
 
-            def at(n, trial=trial, context=context, name=name):
-                return formula_value(trial, {**context, name: n})
+            # Without an answer that nobody can give, the row does not qualify.
+            unknown = False if row["unanswered"] else None
+            after = unknown if row["after"] is None else row["after"]
+
+            def at(n, trial=trial, context=context, name=name, unknown=unknown):
+                result = formula_value(trial, {**context, name: n})
+                return unknown if result is None else result
 
             left, right = at(-math.inf), at(math.inf)
             if left is None or right is None or left == right:
                 continue
             exact = at(observed)
-            direction = 1 if row["after"] == left else -1
+            direction = 1 if after == left else -1
             edge = observed
-            if exact == row["after"]:
+            if exact == after:
                 edge = (
                     observed + direction
                     if type(observed) is int and type(current) is int
                     else math.nextafter(observed, math.inf * direction)
                 )
             if math.isfinite(edge):
-                events[direction][edge].append((row["row_id"], not row["after"]))
+                events[direction][edge].append((row["row_id"], not after))
         yield (
             {
                 "fact": fact,

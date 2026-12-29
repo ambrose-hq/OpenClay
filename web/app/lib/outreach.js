@@ -57,6 +57,31 @@ export function sameAddress(table, to, { row_id, to: address }) {
     .map((row) => row.id);
 }
 
+/**
+ * Emails that rest on answers which are out of date, each with the names of those
+ * columns. The yes or no column that chose the rows counts too.
+ */
+export function outdatedEmails(table, choice, emails) {
+  const [, id] = /^(?:yes|weak):(.+)$/.exec(choice) || [];
+  const chose = table.columns.find((c) => c.id === Number(id));
+  const old = new Set(
+    table.rows
+      .filter((row) => chose && row.outdated.includes(chose.id))
+      .map((row) => row.id),
+  );
+  return emails
+    .map((email) => ({
+      row_id: email.row_id,
+      names: [
+        ...new Set([
+          ...email.outdated,
+          ...(old.has(email.row_id) ? [chose.name] : []),
+        ]),
+      ],
+    }))
+    .filter(({ names }) => names.length);
+}
+
 /** Ask for a preview. The server refuses an empty list, so it is not asked then. */
 export const previewOf = async (send, path, body) =>
   body.row_ids.length ? send(path, body) : { emails: [], skipped: [] };

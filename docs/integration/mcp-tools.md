@@ -131,7 +131,8 @@ A missing fact stays unknown, even under `not` or a comparison. For example,
 even when its location is unknown. If it was founded in 2022, the answer stays
 blank until its location is known. With `or`, a single true input settles the
 answer. Simulate includes only facts that can still affect the decision in
-`missing`.
+`missing`. A fact that was skipped, failed or not found is in `unanswered`, and
+its row does not qualify.
 
 ## Errors
 

@@ -27,6 +27,9 @@ export function optionText(option, target) {
   return `Accept ${accounts(option.count)}, ${target - option.count} short of your target`;
 }
 
+export const unansweredText = (n) =>
+  `${accounts(n)} can’t qualify, because a column this rule reads was skipped or found nothing for ${n === 1 ? "it" : "them"}.`;
+
 export function tippingText(t) {
   const { minimum: low, maximum: high } = t;
   const range =

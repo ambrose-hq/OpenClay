@@ -24,7 +24,7 @@ from shared.models import (
     Schedule,
     Table,
 )
-from shared.runs import PlanError, plan
+from shared.runs import RENAMED, PlanError, plan
 from shared.signals import watchable
 from shared.workspaces import recipe_spec, workspace_id
 
@@ -239,6 +239,15 @@ def version(db, spec):
     return recipe.content_hash
 
 
+def same_recipe(db, version_hash, spec):
+    """The saved recipe when `spec` asks the same, so its answers still fit.
+
+    Only the saved one knows the names that its columns had before.
+    """
+    saved = recipe_spec(db, version_hash)
+    return saved if {k: v for k, v in saved.items() if k != RENAMED} == spec else spec
+
+
 def put(db, table, body, spec, cls, existing=None):
     if existing is None:
         if body.name in table.input_fields or db.scalar(
@@ -247,6 +256,8 @@ def put(db, table, body, spec, cls, existing=None):
             raise HTTPException(409, "Name is already in use")
         existing = cls(name=body.name, table_id=table.id)
         db.add(existing)
+    else:
+        spec = same_recipe(db, existing.recipe_version_hash, spec)
     with db.no_autoflush:
         existing.recipe_version_hash = version(db, spec)
         existing.params = body.params
@@ -297,7 +308,8 @@ def keep_answers(db, table, col, old, spec):
         body = AnswerColumn(
             name=shown["fact_key"], column=col.name, answer=shown["answer"]
         )
-        part.recipe_version_hash = version(db, answer_spec(body, spec))
+        changed = same_recipe(db, part.recipe_version_hash, answer_spec(body, spec))
+        part.recipe_version_hash = version(db, changed)
     before = {answer["name"] for answer in old.get("answers", [])}
     return [a["name"] for a in spec.get("answers", []) if a["name"] not in before]
 

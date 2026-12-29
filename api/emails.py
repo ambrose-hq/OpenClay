@@ -49,6 +49,8 @@ from shared.models import (
     Row,
     Table,
 )
+from shared.runs import outdated
+from shared.samples import sample_date
 from shared.sandbox import enabled
 from shared.workspaces import workspace_id, workspace_scope
 
@@ -360,6 +362,8 @@ class RenderedEmail(BaseModel):
     subject: str
     body: str
     follow_ups: list[RenderedFollowUp]
+    # The columns whose answers it uses although they are out of date.
+    outdated: list[str]
 
 
 class SkippedRow(BaseModel):
@@ -462,12 +466,23 @@ def render(db, table, boxes, body):
         raise HTTPException(422, "Choose rows from this table")
     label = {number: name for name, number in columns.items()}
     values = {row.id: dict(row.inputs) for row in rows}
-    for row_id, column_id, value in db.execute(
-        select(Cell.row_id, Cell.column_id, CellRun.value)
+    live = {}
+    for row_id, column_id, value, *result in db.execute(
+        select(
+            Cell.row_id,
+            Cell.column_id,
+            CellRun.value,
+            CellRun.id,
+            CellRun.change["kind"].astext,
+            CellRun.recipe_version_hash,
+        )
         .join(CellRun, CellRun.id == Cell.latest_run_id)
         .where(CellRun.table_id == table.id, Cell.row_id.in_(values))
     ):
         values[row_id][label[column_id]] = value
+        live.setdefault(row_id, {})[column_id] = result
+    old = outdated(db, table.id, rows, live, sample=bool(sample_date(db, table.id)))
+    used = names | {label.get(body.recipient_column_id)}
     opted_out = set(db.scalars(select(OptOut.address)))
     # Someone who got one version must not get the other one later.
     same = Email.message_hash.in_(
@@ -548,6 +563,9 @@ def render(db, table, boxes, body):
                 "follow_ups": [
                     {"wait_days": follow_up.wait_days, "body": message + end}
                     for follow_up, message in zip(body.follow_ups, messages[1:])
+                ],
+                "outdated": [
+                    label[i] for i in old.get(row.id, []) if label[i] in used
                 ],
             }
         )

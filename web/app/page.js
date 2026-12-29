@@ -588,8 +588,9 @@ export default function Home() {
               <p className="notice" role="status">
                 {outdatedCount.toLocaleString()}{" "}
                 {outdatedCount === 1 ? "answer is" : "answers are"} out of date
-                because a fact behind {outdatedCount === 1 ? "it" : "them"}{" "}
-                changed. {updateCost(limits)}
+                because {outdatedCount === 1 ? "its" : "their"} question, or a
+                fact behind {outdatedCount === 1 ? "it" : "them"}, changed.{" "}
+                {updateCost(limits)}
                 <button
                   onClick={() =>
                     act(async () => {
