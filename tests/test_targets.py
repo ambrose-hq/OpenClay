@@ -62,7 +62,7 @@ def test_missing_facts_price_table(client, db, monkeypatch):
         and option["rows"] == 1
         and option["cost"] == "0.13"
     )
-    monkeypatch.delenv("OPENCLAY_PRICES")
+    monkeypatch.setenv("OPENCLAY_PRICES", '{"pdl":null}')
     assert simulate(client, t, target=1)["options"][0]["cost"] is None
 
 

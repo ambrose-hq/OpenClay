@@ -497,12 +497,18 @@ API root including the version path. Use a separate deployment for each
 compatible endpoint. For local Ollama on Docker Desktop use
 `http://host.docker.internal:11434/v1` without saving an OpenAI credential.
 
-Set `OPENCLAY_PRICES` to a JSON object. Use USD per million tokens for
+Common models and services have a price built in, listed in `shared/prices.py`. It is
+the public price on 2026-12-28, for the smallest paid plan where that matters. Adaption
+prices are in credits, and one credit is counted as $1. If you pay a different price,
+or use another model or server, set it in `OPENCLAY_PRICES`, a JSON object with only
+the prices to add or change. Use USD per million tokens for
 `provider/model/input` and `provider/model/output`, USD per search for
 `serper` and `youcom`, USD per page for `youcom.page`, `firecrawl.page` and
-`zenrows.page`, and USD per company match for `pdl`. A search service without a price is not used. Example for a free local model
-named demo only, `{"openai/demo/input":0,"openai/demo/output":0}`. Supply the
-actual rates for every paid provider. Firecrawl charges one credit per page and
+`zenrows.page`, and USD per company match for `pdl`. A search service without a
+price is not used. Example for a free local model named demo only,
+`{"openai/demo/input":0,"openai/demo/output":0}`. Use `null` for a service that must
+not be used, such as `{"zenrows.page":null}`. Apollo and Hunter have no price built in,
+because theirs depends on your plan. Firecrawl charges one credit per page and
 ZenRows five, because pages are rendered with JavaScript. Missing prices stop
 requests before dispatch. These are local cost estimates, independent of provider billing.
 
@@ -739,8 +745,8 @@ save the plan. A plan that is not saved yet is lost when you reload the page.
 - **A person at each company** asks the web who has a job, such as Head of Sales. You
   get one name for each company with its proof, and no email address. Some stay blank.
 
-Adding a column is free. Checking addresses needs a Reoon key and its price, `reoon`,
-in `OPENCLAY_PRICES`. Finding a person needs the same keys as other web questions.
+Adding a column is free. Checking addresses needs a Reoon key. Finding a
+person needs the same keys as other web questions.
 
 A column with people that was made through the API shows names and job titles. Choose
 an answer to see the email address and its status. These answers cannot be corrected

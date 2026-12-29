@@ -1,5 +1,3 @@
-import json
-import os
 from typing import Annotated, get_args
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,7 +14,7 @@ from api.paging import Paging
 from shared.credentials import CredentialError, ModelProvider, Provider, reveal, seal
 from shared.db import get_session
 from shared.models import ProviderKey
-from shared.provider_runtime import ProviderError, price
+from shared.provider_runtime import ProviderError, price, prices
 from shared.workspaces import workspace_id
 
 
@@ -88,7 +86,7 @@ def missing_prices(provider):
     if provider not in get_args(ModelProvider):
         return [name for name in PRICES.get(provider, [provider]) if not priced(name)]
     try:
-        names = list(json.loads(os.getenv("OPENCLAY_PRICES") or "{}"))
+        names = list(prices())
     except (ValueError, TypeError):
         names = []
     for name in names:

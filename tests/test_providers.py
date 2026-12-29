@@ -2,6 +2,7 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import get_args
 
 import httpx
 import pytest
@@ -9,12 +10,13 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from api import keys
 from api.main import app
 from shared import pages, provider_runtime
-from shared.credentials import seal
+from shared.credentials import DEFAULT_MODEL, Provider, seal
 from shared.db import get_session
 from shared.models import ProviderKey, ResponseCache, Table, Workspace
-from shared.provider_runtime import Bucket, ProviderError, Result, clear_expired
+from shared.provider_runtime import Bucket, ProviderError, Result, clear_expired, price
 from shared.providers import Providers
 from shared.targets import ResearchPrices
 
@@ -62,19 +64,30 @@ def test_keys_name_the_prices_that_are_missing(db, monkeypatch):
             for provider in ("pdl", "youcom", "openai"):
                 body = {"provider": provider, "key": SECRET}
                 assert client.post("/keys", json=body).status_code == 201
-            assert missing("pdl", "") == missing("pdl", "5") == ["pdl"]
+            assert missing("pdl", "null") == missing("pdl", "5") == ["pdl"]
+            assert missing("pdl", '{"pdl": null}') == ["pdl"]
             assert missing("pdl", '{"pdl": -1}') == ["pdl"]
             assert missing("pdl", '{"pdl": 0}') == []
-            assert missing("youcom", '{"youcom": 0.005}') == ["youcom.page"]
+            assert missing("youcom", '{"youcom.page": null}') == ["youcom.page"]
             absent = ["openai/MODEL/input", "openai/MODEL/output"]
             assert missing("openai", "5") == absent
-            assert missing("openai", '{"openai/a/input": 1}') == absent
-            assert (
-                missing("openai", '{"openai/a/b/input": 1, "openai/a/b/output": 2}')
-                == []
-            )
+            # Every service on the Keys page works with no prices set.
+            for provider in ("pdl", "youcom", "openai"):
+                assert missing(provider, "") == missing(provider, "{}") == []
     finally:
         app.dependency_overrides.clear()
+
+
+def test_default_prices(monkeypatch):
+    monkeypatch.setenv("OPENCLAY_PRICES", "{}")
+    unpriced = {name for name in get_args(Provider) if keys.missing_prices(name)}
+    assert unpriced == {"apollo", "hunter"}
+    default = f"openai/{DEFAULT_MODEL}/input"
+    assert price(default) == Decimal("0.1") and price("serper") == Decimal("0.001")
+    monkeypatch.setenv("OPENCLAY_PRICES", '{"serper": 0.0003}')
+    assert price("serper") == Decimal("0.0003") and price(default) == Decimal("0.1")
+    with pytest.raises(ProviderError, match="price"):
+        price("openai/unknown/input")
 
 
 def test_credentials(db, monkeypatch, caplog):
@@ -308,7 +321,7 @@ def test_failure_is_private(db, caplog, monkeypatch):
     with pytest.raises(ProviderError) as exc:
         client.search("test")
     assert SECRET not in str(exc.value) and SECRET not in caplog.text
-    monkeypatch.delenv("OPENCLAY_PRICES")
+    monkeypatch.setenv("OPENCLAY_PRICES", '{"serper":null}')
     with pytest.raises(ProviderError, match="price"):
         client.search("test")
     assert calls == [1]
