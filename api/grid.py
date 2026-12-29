@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import any_, select
 
 from api.columns import Database
-from api.contracts import Grid, Named, Observation
+from api.contracts import Grid, LastTry, Named, Observation
 from api.notes import add_notes
 from api.paging import Paging
 from api.runs import summary
@@ -16,15 +16,25 @@ from shared.models import (
     CellRun,
     Column,
     Evidence,
+    Job,
     RecipeVersion,
     Row,
     Run,
     Scenario,
     Table,
 )
-from shared.runs import outdated
+from shared.runs import (
+    PlanError,
+    SegmentConflict,
+    inputs,
+    latest,
+    outdated,
+    plan,
+    row_stage,
+)
 from shared.samples import sample_date
 from shared.signals import watchable
+from shared.workspaces import recipe_spec
 
 router = APIRouter()
 
@@ -292,3 +302,52 @@ def history(table_id: int, row_id: int, column_id: int, db: Database, page: Pagi
         }
         for r in records
     ]
+
+
+def answered(db, table_id, row_id, column_id, current, job):
+    """Whether the cell's answer fits its inputs now, and the failed try's did not.
+
+    An edit that is undone, or a preview that is applied, brings an answer without a
+    new try.
+    """
+    if current is None or current.input_hash == job.input_hash:
+        return False
+    try:
+        stages = plan(db, table_id, [column_id])
+        history = latest(db, [row_id], [s["id"] for s in stages]).get(row_id, {})
+        stage = next(s for s in stages if s["id"] == column_id)
+        row = db.get(Row, row_id)
+        stage = row_stage(stage, row)
+        spec = recipe_spec(db, stage["version"])
+        return inputs(row, stage, spec, history)[0] == current.input_hash
+    except (PlanError, SegmentConflict):
+        return False
+
+
+@router.get(
+    "/tables/{table_id}/cells/{row_id}/{column_id}/last-try",
+    response_model=LastTry | None,
+)
+def last_try(table_id: int, row_id: int, column_id: int, db: Database):
+    """Nothing when the cell got its answer in another way since that try."""
+    # From the newest run, because each cell has at most one job in a run.
+    job = db.scalar(
+        select(Job)
+        .join(Run, Run.id == Job.run_id)
+        .where(
+            Run.table_id == table_id,
+            Job.row_id == row_id,
+            Job.column_id == column_id,
+            Job.status != "pending",
+        )
+        .order_by(Run.id.desc())
+        .limit(1)
+    )
+    if job is None:
+        return None
+    current = latest(db, [row_id], [column_id]).get(row_id, {}).get(column_id)
+    if current and current.corrected:
+        return None
+    if job.reason and answered(db, table_id, row_id, column_id, current, job):
+        return None
+    return {"run_id": job.run_id, "status": job.status, "reason": job.reason}

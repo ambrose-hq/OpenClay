@@ -30,7 +30,11 @@ READERS = get_args(Reader)  # Backup page readers, in the order to try them.
 
 
 class CredentialError(Exception):
-    pass
+    why = None  # As on ProviderError.
+
+    def __init__(self, message, why=None):
+        super().__init__(message)
+        self.why = why
 
 
 def cipher() -> Fernet:

@@ -528,7 +528,9 @@ For tables with configured columns, send `POST /tables/{table_id}/runs` with
 `{"budget": 1, "cell_budget": 0.05}` in USD. Optional `row_ids` and
 `column_ids` select a subset. Dependencies are included automatically.
 Use `GET /runs/{run_id}` for status, completed, skipped, unsupported and
-failed counts, spend and the pause reason. Call `POST /runs/{run_id}/stop`
+failed counts, spend, the pause reason and
+[why answers failed](docs/integration/run-choices.md#why-answers-failed).
+Call `POST /runs/{run_id}/stop`
 or `POST /runs/{run_id}/resume` between cells. Resume accepts replacement
 limits. By default, more than five failures or unsupported results in
 the first ten jobs of a column pauses the run. Adjust `sample_size`
@@ -868,16 +870,19 @@ in text imports. Imports, lookups and runs never write notes.
 
 ### Share researched accounts with another workspace
 
-1. A source owner session sends POST `/v1/account-shares` with `table_id`,
-   `target_workspace_id`, `row_ids` (up to 500) and `column_ids` (up to 30).
+1. The receiving owner sends POST `/v1/account-shares/invites` in an owner
+   session and passes the returned `invite_code` to the source owner privately.
+   A code works once, for 24 hours, and a new one replaces it.
+2. A source owner session sends POST `/v1/account-shares` with `table_id`,
+   `invite_code`, `row_ids` (up to 500) and `column_ids` (up to 30).
    Select only answers intended for that recipient, including any contact data.
-2. Both owners can list invitations and the consent history with GET
+3. Both owners can list invitations and the consent history with GET
    `/v1/account-shares`. The receiving owner accepts via POST
    `/v1/account-shares/{id}/accept`.
-3. Authenticated recipients can GET `/v1/account-shares/{id}` for the fixed,
+4. Authenticated recipients can GET `/v1/account-shares/{id}` for the fixed,
    read-only snapshot. It includes answer values, correction flags, source
    references, dates and web quotes. It gives no access to the source table.
-4. Either owner can DELETE `/v1/account-shares/{id}` to decline or revoke.
+5. Either owner can DELETE `/v1/account-shares/{id}` to decline or revoke.
    This clears the payload and preserves the consent timeline. Source table
    deletion also withdraws access, and deleting rows for good takes them out of the
    snapshot. Revocation cannot erase copies a recipient

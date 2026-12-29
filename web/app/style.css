@@ -526,6 +526,8 @@ input[type="file"] {
   color: var(--ink-2);
   font-size: var(--t-small);
   font-variant-numeric: tabular-nums;
+  /* The font draws a count such as (6) as one tiny circled digit. */
+  font-variant-ligatures: none;
 }
 
 /* what to run, and its price */

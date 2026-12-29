@@ -22,9 +22,12 @@ from shared.prices import DEFAULTS
 class ProviderError(Exception):
     """Only sanitized, locally written messages cross the adapter boundary."""
 
-    def __init__(self, message, cost=Decimal(0)):
+    why = None  # A code from shared.reasons, for the person who reads the cell.
+
+    def __init__(self, message, cost=Decimal(0), why=None):
         super().__init__(message)
         self.cost = cost
+        self.why = why
 
 
 class InvalidModelContent(ProviderError):
@@ -40,13 +43,13 @@ class Disallowed(ProviderError):
 
 
 class Throttled(ProviderError):
-    def __init__(self, retry_after=None):
+    def __init__(self, retry_after=None, why=None):
         self.delay = (
             int(retry_after)
             if retry_after and retry_after.isdecimal() and len(retry_after) < 8
             else 0
         )
-        super().__init__("Rate limit reached")
+        super().__init__("Rate limit reached", why=why)
 
 
 @dataclass(frozen=True)
@@ -68,7 +71,11 @@ def price(name: str) -> Decimal:
             return amount
     except (InvalidOperation, ValueError, TypeError, KeyError):
         pass
-    raise ProviderError("Missing or invalid price in OPENCLAY_PRICES")
+    # A price is named after its service, such as openai/MODEL/input or youcom.page.
+    service = name.split("/")[0].split(".")[0]
+    raise ProviderError(
+        "Missing or invalid price in OPENCLAY_PRICES", why=f"no_price:{service}"
+    )
 
 
 class Bucket:

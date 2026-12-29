@@ -104,6 +104,9 @@ export function priceText(
   const memory =
     memory_hits > 0 &&
     `${count(memory_hits, "cell")} ${memory_hits === 1 ? "comes" : "come"} free from company memory.`;
+  const none =
+    !(Number(each) > 0) &&
+    "“Per cell” is the most that one answer may cost. It is $0, so paid answers will not run, and the run pauses at the first one.";
   if (estimated_cost === null)
     return [
       `The price is not known yet for ${unpriced_cells.toLocaleString("en-US")} of ${count(cells, "cell")} to check, in ${count(rows, "row")}.`,
@@ -113,6 +116,7 @@ export function priceText(
           (missing.some((name) => name.includes("/MODEL/"))
             ? " MODEL stands for the model's name."
             : ""),
+      none,
       memory,
     ].filter(Boolean);
   const cost = Number(estimated_cost);
@@ -122,6 +126,7 @@ export function priceText(
     : `${rough ? "Roughly" : "About"} ${shown}`;
   return [
     `${amount} for ${count(rows, "row")}, with ${count(cells, "cell")} to check.`,
+    cost > 0 && none,
     rough &&
       "This is a guess from your set prices, because this run uses an AI model that has not been paid for here before. The real cost can be higher.",
     // The estimate only knows the answers from before the run.
@@ -130,7 +135,8 @@ export function priceText(
     memory,
     cost > Number(budget)
       ? "This is more than the budget, so the run will probably pause."
-      : cost / cells > Number(each) &&
+      : !none &&
+        cost / cells > Number(each) &&
         "“Per cell” is lower than what these cells cost on average, so the run will probably pause.",
     cost > 0 &&
       "A run can pause before the budget is reached, because each paid step first sets aside its highest possible cost. A step above “Per cell” pauses it too.",

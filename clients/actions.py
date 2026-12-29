@@ -420,7 +420,7 @@ def delete_column(table_id: int, column_id: int, confirm: str):
 
 
 def status(run_id: int):
-    """Check progress, spend and any pause reason."""
+    """Check progress, spend, any pause reason and why answers failed."""
     return request("GET", f"/runs/{run_id}")
 
 

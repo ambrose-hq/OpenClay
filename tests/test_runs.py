@@ -173,7 +173,9 @@ def test_reserve_before_dispatch(db, limit):
 
     work_one(db, execute)
     assert (
-        calls == [1] and run.status == "paused" and run.checkpoint["reason"] == "budget"
+        calls == [1]
+        and run.status == "paused"
+        and run.checkpoint["reason"] == limit.replace("_", " ")
     )
     run.budget = Decimal(1)
     run.scope = run.scope | {"cell_budget": "1"}

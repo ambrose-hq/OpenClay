@@ -9,7 +9,7 @@ from sqlalchemy import delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from shared import lookups
+from shared import lookups, reasons
 from shared.calculation import calculate, parse
 from shared.events import end_run
 from shared.formulas import partial_answer
@@ -474,6 +474,7 @@ def column_batch(db, run, state, stage, cursor, deps, specs):
                 effective = row_stage(stage, row)
             except SegmentConflict as exc:
                 state["failed"] += 1
+                reasons.count(state, str(exc))
                 db.add(
                     Job(
                         run_id=run.id,

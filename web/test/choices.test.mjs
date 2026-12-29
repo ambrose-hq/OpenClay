@@ -271,8 +271,31 @@ test("a column's own condition can change the price, even one of $0", () => {
 
 test("a limit per cell under the average price is pointed out", () => {
   const low = /“Per cell” is lower than/;
-  assert.match(say({}, { each: "0" }).join(" "), low);
+  assert.match(say({}, { each: "0.01" }).join(" "), low);
   assert.doesNotMatch(say({}, { each: "0.03" }).join(" "), low);
+});
+
+test("without an amount per cell, paid answers will not run", () => {
+  const words =
+    "“Per cell” is the most that one answer may cost. It is $0, so paid answers will not run, and the run pauses at the first one.";
+  const unknown = { estimated_cost: null, unpriced_cells: 12 };
+  for (const each of ["0", "", "0.00"]) {
+    for (const budget of ["5", "0"])
+      // Straight after the price, where it is read before the start.
+      assert.equal(say({}, { budget, each })[1], words);
+    assert.ok(say(unknown, { each }).includes(words));
+    assert.doesNotMatch(say({}, { each }).join(" "), /is lower than/);
+    assert.doesNotMatch(
+      say({ estimated_cost: "0" }, { each }).join(" "),
+      /Per cell/,
+    );
+    assert.doesNotMatch(
+      say({ rows: 0, cells: 0 }, { each }).join(" "),
+      /Per cell/,
+    );
+  }
+  assert.ok(!say({}, { each: "0.01" }).includes(words));
+  assert.ok(!say(unknown, { each: "0.01" }).includes(words));
 });
 
 test("the notes explain what a choice leaves out", () => {

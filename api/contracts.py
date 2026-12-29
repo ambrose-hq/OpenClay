@@ -81,6 +81,8 @@ class RunInfo(BaseModel):
     total: int | None = None
     skipped: int | None = None
     unsupported: int | None = None
+    # How many answers failed for each reason. The codes are in shared/reasons.py.
+    failures: dict[str, int] = {}
     spent: str
 
 
@@ -118,6 +120,12 @@ class Observation(BaseModel):
     model: str | None
     cost: str
     evidence: list[dict]
+
+
+class LastTry(BaseModel):
+    run_id: int
+    status: str
+    reason: str | None
 
 
 class UsageLine(BaseModel):

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { controlRun, runText, updateCost } from "../app/lib/runs.js";
+import { controlRun, lastTry, runText, updateCost } from "../app/lib/runs.js";
 
 const limits = { budget: "5", cell_budget: "0.1" };
 const realFetch = globalThis.fetch;
@@ -41,6 +41,24 @@ test("sends both budgets when a run starts or resumes", async () => {
   );
 });
 
+test("a cell's last try can be missing without an error", async () => {
+  const last = { run_id: 5, status: "failed", reason: "other" };
+  globalThis.fetch = async (path) => {
+    sent.push(path);
+    return Response.json(last);
+  };
+  assert.deepEqual(await lastTry("/tables/3/cells/8/2"), last);
+  assert.deepEqual(sent, ["/api/v1/tables/3/cells/8/2/last-try"]);
+  globalThis.fetch = async () => Response.json(null);
+  assert.equal(await lastTry("/tables/3/cells/8/2"), null);
+  globalThis.fetch = async () => new Response("", { status: 500 });
+  assert.equal(await lastTry("/tables/3/cells/8/2"), null);
+  globalThis.fetch = async () => {
+    throw new TypeError("offline");
+  };
+  assert.equal(await lastTry("/tables/3/cells/8/2"), null);
+});
+
 const finished = {
   status: "completed",
   done: 30,
@@ -75,11 +93,32 @@ test("problems and money set aside show only when there are some", () => {
   );
 });
 
+test("failures say why, and read as before without a reason", () => {
+  const failed = { ...finished, done: 27, failed: 3 };
+  assert.equal(
+    runText({ ...failed, failures: { "no_key:openai": 3 } }),
+    "Finished, 36 of 36 answers checked, 3 failed: no OpenAI key is saved, $0 spent",
+  );
+  assert.match(
+    runText({ ...failed, failures: { other: 1, "too_many:serper": 2 } }),
+    /, 3 failed: Serper reported too many requests \(2\), something went wrong \(1\), \$0 spent$/,
+  );
+  for (const failures of [undefined, null, {}])
+    assert.equal(
+      runText({ ...failed, failures }),
+      "Finished, 36 of 36 answers checked, 3 failed, $0 spent",
+    );
+});
+
 test("a paused run says why, even for a reason with no words yet", () => {
   const paused = { ...finished, status: "paused", done: 0 };
   assert.match(
     runText({ ...paused, reason: "budget" }),
     /^Paused because the budget ran out, 6 of 36/,
+  );
+  assert.match(
+    runText({ ...paused, reason: "cell budget" }),
+    /^Paused because one answer could cost more than “Per cell” allows, 6 of 36/,
   );
   assert.match(runText({ ...paused, reason: "new" }), /^Paused because new,/);
 });

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 from sqlalchemy.orm import Session
 
+from shared import reasons
 from shared.contact_checks import ContactChecks
 from shared.contacts import ContactProviders
 from shared.credentials import DEFAULT_MODEL, ModelProvider, credential, reveal
@@ -98,10 +99,11 @@ class Providers(ContactProviders, ContactChecks, PageReaders):
         local = provider == "openai" and urlsplit(url).scheme == "http"
         row = None if local else credential(self.db, provider)
         if row is None and not local:
-            raise ProviderError("Missing provider credential")
+            raise ProviderError("Missing provider credential", why=f"no_key:{provider}")
 
         def send():
             decode = prepare()
+            response = None
             headers = {}
             params = payload
             secret = reveal(row) if row else None
@@ -125,7 +127,10 @@ class Providers(ContactProviders, ContactChecks, PageReaders):
                     else:
                         response = client.post(url, json=payload, headers=headers)
                 if response.status_code == 429:
-                    raise Throttled(response.headers.get("Retry-After"))
+                    raise Throttled(
+                        response.headers.get("Retry-After"),
+                        why=reasons.refusal(provider, response),
+                    )
                 if not read_errors:
                     response.raise_for_status()
                 body = response.json()
@@ -133,7 +138,12 @@ class Providers(ContactProviders, ContactChecks, PageReaders):
                     raise ProviderError("Unsafe provider response")
                 return decode(body)
             except httpx.TransportError:
-                raise LostResponse("No provider response") from None
+                raise LostResponse(
+                    "No provider response", why=f"no_answer:{provider}"
+                ) from None
+            except ProviderError as error:
+                error.why = error.why or f"no_answer:{provider}"
+                raise
             except (
                 httpx.HTTPError,
                 KeyError,
@@ -143,7 +153,8 @@ class Providers(ContactProviders, ContactChecks, PageReaders):
                 AttributeError,
             ):
                 raise ProviderError(
-                    "Provider request failed or returned invalid data"
+                    "Provider request failed or returned invalid data",
+                    why=reasons.refusal(provider, response),
                 ) from None
 
         return cached(
@@ -309,7 +320,9 @@ class Providers(ContactProviders, ContactChecks, PageReaders):
             )
         except LostResponse:
             # Serper can still answer. Assume we were charged and carry on.
-            raise ProviderError("No search response", price("youcom")) from None
+            raise ProviderError(
+                "No search response", price("youcom"), "no_answer:youcom"
+            ) from None
 
     def fetch(self, url: str) -> Result:
         """Read the page ourselves. Pay You.com to read it only when that fails."""
