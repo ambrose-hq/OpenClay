@@ -82,6 +82,7 @@ def test_later_tag_conflict_fails_only_affected_cell(client, db):
     assert result["conflicts"] == [
         {"row_id": row, "column_id": col, "reason": "conflicting segment rules"}
     ]
+    assert result["failures"] == {"conflicting segment rules": 1}
 
 
 def test_apply_all_discloses_and_removes_rules_and_undo_restores(client, db):

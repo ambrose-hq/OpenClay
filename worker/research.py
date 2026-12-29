@@ -26,7 +26,11 @@ from worker.job_changes import watched_contacts
 
 
 class Unsupported(Exception):
-    pass
+    """Nothing usable was found. `why` is a code when there is more to say."""
+
+    def __init__(self, why=None):
+        super().__init__(why)
+        self.why = why
 
 
 def company_domain(value):
@@ -107,8 +111,24 @@ def merge(lists, target):
     return first + later
 
 
+def blamed(errors, meter):
+    """The failure to report when no search answered: never a service without a key,
+    because one search service is enough."""
+    for error in errors.values():
+        if not (error.why or "").startswith(("no_key:", "no_price:")):
+            return error
+    error = next(iter(errors.values()))
+    if hasattr(meter, "ledger"):  # A preview shows its own message.
+        with meter.ledger() as session:
+            saved = [p for p in errors if credential(session, p)]
+        if saved:
+            return errors[saved[0]]
+        error.why = "no_key:search"
+    return error
+
+
 def find_pages(query, target, meter, again=""):
-    lists, error, locked = {}, None, []
+    lists, errors, locked = {}, {}, []
     for provider in SEARCHERS:
         if meter.test_mode and provider != "serper":
             continue
@@ -124,12 +144,12 @@ def find_pages(query, target, meter, again=""):
                 ),
             ).data
         except ProviderError as exc:
-            error = error or exc
+            errors[provider] = exc
             continue
         lists[provider] = data["results"]
         locked += data.get("hidden", [])
     if not lists:
-        raise error
+        raise blamed(errors, meter)
     pages = merge(lists, target)
     if len(pages) < 2 * PAGES and locked:
         try:
@@ -271,6 +291,7 @@ def collect(spec, params, fields, meter):
     site = homepage(target, meter)
     queue = iter(enumerate(found))
     several = {}
+    unread = bool(found)
     for attempt in ("chat", "chat-2"):
         if attempt == "chat-2" and "answers" in spec:
             queue = iter(search_again(spec, several, target, found, [*queue], meter))
@@ -285,6 +306,7 @@ def collect(spec, params, fields, meter):
                 break
         if not pages:
             break
+        unread = False
         if "answers" in spec:
             # Look further only for what is still missing.
             left = [a for a in spec["answers"] if a["name"] not in several]
@@ -297,7 +319,7 @@ def collect(spec, params, fields, meter):
             return answer
     if several:
         return several
-    raise Unsupported
+    raise Unsupported("page" if unread else None)
 
 
 def search(query, target, meter, again=""):
@@ -661,6 +683,7 @@ def research(db, run, row, spec, fields, meter, params):
         fields = {**fields, key: company_domain(fields.get(key))}
     if "answers" in spec:
         return save_several(db, run, row, spec, fields, meter, params)
+    why = None
     for source in usable_sources(db, sources, meter):
         try:
             if (
@@ -677,10 +700,10 @@ def research(db, run, row, spec, fields, meter, params):
                 )
             value = typed(spec["value_type"], raw)
             break
-        except Unsupported:
-            continue
+        except Unsupported as exc:
+            why = why or exc.why
     else:
-        raise Unsupported
+        raise Unsupported(why)
     fact = Evidence(
         verification=check_quote(
             spec,

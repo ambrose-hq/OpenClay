@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from shared import lookups
+from shared import lookups, reasons
 from shared.calculation import answer
 from shared.changes import explain
 from shared.credentials import CredentialError
@@ -97,7 +97,13 @@ class Meter(ProviderMode):
                 raise Pause("unconfirmed provider charge")
             if item.result.get("_failed"):
                 failed = Disallowed if item.result.get("_disallowed") else ProviderError
-                raise failed("Previously failed", item.cost)
+                # An outcome means that a person settled a reply that never arrived.
+                why = item.result.get("_why") or (
+                    f"no_answer:{provider_for(step, self.provider)}"
+                    if "outcome" in item.result
+                    else None
+                )
+                raise failed("Previously failed", item.cost, why)
             return Result(item.result, item.cost)
         if ceiling < 0:
             raise ValueError("Invalid cost ceiling")
@@ -114,7 +120,7 @@ class Meter(ProviderMode):
                     raise Pause("stopped")
                 outstanding = reserved(ledger, run.id)
                 if self.cost + ceiling > self.limit:
-                    raise Pause("budget")
+                    raise Pause("cell budget")
                 if (
                     Decimal(run.checkpoint["spent"]) + outstanding + ceiling
                     > run.budget
@@ -160,7 +166,9 @@ class Meter(ProviderMode):
                 receipt.cost = error.cost
                 receipt.result = {"_failed": True}
                 if isinstance(error, Disallowed):
-                    receipt.result = {"_failed": True, "_disallowed": True}
+                    receipt.result["_disallowed"] = True
+                if error.why:  # A code, never the message.
+                    receipt.result["_why"] = error.why
                 ledger.add(receipt)
                 ledger.commit()
                 self.entries[step] = receipt
@@ -456,10 +464,12 @@ def process_job(db, job, execute):
     except SegmentConflict as exc:
         job.status = "failed"
         job.reason = str(exc)
-    except Unsupported:
+    except Unsupported as exc:
         job.status = "unsupported"
-    except (ProviderError, CredentialError, KeyError, TypeError, ValueError):
+        job.reason = exc.why
+    except (ProviderError, CredentialError, KeyError, TypeError, ValueError) as exc:
         job.status = "failed"
+        job.reason = getattr(exc, "why", None) or reasons.OTHER
     return finish(
         db, run, job, meter.cost, pause, meter.memory is not None, meter.daily_required
     )
@@ -489,6 +499,8 @@ def finish(db, run, job, cost, pause=None, memory_hit=False, daily_required=None
     if memory_hit and job.status == "done":
         state["memory_hits"] = state.get("memory_hits", 0) + 1
     state[job.status] += 1
+    if job.status == "failed":
+        reasons.count(state, job.reason)
     state.update(spent=str(Decimal(state["spent"]) + cost))
     if "columns" in state:
         key = str(job.column_id)

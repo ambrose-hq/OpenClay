@@ -2841,6 +2841,36 @@
         "title": "IssuedKey",
         "type": "object"
       },
+      "LastTry": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "reason"
+        ],
+        "title": "LastTry",
+        "type": "object"
+      },
       "Layout": {
         "properties": {
           "duplicate_lines": {
@@ -4865,6 +4895,14 @@
               }
             ],
             "title": "Failed"
+          },
+          "failures": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Failures",
+            "type": "object"
           },
           "id": {
             "title": "Id",
@@ -15395,7 +15433,7 @@
     },
     "/v1/runs/{run_id}": {
       "get": {
-        "description": "Inspect progress, spending, conflicts and unresolved provider charges.",
+        "description": "Inspect progress, spending, failures by reason, conflicts and unresolved provider charges.",
         "operationId": "run_status",
         "parameters": [
           {
@@ -20279,6 +20317,137 @@
           }
         ],
         "summary": "Correct answer"
+      }
+    },
+    "/v1/tables/{table_id}/cells/{row_id}/{column_id}/last-try": {
+      "get": {
+        "description": "Read how a cell's last finished try ended, with a reason code when it failed.",
+        "operationId": "last_try",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "title": "Row Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "column_id",
+            "required": true,
+            "schema": {
+              "title": "Column Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LastTry"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Last Try V1 Tables  Table Id  Cells  Row Id   Column Id  Last Try Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Last try"
       }
     },
     "/v1/tables/{table_id}/cells/{row_id}/{column_id}/similar": {

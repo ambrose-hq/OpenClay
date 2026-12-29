@@ -47,6 +47,39 @@ and user corrections are free.
 Estimates do not reserve funds. Changes between estimate and start can change
 the selection. Run `total` is the actual number of selected cells.
 
+A run pauses with the reason `cell budget` when one paid step would take a cell
+above `cell_budget`, and with `budget` when it would take the run above `budget`.
+With a `cell_budget` of 0, no paid step can start.
+
+## Why answers failed
+
+GET `/v1/runs/{id}` counts the failed answers of a run by reason, such as
+`"failures": {"no_key:openai": 3}`. The field is left out when there are none.
+GET `/v1/tables/{id}/cells/{row_id}/{column_id}/last-try` tells how a cell's
+last finished try ended, as `run_id`, `status` and `reason`. It is `null` when
+the cell was never tried, or when it got its answer in another way since, such as
+from a person or an applied preview.
+
+A reason is a cause, usually followed by a service. Text from a service is never
+part of it.
+
+| Cause | Meaning |
+|---|---|
+| `no_key` | No key is saved. `no_key:search` stands for every web search service |
+| `key_refused` | The service did not accept the key |
+| `refused` | The service refused the request and does not say more |
+| `no_credit` | No credit is left, or a spending limit is reached |
+| `too_many` | Too many requests |
+| `limit` | No credit left or too many requests. The service does not say which |
+| `no_price` | The server has no price for the service in `OPENCLAY_PRICES` |
+| `no_answer` | No usable answer came back. A request that the service cannot use, such as an unknown model name, counts too |
+| `page` | Pages were found, but none could be read. The cell counts as `unsupported` |
+| `other` | Anything else |
+
+`http` is the service of an HTTP column. Two older reasons are sentences:
+`conflicting segment rules` and `Could not process this value`. `conflicts` lists
+those cells one by one. Failures from before reasons were saved have none.
+
 ## Saved run condition
 
 PATCH `/v1/tables/{id}/columns/{column_id}` with

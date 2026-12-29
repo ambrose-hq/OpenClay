@@ -30,7 +30,7 @@ it can only use stored facts and formulas.
 | `update_column` | `table_id`, `column_id`, any of `name`, `hidden`, zero-based `position` | Updated column layout |
 | `column_dependencies` | `table_id`, `column_id` | [References blocking removal](table-columns.md) |
 | `delete_column` | `table_id`, `column_id`, `confirm` with the exact current name | Removes the column and its history |
-| `status` | `run_id` | progress, spend, pause reason, and any cell conflicts |
+| `status` | `run_id` | progress, spend, pause reason, [why answers failed](run-choices.md#why-answers-failed), and any cell conflicts |
 | `simulate` | `table_id`, `name`, `criterion`, `budget`, optional `target_count` | a scenario with `summary` (before, after, kept, new, dropped, cost, `tipping_points` for each numeric threshold, and `options` to reach `target_count` when the result falls short) and per-row details |
 | `compare` | `ids` (two or more scenario IDs) | the scenarios side by side |
 | `apply` | `scenario_id`, optional `segment` | `rows` changed. With `segment`, the rule is saved for that segment's future runs |

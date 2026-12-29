@@ -4,7 +4,9 @@ export type Column = Named & { version: string; spec: Record<string, unknown> };
 export type Grid = { name: string; fields: string[]; run: Run | null; scenarios: (Named & {status:string})[]; columns: (Named & {hidden:boolean; kind:string; value_type:string; signals:Signal["kind"][]})[]; rows: {
   id: number; inputs: Record<string, string>; values: Record<string, unknown>; account_note: string | null; domain: string | null; outdated: number[]; tags: string[]; weak: number[]
 }[] };
-export type Run = { id: number; status: string; spent: string; total?: number; done?: number; failed?: number; skipped?: number; unsupported?: number };
+export type Run = { id: number; status: string; spent: string; total?: number; done?: number; failed?: number; skipped?: number; unsupported?: number;
+  reason?: string | null; failures?: Record<string, number> };
+export type LastTry = { run_id: number; status: string; reason: string | null };
 export type Criterion = { name: string; formula?: string; prompt?: string; depends_on?: string[];
   params?: Record<string, number | string | boolean>; use_examples?: boolean };
 export type Page = { limit?: number; offset?: number };
@@ -197,5 +199,8 @@ export class OpenClay {
   history(id: number, row: number, column: number, options: Page = {}) {
     return this.request<{id:number; current:boolean; value:unknown; evidence:unknown[]; change:unknown}[]>(
       "/tables/" + id + "/cells/" + row + "/" + column + page(options));
+  }
+  lastTry(id: number, row: number, column: number) {
+    return this.request<LastTry | null>("/tables/" + id + "/cells/" + row + "/" + column + "/last-try");
   }
 }

@@ -3,6 +3,8 @@ import api from "../lib/api";
 import { changeText, parseAnswer } from "../lib/answers";
 import { checkText, money, rejected, show, verdict } from "../lib/format";
 import { isPeople } from "../lib/people";
+import { lastTryText } from "../lib/reasons";
+import { lastTry } from "../lib/runs";
 import styles from "./History.module.css";
 import People from "./People";
 
@@ -119,17 +121,20 @@ export default function History({ base, row, column, title, changed, close }) {
   const ref = useRef();
   const [history, setHistory] = useState(null);
   const [similar, setSimilar] = useState([]);
+  const [last, setLast] = useState(null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const findsPeople = useFindsPeople(base, column);
   const path = `${base}/cells/${row.id}/${column.id}`;
   async function load() {
-    const [answers, peers] = await Promise.all([
+    const [answers, peers, tried] = await Promise.all([
       api(path),
       column.kind === "reasoning" ? api("/v1" + path + "/similar") : [],
+      lastTry(path),
     ]);
     setHistory(answers);
     setSimilar(peers);
+    setLast(tried);
   }
   useEffect(() => {
     ref.current.showModal();
@@ -145,6 +150,7 @@ export default function History({ base, row, column, title, changed, close }) {
   const corrected = current?.change?.kind === "user_correction";
   const weak = !!current && rejected(current.evidence);
   const people = isPeople(current?.value);
+  const why = lastTryText(last, !!current);
   // A correction is a plain list. It would replace a person and lose the email.
   const correctable =
     findsPeople === false && !people && !isPeople(current?.change?.original);
@@ -163,7 +169,7 @@ export default function History({ base, row, column, title, changed, close }) {
         <section className={styles.current}>
           {people ? (
             <People value={current.value} />
-          ) : (
+          ) : !current && why ? null : (
             <p
               className={styles.value}
               data-answer={verdict(column, current?.value, weak)}
@@ -179,6 +185,11 @@ export default function History({ base, row, column, title, changed, close }) {
                 current.change.original != null &&
                 `. It was ${plain(current.change.original)}`}
               {current.change?.reason && `. Reason: ${current.change.reason}`}
+            </p>
+          )}
+          {why && (
+            <p className={styles.notice} role="status">
+              {why}
             </p>
           )}
           {row.outdated.includes(column.id) && (

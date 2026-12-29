@@ -163,7 +163,12 @@ def status(run_id: int, db: Database):
             {"row_id": row, "column_id": col, "reason": reason}
             for row, col, reason in db.execute(
                 select(Job.row_id, Job.column_id, Job.reason)
-                .where(Job.run_id == run_id, Job.reason.is_not(None))
+                # The codes in `failures` hold no space. These are the older sentences.
+                .where(
+                    Job.run_id == run_id,
+                    Job.status == "failed",
+                    Job.reason.contains(" "),
+                )
                 .order_by(Job.id)
             )
         ]

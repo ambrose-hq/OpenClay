@@ -56,6 +56,8 @@ class ContactChecks:
 
             def decode(body):
                 status = body["status"]
+                if status == "error":  # A bad key or no credit. It does not say which.
+                    raise ProviderError("Reoon refused the check", why="refused:reoon")
                 # Reoon never charges for an unknown result.
                 return Result(
                     {"status": STATUSES[status], "detail": status},
@@ -77,7 +79,9 @@ class ContactChecks:
                 )
         except LostResponse:
             # One slow check must not pause a run. Assume we were charged for it.
-            raise ProviderError("No email check response", price("reoon")) from None
+            raise ProviderError(
+                "No email check response", price("reoon"), "no_answer:reoon"
+            ) from None
 
     def start_mobiles(self, names, domain):
         """Submit one search for every name. The answer takes a minute or more."""

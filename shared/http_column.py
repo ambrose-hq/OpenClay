@@ -103,7 +103,9 @@ def saved_keys(db, request):
     rows = db.scalars(select(HttpSecret).where(HttpSecret.name.in_(wanted))).all()
     host = urlsplit(request["url"]).hostname
     if len(rows) != len(wanted) or any(row.host != host for row in rows):
-        raise CredentialError("Save the key for this website first")
+        raise CredentialError(
+            "Save the key for this website first", why="no_key:http"
+        )
     return rows
 
 
@@ -122,11 +124,16 @@ def send(request, secrets):
             request["method"], request["url"], data, headers, LIMIT, 20
         )
     except (ValueError, OSError, HTTPError):
-        raise ProviderError("The website did not send a usable reply") from None
+        raise ProviderError(
+            "The website did not send a usable reply", why="no_answer:http"
+        ) from None
     if status == 429:
-        raise Throttled(received.get("Retry-After"))
+        raise Throttled(received.get("Retry-After"), why="too_many:http")
     if status != 404 and not 200 <= status < 300:
-        raise ProviderError(f"The website replied with error {status}")
+        raise ProviderError(
+            f"The website replied with error {status}",
+            why="refused:http" if status in (401, 403) else "no_answer:http",
+        )
     text = raw.decode("utf-8", errors="replace")
     try:
         # PostgreSQL cannot store a zero character.
@@ -134,7 +141,9 @@ def send(request, secrets):
         json.dumps(reply, allow_nan=False)
         return {"status": status, "reply": hidden(reply, secrets)}
     except (ValueError, RecursionError):
-        raise ProviderError("The website did not reply with JSON") from None
+        raise ProviderError(
+            "The website did not reply with JSON", why="no_answer:http"
+        ) from None
 
 
 def hidden(reply, secrets):
@@ -200,7 +209,8 @@ def call(db, request, values, cost=Decimal(0)):
     except Throttled:
         raise
     except ProviderError as error:
-        raise ProviderError(str(error), cost) from None  # Assume we were charged.
+        # Assume we were charged.
+        raise ProviderError(str(error), cost, error.why) from None
 
 
 def shown(request, values):
