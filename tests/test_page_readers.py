@@ -76,11 +76,7 @@ def web(db, monkeypatch, settings):  # noqa: F811
             db.flush()
 
         def prices(self, **changes):
-            prices = {**PRICES, **changes}
-            monkeypatch.setenv(
-                "OPENCLAY_PRICES",
-                json.dumps({k: v for k, v in prices.items() if v is not None}),
-            )
+            monkeypatch.setenv("OPENCLAY_PRICES", json.dumps({**PRICES, **changes}))
 
         def handle(self, req):
             if req.url.host == "google.serper.dev":
@@ -159,6 +155,17 @@ def test_order_and_exact_cost(client, db, web):
     assert fact.cost == db.scalar(select(CellRun.cost)) == spent
     assert fact.source_url == PAGE and fact.provider == "serper"
     assert Decimal(db.scalar(select(Run)).checkpoint["spent"]) == spent
+
+
+def test_a_run_works_with_no_prices_set(client, db, web, monkeypatch):
+    monkeypatch.setenv("OPENCLAY_PRICES", "{}")
+    web.save("serper", "openai", "youcom")
+    table = imported(client)
+    assert add(client, table).is_success
+    result, _ = research(client, db, table)
+    assert result["done"] == 1
+    # Serper 0.001, You.com 0.005, then two pages at 0.001. The model used no tokens.
+    assert Decimal(result["spent"]) == Decimal("0.008")
 
 
 @pytest.mark.parametrize("saved", [(), ("youcom",)])

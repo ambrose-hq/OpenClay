@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from shared.hashing import request_hash
 from shared.models import ResponseCache
+from shared.prices import DEFAULTS
 
 
 class ProviderError(Exception):
@@ -55,9 +56,14 @@ class Result:
     hit: bool = False
 
 
+def prices() -> dict:
+    """The default prices, with whatever OPENCLAY_PRICES sets instead."""
+    return DEFAULTS | json.loads(os.getenv("OPENCLAY_PRICES") or "{}")
+
+
 def price(name: str) -> Decimal:
     try:
-        amount = Decimal(str(json.loads(os.getenv("OPENCLAY_PRICES") or "{}")[name]))
+        amount = Decimal(str(prices()[name]))
         if amount.is_finite() and amount >= 0:
             return amount
     except (InvalidOperation, ValueError, TypeError, KeyError):

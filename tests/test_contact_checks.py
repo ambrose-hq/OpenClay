@@ -275,7 +275,9 @@ def test_failed_check_keeps_the_contact(client, db, services, failure, cost):
 
 @pytest.mark.parametrize("option", OPTIONS)
 def test_missing_price_stops_before_paying(client, db, services, monkeypatch, option):
-    monkeypatch.setenv("OPENCLAY_PRICES", '{"hunter.contacts":0.03}')
+    monkeypatch.setenv(
+        "OPENCLAY_PRICES", json.dumps({"hunter.contacts": 0.03, OPTIONS[option]: None})
+    )
     _, report = contacts(client, db, **{option: True})
     assert report["failed"] == 1 and services.requests == []
 
