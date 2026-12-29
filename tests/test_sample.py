@@ -16,6 +16,7 @@ from shared.models import (
     CompanyFact,
     Evidence,
     Job,
+    Membership,
     ProviderKey,
     RecipeVersion,
     Run,
@@ -131,7 +132,7 @@ def test_current_proof_sort_filter_simulate_and_no_charges(client, db, snapshot,
 
 
 def test_workspace_identity_and_delete(client, db, snapshot):
-    _, a = account(db, "a", role="member")
+    wid, a = account(db, "a", role="member")
     _, b = account(db, "b")
     client.headers.update(a)
     first = install(client)
@@ -141,6 +142,8 @@ def test_workspace_identity_and_delete(client, db, snapshot):
     assert second != first and install(client) == second
     client.headers.update(a)
     assert install(client) == first
+    db.scalar(select(Membership).filter_by(workspace_id=wid)).role = "owner"
+    db.flush()
     assert (
         client.delete(
             f"/v1/tables/{first}", params={"confirm": "Fictional companies"}

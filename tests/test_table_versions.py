@@ -311,6 +311,10 @@ def test_only_an_owner_deletes_for_good(client, db, hosted):  # noqa: F811
     url = base(t) + f"/versions/{version['id']}"
     assert client.delete(url, headers=member).status_code == 403
     assert client.delete(url).status_code == 204
+    whole = f"/v1/tables/{t}?confirm=Imported table"
+    assert client.delete(whole, headers=member).status_code == 403
+    assert client.get(base(t), headers=member).is_success
+    assert client.delete(whole).status_code == 204
 
 
 def test_an_agent_never_deletes_for_good():

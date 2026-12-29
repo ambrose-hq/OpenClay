@@ -67,7 +67,8 @@ class Server:
 
 COMPOSE = "compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file deploy/.env "
 SCHEMA = "exec -T api alembic current"
-UNDO = ["stop api worker", "run --rm -T --no-deps api alembic downgrade 0040"]
+BACKUP = "exec -T backup sh /backup.sh once"
+UNDO = ["stop api worker", BACKUP, "run --rm -T --no-deps api alembic downgrade 0040"]
 START = ["up -d --wait --wait-timeout 300", "restart caddy backup"]
 
 
@@ -76,7 +77,7 @@ def test_a_tested_commit_goes_live_after_a_backup(server):
     server.passed(second)
     code, live, calls = server.update()
     assert (code, live) == (0, second)
-    steps = ["build", "exec -T backup sh /backup.sh once", *START]
+    steps = ["build", BACKUP, *START]
     assert calls[:5] == [f"first: {SCHEMA}", *(f"second: {step}" for step in steps)]
     assert server.update() == (0, second, [])
 
@@ -114,7 +115,7 @@ def test_a_bad_commit_is_undone_and_tried_only_once(server, step):
     assert any(call.startswith("second: up") for call in calls) is (step == "up -d")
     # The database only changes when the new version starts, so undo it only then.
     undone = [f"second: {call}" for call in UNDO]
-    assert (calls[-5:-3] == undone) is (step == "up -d")
+    assert (calls[-6:-3] == undone) is (step == "up -d")
     assert any("downgrade" in call for call in calls) is (step == "up -d")
     assert server.update() == (0, server.first, [])
 
@@ -134,6 +135,18 @@ def test_an_update_that_was_cut_off_is_tried_again(server, step):
     code, live, calls = server.update()
     assert (code, live) == (0, second) and f"second: {START[0]}" in calls
     assert server.update() == (0, second, [])
+
+
+def test_going_back_does_not_wait_for_a_good_copy(server):
+    second = server.push("second")
+    server.passed(second)
+    server.docker(
+        'case "$(cat version) $*" in second*"up -d"*) touch late; exit 1;; esac\n'
+        'case "$*" in *backup.sh*) [ ! -e late ] || exit 1;; esac'
+    )
+    code, live, calls = server.update()
+    assert (code, live) == (1, server.first)
+    assert [f"second: {call}" for call in UNDO] == calls[-6:-3]
 
 
 def test_going_back_is_finished_after_a_cut_off(server):

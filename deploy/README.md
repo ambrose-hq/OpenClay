@@ -87,5 +87,6 @@ sudo systemctl disable --now openprospect-update.timer
 sudo git -C /opt/openprospect log -1 --oneline
 ```
 Without the timer, run `sudo sh deploy/update.sh` to update once. Migrations run
-when the API starts. If a failed update had already changed the database, the log
-says so: restore the backup that was taken just before it.
+when the API starts. If a failed update had already changed the database, that
+change is undone. What people saved in its new places in those minutes is then only
+in the backup taken just before undoing it, which the log names.

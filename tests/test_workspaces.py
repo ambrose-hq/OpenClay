@@ -1,6 +1,7 @@
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 from test_reasoning import setup
 from test_research import run
 from test_scenarios import preview
@@ -211,6 +212,119 @@ def test_existing_data_survives_workspace_migration(db):
     )
     command.downgrade(config, "0007")
     assert connection.scalar(text("SELECT row_key FROM rows")) == "legacy.org"
+
+
+def test_saved_proof_and_shares_are_brought_up_to_date(db):
+    import json
+    from uuid import uuid4
+
+    from alembic import command
+    from alembic.config import Config
+
+    schema = "upgrade_" + uuid4().hex
+    connection = db.connection()
+    connection.execute(text(f"CREATE SCHEMA {schema}"))
+    connection.execute(text(f"SET LOCAL search_path TO {schema}"))
+    config = Config("alembic.ini")
+    config.attributes["connection"] = connection
+    command.upgrade(config, "0040")
+
+    def add(sql, **values):
+        return connection.scalar(text(f"INSERT INTO {sql} RETURNING id"), values)
+
+    def row(website):
+        inputs = json.dumps({"name": "x", "Website": website})
+        return add(
+            "rows(workspace_id,table_id,row_key,inputs,segment_tags) "
+            "VALUES (1,:t,:key,:inputs,'[]')",
+            t=table,
+            key=uuid4().hex,
+            inputs=inputs,
+        )
+
+    user = add("users(email) VALUES ('a@example.org')")
+    other = add("workspaces(name) VALUES ('other')")
+    table = add(
+        "tables(workspace_id,name,row_key_field,key_type,input_fields) "
+        "VALUES (1,'t','name','text','[]')"
+    )
+    kept, twin, _ = row("https://www.Kept.org/about"), row("twin.org"), row("twin.org")
+    run = add(
+        "runs(workspace_id,table_id,scope,budget,status,checkpoint) "
+        "VALUES (1,:t,'{}',0,'completed','{}')",
+        t=table,
+    )
+    secret = "https://user:pw@api.example.org:8443/hook-8f2c91?key=a"
+    page = "https://news.example.org/story?id=1"
+    proof = {
+        add(
+            "evidence(workspace_id,table_id,row_id,fact_key,value_type,value,source_url,"
+            "quote,provider,fetched_at,cost,research_run_id) "
+            "VALUES (1,:t,:row,'size','number','1',:url,'1',:provider,now(),0,:run)",
+            t=table,
+            row=kept,
+            url=url,
+            provider=provider,
+            run=run,
+        ): expected
+        for url, provider, expected in (
+            (secret, "http", "https://api.example.org"),
+            ("https://api.example.org", "http", "https://api.example.org"),
+            (secret, "test", "https://api.example.org"),
+            ("input:Website", "test", "input:Website"),
+            (page, "serper", page),
+        )
+    }
+    version = add(
+        "table_versions(workspace_id,table_id,reason,actor,definition) "
+        "VALUES (1,:t,'Deleted 1 rows','x','{}')",
+        t=table,
+    )
+    payload = {
+        "rows": [{"id": 900, "inputs": {"Website": "archived.org"}}],
+        "cells": [],
+        "proof": [
+            {"id": 1, "provider": "serper", "source_url": page},
+            {"id": 2, "provider": "http", "source_url": secret},
+        ],
+    }
+    connection.execute(
+        text(
+            "INSERT INTO version_parts(workspace_id,version_id,part,payload) "
+            "VALUES (1,:v,0,:p)"
+        ),
+        {"v": version, "p": json.dumps(payload)},
+    )
+    companies = [
+        {"domain": domain, "answers": {}}
+        for domain in ("kept.org", "twin.org", "archived.org", "gone.org")
+    ]
+    share = add(
+        "account_shares(workspace_id,target_workspace_id,table_id,granted_by,accounts) "
+        "VALUES (1,:other,:t,:user,:accounts)",
+        other=other,
+        t=table,
+        user=user,
+        accounts=json.dumps([*companies, {"row_id": twin, **companies[1]}]),
+    )
+    command.upgrade(config, "head")
+    saved = connection.execute(text("SELECT id, source_url FROM evidence")).all()
+    assert dict(map(tuple, saved)) == proof
+    after = connection.scalar(text("SELECT payload FROM version_parts"))
+    payload["proof"][1]["source_url"] = "https://api.example.org"
+    assert after == payload
+    accounts = connection.scalar(
+        text("SELECT accounts FROM account_shares WHERE id=:id"), {"id": share}
+    )
+    # Withdrawn when the row is gone, or when it is not clear which one was shared.
+    assert [(a["domain"], a["row_id"]) for a in accounts] == [
+        ("kept.org", kept),
+        ("archived.org", 900),
+        ("twin.org", twin),
+    ]
+    with pytest.raises(DBAPIError), connection.begin_nested():
+        connection.execute(text("UPDATE evidence SET source_url = 'x'"))
+    command.downgrade(config, "0040")
 
 
 def test_export_cannot_use_cached_table_from_another_workspace(client, db, hosted):

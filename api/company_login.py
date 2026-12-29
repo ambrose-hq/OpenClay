@@ -20,7 +20,7 @@ from sqlalchemy.orm import undefer
 
 from api.auth import SESSION_COOKIE, Database, Owner, origin, owner
 from api.keys import KeyRoute
-from api.limits import one_of_few, place
+from api.limits import EACH_VISITOR, client_ip, one_of_few, place, returning, visitors
 from api.signin import COOKIE_OPTIONS, address, hosted, pkce, start_session
 from shared.auth import digest
 from shared.credentials import CredentialError
@@ -458,7 +458,10 @@ def company_callback(
     db.expunge(row)
     db.rollback()
     try:
-        with place(workspace_id):
+        with (
+            place(client_ip(request), visitors, EACH_VISITOR),
+            place(workspace_id, returning),
+        ):
             token = exchange(row, code, verifier)
             person = who(row, token, digest("nonce:" + verifier))
         # The settings may have changed while the provider answered.
