@@ -508,6 +508,8 @@ export default function Plan({
           {plan.left.map((role) => (
             <p key={role}>
               Finding people is not on this screen yet, so “{role}” is left out.
+              After you save the plan, “Add column” has “A person at each
+              company”.
             </p>
           ))}
           <ol className={styles.lines}>

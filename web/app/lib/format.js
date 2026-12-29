@@ -1,7 +1,10 @@
+import { isPeople, peopleText } from "./people.js";
+
 export function show(v) {
   if (typeof v === "string") return v;
   if (typeof v === "boolean") return v ? "Yes" : "No";
-  // A list of plain values reads better as a sentence. People keep their details.
+  if (isPeople(v)) return peopleText(v);
+  // A list of plain values reads better as a sentence. Other items keep their details.
   if (Array.isArray(v) && v.length && v.every((x) => typeof x !== "object"))
     return v.join(", ");
   return JSON.stringify(v) ?? "—";

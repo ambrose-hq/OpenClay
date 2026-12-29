@@ -1,15 +1,22 @@
 import { useState } from "react";
 import AiColumn from "./AiColumn";
 import CalculatedColumn from "./CalculatedColumn";
+import CheckEmails from "./CheckEmails";
 import Choose from "./Choose";
 import ColumnForm from "./ColumnForm";
 import ColumnGroups from "./ColumnGroups";
+import FindPeople from "./FindPeople";
 import HttpColumn from "./HttpColumn";
 import LookupColumn from "./LookupColumn";
 import WebColumn from "./WebColumn";
 
 const WAYS = [
   ["The web", "Answers a question about each row from pages on the web."],
+  ["Check email addresses", "Says whether the addresses in your file work."],
+  [
+    "A person at each company",
+    "Finds who has a job, such as Head of Sales, with the page that says so.",
+  ],
   [
     "A field, a supplier or a rule",
     "Uses an imported field, a data supplier or your own yes or no rule.",
@@ -47,12 +54,30 @@ export default function AddColumn({ act, table, tableId, save, added }) {
         <WebColumn act={act} table={table} tableId={tableId} added={added} />
       </div>
       <div hidden={way !== WAYS[1][0]}>
-        <ColumnForm table={table} save={save} />
+        <CheckEmails
+          act={act}
+          table={table}
+          tableId={tableId}
+          added={added}
+          open={way === WAYS[1][0]}
+        />
       </div>
       <div hidden={way !== WAYS[2][0]}>
-        <AiColumn act={act} table={table} tableId={tableId} added={added} />
+        <FindPeople
+          act={act}
+          table={table}
+          tableId={tableId}
+          added={added}
+          open={way === WAYS[2][0]}
+        />
       </div>
       <div hidden={way !== WAYS[3][0]}>
+        <ColumnForm table={table} save={save} />
+      </div>
+      <div hidden={way !== WAYS[4][0]}>
+        <AiColumn act={act} table={table} tableId={tableId} added={added} />
+      </div>
+      <div hidden={way !== WAYS[5][0]}>
         <CalculatedColumn
           act={act}
           table={table}
@@ -60,13 +85,13 @@ export default function AddColumn({ act, table, tableId, save, added }) {
           added={added}
         />
       </div>
-      <div hidden={way !== WAYS[4][0]}>
+      <div hidden={way !== WAYS[6][0]}>
         <HttpColumn act={act} table={table} tableId={tableId} added={added} />
       </div>
-      <div hidden={way !== WAYS[5][0]}>
+      <div hidden={way !== WAYS[7][0]}>
         <LookupColumn act={act} table={table} tableId={tableId} added={added} />
       </div>
-      <div hidden={way !== WAYS[6][0]}>
+      <div hidden={way !== WAYS[8][0]}>
         <ColumnGroups act={act} table={table} tableId={tableId} added={added} />
       </div>
     </section>

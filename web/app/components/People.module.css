@@ -1,0 +1,25 @@
+.people li {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.people li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.people li:last-child {
+  padding-bottom: 0;
+}
+details > .people {
+  padding-bottom: var(--s3);
+}
+.people strong {
+  font-size: var(--t-h3);
+  line-height: 1.25;
+}
+.people small {
+  display: block;
+  color: var(--ink-2);
+}

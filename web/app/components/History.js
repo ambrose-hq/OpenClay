@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
 import { changeText, parseAnswer } from "../lib/answers";
 import { checkText, money, rejected, show, verdict } from "../lib/format";
+import { isPeople } from "../lib/people";
 import styles from "./History.module.css";
+import People from "./People";
 
 const plain = (value) =>
   value === true ? "Yes" : value === false ? "No" : show(value);
@@ -94,12 +96,32 @@ function CorrectionForm({ type, path, done, cancel }) {
   );
 }
 
+/**
+ * Whether the column finds people. Undefined while the server is asked, and
+ * false when it cannot say. A people column always holds lists.
+ */
+function useFindsPeople(base, column) {
+  const [finds, setFinds] = useState(
+    column.value_type === "list" ? undefined : false,
+  );
+  useEffect(() => {
+    if (finds === undefined)
+      api("/v1" + base + "/columns?limit=500")
+        .then((all) =>
+          setFinds(all.find((c) => c.id === column.id)?.source === "contacts"),
+        )
+        .catch(() => setFinds(false));
+  }, []);
+  return finds;
+}
+
 export default function History({ base, row, column, title, changed, close }) {
   const ref = useRef();
   const [history, setHistory] = useState(null);
   const [similar, setSimilar] = useState([]);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
+  const findsPeople = useFindsPeople(base, column);
   const path = `${base}/cells/${row.id}/${column.id}`;
   async function load() {
     const [answers, peers] = await Promise.all([
@@ -122,6 +144,10 @@ export default function History({ base, row, column, title, changed, close }) {
   const past = history?.filter((h) => !h.current) || [];
   const corrected = current?.change?.kind === "user_correction";
   const weak = !!current && rejected(current.evidence);
+  const people = isPeople(current?.value);
+  // A correction is a plain list. It would replace a person and lose the email.
+  const correctable =
+    findsPeople === false && !people && !isPeople(current?.change?.original);
   return (
     <dialog ref={ref} onClose={close} className={styles.drawer}>
       <header className={styles.head}>
@@ -135,13 +161,17 @@ export default function History({ base, row, column, title, changed, close }) {
       {!history && !error && <p role="status">Loading…</p>}
       {history && (
         <section className={styles.current}>
-          <p
-            className={styles.value}
-            data-answer={verdict(column, current?.value, weak)}
-            data-stale={row.outdated.includes(column.id) || undefined}
-          >
-            {current ? plain(current.value) : "No answer yet"}
-          </p>
+          {people ? (
+            <People value={current.value} />
+          ) : (
+            <p
+              className={styles.value}
+              data-answer={verdict(column, current?.value, weak)}
+              data-stale={row.outdated.includes(column.id) || undefined}
+            >
+              {current ? plain(current.value) : "No answer yet"}
+            </p>
+          )}
           {current && (
             <p className={styles.note}>
               {changeText(current.change, column.kind)}
@@ -158,7 +188,7 @@ export default function History({ base, row, column, title, changed, close }) {
             </p>
           )}
           {weak && <Weak />}
-          {current && <Evidence items={current.evidence} />}
+          {current && !people && <Evidence items={current.evidence} />}
           {editing ? (
             <CorrectionForm
               type={column.value_type}
@@ -168,9 +198,11 @@ export default function History({ base, row, column, title, changed, close }) {
             />
           ) : (
             <div className={styles.actions}>
-              <button onClick={() => setEditing(true)}>
-                {current ? "Correct this answer" : "Add the answer"}
-              </button>
+              {correctable && (
+                <button onClick={() => setEditing(true)}>
+                  {current ? "Correct this answer" : "Add the answer"}
+                </button>
+              )}
               {corrected && (
                 <button
                   onClick={() =>
@@ -225,7 +257,11 @@ export default function History({ base, row, column, title, changed, close }) {
                 {h.rule !== "default" && ` · Rule: ${h.rule}`}
               </p>
               {rejected(h.evidence) && <Weak />}
-              <Evidence items={h.evidence} />
+              {isPeople(h.value) ? (
+                <People value={h.value} />
+              ) : (
+                <Evidence items={h.evidence} />
+              )}
             </details>
           ))}
         </section>
