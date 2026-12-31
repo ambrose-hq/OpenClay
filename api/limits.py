@@ -71,14 +71,19 @@ def client_ip(request: Request):
     return forwarded if private and forwarded else peer
 
 
-def spend(key, limit, window, now):
+def wait_for(key, limit, window, now):
+    """Seconds until this key has a free place, or 0. Takes no place."""
     hits = buckets[key]
     while hits and hits[0] <= now - window:
         hits.popleft()
-    if len(hits) >= limit:
-        return int(hits[0] + window - now) + 1
-    hits.append(now)
-    return 0
+    return int(hits[0] + window - now) + 1 if len(hits) >= limit else 0
+
+
+def spend(key, limit, window, now):
+    wait = wait_for(key, limit, window, now)
+    if not wait:
+        buckets[key].append(now)
+    return wait
 
 
 async def limit_requests(request: Request, call_next):
@@ -87,13 +92,14 @@ async def limit_requests(request: Request, call_next):
         each, everyone, window = rule
         now = time.monotonic()
         path = request.url.path
-        wait = spend((path, "all"), everyone, window, now) or spend(
-            (path, client_ip(request)), each, window, now
-        )
+        shared, own = (path, "all"), (path, client_ip(request))
+        # Count a request only when both limits have room for it.
+        wait = wait_for(shared, everyone, window, now) or spend(own, each, window, now)
         if wait:
             return error(
                 429,
                 "Too many requests. Try again later.",
                 headers={"Retry-After": str(wait)},
             )
+        buckets[shared].append(now)
     return await call_next(request)

@@ -1,6 +1,9 @@
+import pytest
 from starlette.requests import Request
 
 from api import limits
+
+SIGN_IN = "/v1/auth/magic-link"
 
 
 def request(peer, forwarded=None):
@@ -31,3 +34,48 @@ def test_everyone_shares_a_global_cap(monkeypatch):
     waits = [limits.spend(("/register", "all"), 3, 3600, 100.0) for _ in range(4)]
     assert waits[:3] == [0, 0, 0] and waits[3] > 0
     assert limits.spend(("/register", "all"), 3, 3600, 3701.0) == 0
+
+
+def test_the_wait_ends_when_the_oldest_request_leaves_the_window():
+    limits.buckets.clear()
+    times = (100.0, 200.0, 300.0, 400.0, 699.5, 700.0, 701.0)
+    waits = [limits.spend("key", 3, 600, now) for now in times]
+    assert waits == [0, 0, 0, 301, 1, 0, 100]
+
+
+@pytest.fixture
+def ask(client, monkeypatch):
+    """Ask for a sign-in link from this address. 404 means that the limiter let it through."""
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("OPENCLAY_AUTH", "off")
+    return lambda address, headers=None: TestClient(
+        client.app, client=(address, 50000)
+    ).post(SIGN_IN, json={"email": "a@example.org"}, headers=headers)
+
+
+def test_each_client_has_its_own_limit(ask):
+    first = [ask("203.0.113.9") for _ in range(8)]
+    assert [r.status_code for r in first] == [404] * 5 + [429] * 3
+    assert all(0 < int(r.headers["retry-after"]) <= 600 for r in first[5:])
+    assert [ask("203.0.113.10").status_code for _ in range(6)] == [404] * 5 + [429]
+    # Only the requests that got through are counted.
+    assert len(limits.buckets[SIGN_IN, "203.0.113.9"]) == 5
+    assert len(limits.buckets[SIGN_IN, "all"]) == 10
+
+
+def test_the_shared_limit_counts_every_client(ask):
+    assert {ask(f"203.0.113.{n}").status_code for n in range(100)} == {404}
+    late = ask("198.51.100.1")
+    assert late.status_code == 429 and 0 < int(late.headers["retry-after"]) <= 600
+    # It keeps all of its own places for when there is room again.
+    assert (SIGN_IN, "198.51.100.1") not in limits.buckets
+    limits.buckets[SIGN_IN, "all"].clear()
+    assert [ask("198.51.100.1").status_code for _ in range(6)] == [404] * 5 + [429]
+
+
+def test_requests_passed_on_by_the_proxy_count_for_each_visitor(ask):
+    replies = [
+        ask("172.18.0.5", {"X-Forwarded-For": f"203.0.113.{n}"}) for n in range(6)
+    ]
+    assert [r.status_code for r in replies] == [404] * 6
