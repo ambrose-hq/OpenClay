@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { heading } from "../app/lib/format.js";
 import {
   addOnce,
   canEmail,
@@ -209,6 +210,20 @@ test("a job title becomes one question and one name", () => {
   const used = table(["head_of_sales"]);
   assert.equal(titleName("Head of Sales", used), "head_of_sales_2");
   assert.equal(titleName("販売部長", table()), "");
+  // Words typed in capitals stay, so the heading reads as it was typed.
+  for (const [title, name] of [
+    ["CEO", "CEO"],
+    [" VP of  Sales", "VP_of_sales"],
+    ["Head of B2B Sales", "head_of_B2B_sales"],
+    ["CEO / Co-Founder", "CEO_co_founder"],
+    ["Ceo", "ceo"],
+    ["Head of R&D", "head_of_r_d"],
+    ["Chief of Staff", "chief_of_staff"],
+  ])
+    assert.equal(titleName(title, table()), name, title);
+  assert.equal(titleName("CEO", table(["ceo"])), "CEO_2");
+  assert.equal(heading(titleName("CEO", table())), "CEO");
+  assert.equal(heading(titleName("VP of Sales", table())), "VP of sales");
   const sent = personColumn({
     title: " Head  of Sales ",
     name: "head_of_sales",

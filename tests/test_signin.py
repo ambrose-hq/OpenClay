@@ -14,6 +14,7 @@ COOKIE = "__Host-openclay"
 MAGIC = "/v1/auth/magic-link"
 CONFIRM = "/v1/auth/confirm"
 GOOGLE = "/v1/auth/google"
+OPTIONS = "/v1/auth/options"
 
 
 @pytest.fixture
@@ -169,9 +170,26 @@ def test_google_state_and_verified_identity(browser, monkeypatch):
     )
 
 
+@pytest.mark.parametrize("missing", [None, "ID", "SECRET"])
+def test_the_page_learns_whether_google_is_set_up(browser, monkeypatch, missing):
+    if missing:
+        monkeypatch.setenv("OPENCLAY_GOOGLE_CLIENT_" + missing, "")
+    options = browser.get(OPTIONS)
+    assert options.status_code == 200
+    assert options.json() == {"google": not missing}
+    started = browser.get(GOOGLE)
+    if missing:
+        assert started.status_code == 303
+        assert started.headers["location"] == ORIGIN + "/sign-in#no-google"
+        assert "set-cookie" not in started.headers
+    else:
+        assert started.headers["location"].startswith("https://accounts.google.com/")
+
+
 def test_auth_off_has_no_public_signup(client):
     assert client.post(MAGIC, json={"email": "user@example.org"}).status_code == 404
     assert client.get(GOOGLE).status_code == 404
+    assert client.get(OPTIONS).status_code == 404
 
 
 @pytest.mark.parametrize(

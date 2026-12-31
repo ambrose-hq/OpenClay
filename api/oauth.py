@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import delete, func, or_, select
 
 from api.auth import SESSION_COOKIE, Database, origin, same_origin
-from api.signin import hosted, pkce
+from api.signin import google_ready, hosted, pkce
 from shared.auth import digest
 from shared.models import AccessKey, OAuthClient, OAuthGrant, OAuthRefresh, Workspace
 
@@ -234,9 +234,14 @@ def authorize(request: Request, db: Database):
         return error("invalid_scope")
     session = browser_session(request, db)
     if not session:
+        ways = '<a target="_blank" rel="noopener" href="/sign-in">Sign in with email</a>'
+        if google_ready():
+            ways = (
+                '<a target="_blank" rel="noopener" href="/api/v1/auth/google">Sign in with Google</a> or '
+                '<a target="_blank" rel="noopener" href="/sign-in">use email</a>'
+            )
         return page(f"""<h1>Sign in to connect</h1><p>Sign in using another tab, then return here to review access.</p>
-            <p><a target="_blank" rel="noopener" href="/api/v1/auth/google">Sign in with Google</a>
-            or <a target="_blank" rel="noopener" href="/sign-in">use email</a></p>
+            <p>{ways}</p>
             <a href="/authorize?{escape(request.url.query)}">Continue</a>""")
     workspace = db.get(Workspace, session.workspace_id)
     handle = secrets.token_urlsafe(32)

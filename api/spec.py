@@ -24,6 +24,7 @@ OPERATIONS = {
     "logout": "Revoke the current session and expire the browser cookie.",
     "workspaces": "List all workspaces available to the signed-in user.",
     "switch_workspace": "Select a workspace membership and replace the session cookie.",
+    "sign_in_options": "Read which optional ways to sign in are set up on this server. No sign-in needed.",
     "google": "Start Google sign-in and redirect the browser to the consent page.",
     "company": "Start sign-in with the provider of a verified company domain.",
     "company_callback": "Validate the company provider's redirect and start a session for that workspace only.",

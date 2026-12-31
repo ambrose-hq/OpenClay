@@ -1,7 +1,10 @@
+import { useState } from "react";
 import api from "../lib/api";
-import { PROVIDERS, providerName } from "../lib/providers";
+import { KEY_HELP, PROVIDERS, providerName } from "../lib/providers";
 
 export default function Keys({ act, keys, refresh }) {
+  const [provider, setProvider] = useState("openai");
+  const { does, note, link } = KEY_HELP[provider];
   return (
     <section className="keys">
       <form
@@ -10,20 +13,29 @@ export default function Keys({ act, keys, refresh }) {
           const form = e.currentTarget;
           act(async () => {
             await api("/keys", Object.fromEntries(new FormData(form)));
-            form.reset();
+            form.elements.key.value = "";
             await refresh();
           });
         }}
       >
         <h2>Provider keys</h2>
         <p>
-          To research the web, add one AI model and one search service. You pay
-          them directly, at their price. A saved key is encrypted, and only its
-          last four characters are shown again.
+          An API key is like a password that lets Open Prospect use your own
+          account at another service. You make it on that service’s website, and
+          you pay the service directly, at its price.
+        </p>
+        <p>
+          To research the web, add one AI model and one search service. A saved
+          key is encrypted, and only its last four characters are shown again.
         </p>
         <label>
           Provider
-          <select name="provider">
+          <select
+            name="provider"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value)}
+            aria-describedby="key-help"
+          >
             {Object.entries(PROVIDERS).map(([group, names]) => (
               <optgroup key={group} label={group}>
                 {Object.entries(names).map(([id, name]) => (
@@ -35,6 +47,12 @@ export default function Keys({ act, keys, refresh }) {
             ))}
           </select>
         </label>
+        <p id="key-help" aria-live="polite">
+          {does} {note}{" "}
+          <a href={link} target="_blank" rel="noopener noreferrer">
+            Get your {providerName(provider)} key
+          </a>
+        </p>
         <label>
           API key
           <input required type="password" name="key" autoComplete="off" />

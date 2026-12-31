@@ -137,7 +137,8 @@ The following paths omit the proxy's `/api` prefix.
 - Configure `OPENCLAY_GOOGLE_CLIENT_ID` and `OPENCLAY_GOOGLE_CLIENT_SECRET`.
   Register `https://app.example.org/api/v1/auth/google/callback` with Google
   using your own host. Navigate to `GET /v1/auth/google` to begin. Accounts
-  outside Gmail and Google Workspace should use the email flow.
+  outside Gmail and Google Workspace should use the email flow. The sign-in page
+  offers Google only when both are set, which it reads from `GET /v1/auth/options`.
 - Configure `OPENCLAY_SMTP_HOST`, `OPENCLAY_SMTP_PORT` (implicit TLS, default 465),
   `OPENCLAY_SMTP_FROM`, `OPENCLAY_SMTP_USER` and `OPENCLAY_SMTP_PASSWORD`.
   Send `{"email":"person@example.org"}` to `POST /v1/auth/magic-link` for a

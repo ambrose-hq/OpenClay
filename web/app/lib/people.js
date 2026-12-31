@@ -201,8 +201,12 @@ export function titleProblem(title) {
 
 /** A free column name for a job title. "" while there is nothing to go by. */
 export function titleName(title, table) {
-  const base = columnName(title.normalize("NFD").replace(/\p{M}/gu, ""));
-  return base && freeName(base.toLowerCase(), table);
+  const base = columnName(title.normalize("NFD").replace(/\p{M}/gu, ""))
+    .split("_")
+    // Words typed in capitals, such as CEO, stay that way.
+    .map((word) => (/^[A-Z][A-Z0-9]+$/.test(word) ? word : word.toLowerCase()))
+    .join("_");
+  return base && freeName(base, table);
 }
 
 export const personColumn = ({ title, name, input_field, checker }) => ({

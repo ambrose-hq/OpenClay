@@ -114,6 +114,17 @@ def test_discovery_and_registration(browser):
     )
 
 
+@pytest.mark.parametrize("ready", [True, False])
+def test_connecting_offers_google_only_when_set_up(browser, monkeypatch, ready):
+    monkeypatch.setenv("OPENCLAY_GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("OPENCLAY_GOOGLE_CLIENT_SECRET", "test-secret" if ready else "")
+    params = authorization(register(browser))
+    browser.cookies.clear()
+    text = browser.get("/authorize", params=params).text
+    assert ("Google" in text) == ("/auth/google" in text) == ready
+    assert 'href="/sign-in"' in text and "Continue</a>" in text
+
+
 def test_request_and_consent_validation(browser):
     params = authorization(register(browser))
     for bad in (

@@ -16,7 +16,7 @@ workspace's tables, runs, keys and results.
 
 ### 1. Get an access key
 
-An owner signs in at `https://app.<domain>/sign-in` (Google or an emailed link),
+An owner signs in at `https://app.<domain>/sign-in` (an emailed link, or Google if it is set up),
 then creates a key in the account menu. Or, with a signed-in session, use the API:
 
 ```sh

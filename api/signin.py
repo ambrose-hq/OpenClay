@@ -364,12 +364,20 @@ def switch(
     return start_session(db, response, db.get(User, uid), membership)
 
 
+def google_ready():
+    return all(
+        os.getenv("OPENCLAY_GOOGLE_CLIENT_" + part) for part in ("ID", "SECRET")
+    )
+
+
 def google_config():
-    client = os.getenv("OPENCLAY_GOOGLE_CLIENT_ID")
-    secret = os.getenv("OPENCLAY_GOOGLE_CLIENT_SECRET")
-    if not client or not secret:
+    if not google_ready():
         raise HTTPException(503, "Google sign-in unavailable")
-    return client, secret, origin() + "/api/v1/auth/google/callback"
+    return (
+        os.environ["OPENCLAY_GOOGLE_CLIENT_ID"],
+        os.environ["OPENCLAY_GOOGLE_CLIENT_SECRET"],
+        origin() + "/api/v1/auth/google/callback",
+    )
 
 
 def pkce(verifier):
@@ -380,8 +388,19 @@ def pkce(verifier):
     )
 
 
+class SignInOptions(BaseModel):
+    google: bool
+
+
+@router.get("/auth/options", response_model=SignInOptions)
+def sign_in_options():
+    return {"google": google_ready()}
+
+
 @router.get("/auth/google")
 def google():
+    if not google_ready():
+        return RedirectResponse(origin() + "/sign-in#no-google", 303)
     client, _, callback = google_config()
     verifier = secrets.token_urlsafe(48)
     params = urlencode(

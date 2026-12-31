@@ -4,6 +4,7 @@ export const domainOf = (email) => email.trim().split("@").pop().toLowerCase();
 const PROBLEMS = {
   "invite-only":
     "Open Prospect is invite-only. Ask your contact for an invitation.",
+  "no-google": "Google sign-in is not set up here. Use an email link instead.",
   "company-only":
     "Your workspace needs your company login. Enter your work email and choose “Use your company login”.",
   "no-company":
