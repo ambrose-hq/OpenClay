@@ -32,12 +32,13 @@ POLITE = (
     r"|(i|we)( would| d)? (want|wish|like)( you)? to|(can|could|would|will) you"
     r"|how (do|can) i)"
 )
+WHO = "(me|us|my (email|email address|address|name))"
 STOP = re.compile(
     r"((hi|hello|hey|dear) ((?!(dont|never|not|cannot) )\w+ )??)?"
     rf"({POLITE} )*"
-    r"(stop|unsubscribe|opt (me |us )?out|remove (me|us)|take (me|us) off"
+    rf"(stop|unsubscribe|opt (me |us )?out|remove {WHO}|take {WHO} off"
     r"|no more (emails|messages)|(do not|don t|dont) (email|contact|message|write))"
-    r"( (me|us|again|anymore|please|pls|now|thanks|thank you|immediately"
+    r"( (me|us|it|stop|again|anymore|please|pls|now|thanks|thank you|immediately"
     r"|emailing|contacting|messaging|mailing|writing|sending"
     r"|to|from|off|of|in|the|these|those|this|your|any|all|more|further|future"
     r"|(this|your|any) (email|message)|emails|messages|mails|lists?))*"
