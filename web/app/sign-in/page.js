@@ -8,9 +8,14 @@ export default function SignIn() {
   const [email, setEmail] = useState("");
   const [state, setState] = useState("idle");
   const [error, setError] = useState("");
+  const [google, setGoogle] = useState(false);
 
   useEffect(() => {
     setError(problem(window.location.hash));
+    // One build serves every server, so ask this one. No answer means no Google.
+    call("/auth/options")
+      .then((options) => setGoogle(options.google === true))
+      .catch(() => {});
   }, []);
 
   // Only the domain is sent, so the address stays out of web server logs.
@@ -44,9 +49,6 @@ export default function SignIn() {
         </p>
       ) : (
         <>
-          <a className="button" href="/api/v1/auth/google">
-            Continue with Google
-          </a>
           <form onSubmit={send}>
             <label>
               Work email
@@ -70,6 +72,14 @@ export default function SignIn() {
         </>
       )}
       {error && <p role="alert">{error}</p>}
+      {/* Last on the page, so nothing moves when it appears. */}
+      {google && state !== "sent" && (
+        <div>
+          <a className="button" href="/api/v1/auth/google">
+            Continue with Google
+          </a>
+        </div>
+      )}
     </main>
   );
 }
