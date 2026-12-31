@@ -539,6 +539,15 @@ def check_quote(spec, value, quote, meter, subject, url, site, step="checker"):
         "Use false when the quote is about another company, a subsidiary, a branch or a legal "
         "entity in one country, when it leaves out part of the answer, or when it only hints at it. "
         "Dates up to and including today are in the past. "
+        "For a question about who holds a role now, it is enough that the quote gives the person "
+        "that role, or says that they were appointed or returned to it, with no date or a date "
+        "within the past year. Assume that they still hold it unless the quote says otherwise, "
+        "with a word such as then, former, interim until or outgoing. "
+        "An appointment dated earlier is not enough by itself. "
+        "Use false when the answer is a person whose name is not written in the quote, even when "
+        "you know who is meant. "
+        "A figure for the subject under its legal name is about the whole company, unless the "
+        "quote or the name limits it to one country, unit or branch. "
         + SAME_NAME
         + "Use false when the quote describes a business that does not match subject_site. "
         + (NAMED if spec.get("values") else "")
