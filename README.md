@@ -401,8 +401,8 @@ people get each one, mixed evenly over the mailboxes, with the same follow-ups. 
 `GET /v1/tables/{id}/campaigns` has the results of each approved batch: people sent to, replied,
 bounced and unsubscribed, for each version. The worker looks for replies every 30 minutes, for
 30 days after the last email of a thread. It reads who a message is from, its subject and what it
-answers. It reads the text only of replies to your emails, to see whether they ask to stop, and of a mail
-server's failure notices. None of it is saved. Automatic replies don't count. When it finds a reply or
+answers. It reads the text only of messages from people you emailed or in answer to your emails, to see
+whether they ask to stop, and of a mail server's failure notices. None of it is saved. Automatic replies don't count. When it finds a reply or
 a bounce, it cancels what is still queued to that person. `replies_visible` is false when a
 mailbox has no `imap_host` or was disconnected.
 
