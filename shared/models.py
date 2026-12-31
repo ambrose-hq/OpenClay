@@ -834,6 +834,8 @@ class Mailbox(WorkspaceOwned, Base):
     postal_address: Mapped[str]
     daily_limit: Mapped[int]
     imap_host: Mapped[str | None]
+    # How people opt out of its emails: with a link, or by replying "stop".
+    opt_out: Mapped[str] = mapped_column(server_default="link")
     next_send: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -849,6 +851,7 @@ class Mailbox(WorkspaceOwned, Base):
         ),
         CheckConstraint("port IN (465, 587)"),
         CheckConstraint("daily_limit BETWEEN 1 AND 200"),
+        CheckConstraint("opt_out = 'link' OR (opt_out = 'reply' AND imap_host IS NOT NULL)"),
     )
 
 
@@ -878,7 +881,7 @@ class Email(WorkspaceOwned, Base):
     address: Mapped[str]
     subject: Mapped[str]
     body: Mapped[str]
-    unsubscribe_url: Mapped[str]
+    unsubscribe_url: Mapped[str]  # Empty when people opt out by replying "stop".
     status: Mapped[str]
     reason: Mapped[str | None]
     attempts: Mapped[int] = mapped_column(server_default="0")

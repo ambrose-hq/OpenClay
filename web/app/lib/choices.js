@@ -97,7 +97,15 @@ function nothing({ only, run_if }) {
  * `columns` counts the table's columns.
  */
 export function priceText(
-  { rows, cells, estimated_cost, unpriced_cells, memory_hits, rough },
+  {
+    rows,
+    cells,
+    estimated_cost,
+    highest_cost,
+    unpriced_cells,
+    memory_hits,
+    rough,
+  },
   { selection = {}, budget, each, missing = [], columns },
 ) {
   if (!rows) return ["Nothing to run. " + nothing(selection)];
@@ -126,6 +134,8 @@ export function priceText(
     : `${rough ? "Roughly" : "About"} ${shown}`;
   return [
     `${amount} for ${count(rows, "row")}, with ${count(cells, "cell")} to check.`,
+    Number(highest_cost) > cost &&
+      `It can reach ${money(Number(highest_cost))}. When the first service has no answer for a cell, the run asks the next one.`,
     cost > 0 && none,
     rough &&
       "This is a guess from your set prices, because this run uses an AI model that has not been paid for here before. The real cost can be higher.",

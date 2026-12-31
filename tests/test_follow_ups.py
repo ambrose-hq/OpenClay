@@ -18,6 +18,7 @@ from test_email import (  # noqa: F401
     states,
 )
 
+from shared.inbox import WHOLE
 from shared.models import Email, Workspace
 from worker.emails import REPLIED, WAITING, send_one
 
@@ -40,14 +41,18 @@ class FakeInbox:
 
     def __init__(self):
         self.folders = [b'(\\HasNoChildren) "." INBOX', b'(\\Sent) "." Sent']
-        self.mail, self.refuse, self.log = {}, None, []
+        self.mail, self.refuse, self.lose, self.log = {}, None, None, []
 
     def arrives(self, moment, sender, folder="INBOX", body="", **headers):
         day = moment.astimezone(UTC).strftime("%d-%b-%Y %H:%M:%S +0000")
         lines = {"From": sender} | {k.replace("_", "-"): v for k, v in headers.items()}
         raw = "".join(f"{k}: {v}\r\n" for k, v in lines.items()) + "\r\n" + body
-        self.mail.setdefault(folder, []).append(
-            (f'1 (INTERNALDATE "{day}" BODY[HEADER] {{9}}'.encode(), raw.encode())
+        mail = self.mail.setdefault(folder, [])
+        mail.append(
+            (
+                f'{len(mail) + 1} (INTERNALDATE "{day}" BODY[HEADER] {{9}}'.encode(),
+                raw.encode(),
+            )
         )
 
 
@@ -84,7 +89,11 @@ def inbox(monkeypatch, server):  # noqa: F811
 
         def fetch(self, ids, what):
             assert "PEEK" in what
-            return "OK", [x for m in fake.mail[self.name] for x in (m, b")")]
+            fake.log.append((ids, what))
+            if fake.lose and what == WHOLE:
+                raise fake.lose
+            chosen = [fake.mail[self.name][int(i) - 1] for i in ids.split(",")]
+            return "OK", [x for m in chosen for x in (m, b")")]
 
         def shutdown(self):
             fake.log.append("closed")

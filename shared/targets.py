@@ -13,7 +13,7 @@ from shared.credentials import READERS, SEARCHERS
 from shared.formulas import formula_value
 from shared.models import ProviderKey, ResponseCache
 from shared.provider_runtime import ProviderError
-from shared.providers import usable_sources
+from shared.providers import FINDERS, usable_finders, usable_sources
 
 
 def thresholds(formula, params):
@@ -146,43 +146,62 @@ class ResearchPrices:
     def model_cost(self, provider, model):
         return self.model_rates[provider]
 
-    def estimate(self, sources):
+    def estimate(self, specs):
+        """What it probably costs, or None when a price is unknown."""
+        amounts = self.span(specs)
+        return amounts and amounts[0]
+
+    def span(self, specs):
+        """What it probably costs, and the most if no service but the last has an answer.
+
+        A run stops at the first service that answers, so the first one is the likely price.
+        """
+        likely = highest = Decimal(0)
         if self.meter.test_mode:
-            return Decimal(0)
-        total = Decimal(0)
+            return likely, highest
         try:
-            for spec in sources:
+            for spec in specs:
+                always = Decimal(0)
                 if spec.get("checker"):
                     checker = spec.get("checker_provider", spec["provider"])
-                    total += self.model_cost(
+                    always += self.model_cost(
                         checker, spec.get("checker_model", spec.get("model"))
                     ) * len(spec.get("answers", [None]))
-                sources = spec.get("waterfall", [spec["source"]])
-                for source in usable_sources(sources, self.saved, False):
-                    if source == "web":
-                        if self.search_cost is None:
-                            return None
-                        total += self.search_cost + self.model_cost(
-                            spec["provider"], spec.get("model")
+                if spec["source"] == "contacts":
+                    always += options_price(spec, self.meter)
+                    steps = [
+                        self.meter.price(FINDERS[provider]) * spec["limit"]
+                        for provider in usable_finders(
+                            spec["providers"], self.saved, False
                         )
-                        # Backup readers count only once this workspace has used them.
-                        total += sum(self.model_rates.get(r, 0) for r in READERS)
-                    elif source == "contacts":
-                        for provider in spec["providers"]:
-                            key = "contacts" if provider == "hunter" else "contact"
-                            total += (
-                                self.meter.price(f"{provider}.{key}") * spec["limit"]
-                            )
-                        total += options_price(spec, self.meter)
-                    elif source == "ai":
-                        total += self.model_cost(spec["provider"], spec.get("model"))
-                    elif source == "http":
-                        total += Decimal(spec["cost"])
-                    elif source not in ("input", "calculated", "answer", "lookup"):
-                        total += self.meter.price(source)
+                    ]
+                else:
+                    sources = spec.get("waterfall", [spec["source"]])
+                    steps = [
+                        self.step(spec, source)
+                        for source in usable_sources(sources, self.saved, False)
+                    ]
+                likely += always + steps[0]
+                highest += always + sum(steps)
         except (KeyError, ProviderError):
             return None
-        return total
+        return likely, highest
+
+    def step(self, spec, source):
+        if source == "web":
+            if self.search_cost is None:
+                raise ProviderError("Unknown search price")
+            cost = self.model_cost(spec["provider"], spec.get("model"))
+            # Backup readers count only once this workspace has used them.
+            readers = sum(self.model_rates.get(r, 0) for r in READERS)
+            return self.search_cost + cost + readers
+        if source == "ai":
+            return self.model_cost(spec["provider"], spec.get("model"))
+        if source == "http":
+            return Decimal(spec["cost"])
+        if source in ("input", "calculated", "answer", "lookup"):
+            return Decimal(0)
+        return self.meter.price(source)
 
 
 class RunPrices(ResearchPrices):
@@ -219,9 +238,9 @@ class RunPrices(ResearchPrices):
     def cell(self, spec):
         if spec.get("type") == "reasoning":
             if "prompt" not in spec:
-                return Decimal(0)
+                return Decimal(0), Decimal(0)
             spec = {**spec, "source": "ai"}
-        return self.estimate([spec])
+        return self.span([spec])
 
 
 def row_price(missing, specs, prices, criterion):

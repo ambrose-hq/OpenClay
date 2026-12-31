@@ -73,6 +73,7 @@ def test_uses_named_contact_and_only_shares_role_changes(client, db, monkeypatch
             },
         )
 
+    fake(db, "hunter", None)
     transport = fake(db, "apollo", lookup).transport
     monkeypatch.setattr(
         Providers,

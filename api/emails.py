@@ -100,6 +100,8 @@ class MailboxSettings(BaseModel):
     daily_limit: int = Field(40, ge=1, le=200)
     # Where replies arrive, read over TLS on port 993. Follow-ups need it.
     imap_host: Host | None = None
+    # How people opt out: with a link in the email, or by replying "stop" to it.
+    opt_out: Literal["link", "reply"] = "link"
 
 
 class NewMailbox(MailboxSettings):
@@ -116,6 +118,7 @@ class MailboxInfo(BaseModel):
     postal_address: str
     daily_limit: int
     imap_host: str | None
+    opt_out: Literal["link", "reply"]
     error: str | None
 
 
@@ -178,6 +181,10 @@ def save(body, db, choose):
         fields["imap_host"] = body.imap_host.lower()
     elif fields["host"] == "smtp.gmail.com":
         fields["imap_host"] = "imap.gmail.com"
+    if body.opt_out == "reply" and not fields["imap_host"]:
+        raise HTTPException(
+            422, "Add your incoming mail server first, so that a “stop” is seen"
+        )
     try:
         resolve(fields["host"])
         if fields["imap_host"]:
@@ -221,6 +228,13 @@ def save(body, db, choose):
             db,
             "The sender changed after approval",
             Email.from_address == row.from_address,
+        )
+    elif not fields["imap_host"]:
+        cancel(
+            db,
+            "Nobody would see a “stop” in reply",
+            Email.from_address == row.from_address,
+            Email.unsubscribe_url == "",
         )
     for key, value in fields.items():
         setattr(row, key, value)
@@ -269,7 +283,9 @@ def try_mailbox(db, row):
         "password": decrypt(row),
         "from_address": row.from_address,
     }
-    link = unsubscribe_link(origin(), workspace_id(db), row.from_address)
+    link = ""
+    if row.opt_out == "link":
+        link = unsubscribe_link(origin(), workspace_id(db), row.from_address)
     message = build(
         row.from_name,
         row.from_address,
@@ -362,6 +378,7 @@ class RenderedEmail(BaseModel):
     subject: str
     body: str
     follow_ups: list[RenderedFollowUp]
+    opt_out: Literal["link", "reply"]
     # The columns whose answers it uses although they are out of date.
     outdated: list[str]
 
@@ -550,7 +567,7 @@ def render(db, table, boxes, body):
             return "A value contains characters that are not plain text"
         if len(subject) > 300 or any(len(message) > 20000 for message in messages):
             return "The email is too long"
-        end = footer(box.postal_address, LINK)
+        end = footer(box.postal_address, LINK if box.opt_out == "link" else "")
         emails.append(
             {
                 "row_id": row.id,
@@ -564,6 +581,7 @@ def render(db, table, boxes, body):
                     {"wait_days": follow_up.wait_days, "body": message + end}
                     for follow_up, message in zip(body.follow_ups, messages[1:])
                 ],
+                "opt_out": box.opt_out,
                 "outdated": [
                     label[i] for i in old.get(row.id, []) if label[i] in used
                 ],
@@ -618,7 +636,10 @@ def send_emails(table_id: int, body: ApprovedEmails, db: Database) -> dict:
     db.flush()
     first_emails, following, count = [], [], 0
     for item in result["emails"]:
-        link = LINK if test_mode else unsubscribe_link(origin(), wid, item["to"])
+        linked = item["opt_out"] == "link"
+        link = LINK if linked else ""
+        if linked and not test_mode:
+            link = unsubscribe_link(origin(), wid, item["to"])
         steps = [{"wait_days": None, "body": item["body"]}, *item["follow_ups"]]
         for step, part in enumerate(steps):
             text = body.versions[item["version"] == "B"]
@@ -631,8 +652,10 @@ def send_emails(table_id: int, body: ApprovedEmails, db: Database) -> dict:
                 test_mode=test_mode,
                 address=item["to"],
                 subject="Re: " + item["subject"] if again else item["subject"],
-                # The link is always the last thing in the body.
-                body=part["body"].rsplit(LINK, 1)[0] + link + "\n",
+                # A link is always the last thing in the body.
+                body=part["body"].rsplit(LINK, 1)[0] + link + "\n"
+                if linked
+                else part["body"],
                 unsubscribe_url=link,
                 status="sent" if test_mode else "queued",
                 attempted_at=now,

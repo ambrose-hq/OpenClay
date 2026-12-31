@@ -111,8 +111,10 @@ def test_waterfall_skips_providers_without_a_key_or_price(client, db, monkeypatc
     assert seen == ["pdl"]
 
 
-@pytest.mark.parametrize("saved,expected", [((), "0.001"), (("pdl",), "0.051")])
-def test_the_estimate_skips_what_the_run_skips(client, db, monkeypatch, saved, expected):
+@pytest.mark.parametrize(
+    "saved,likely,highest", [((), "0.001", "0.001"), (("pdl",), "0.05", "0.051")]
+)
+def test_the_estimate_follows_the_run(client, db, monkeypatch, saved, likely, highest):
     from datetime import UTC, datetime
 
     from shared.models import ResponseCache
@@ -134,4 +136,6 @@ def test_the_estimate_skips_what_the_run_skips(client, db, monkeypatch, saved, e
     t = imported(client)
     assert column(client, t, waterfall=["pdl", "web"], model="demo").is_success
     estimate = client.post(f"/v1/tables/{t}/runs/estimate", json={}).json()
-    assert Decimal(estimate["estimated_cost"]) == Decimal(expected) * estimate["rows"]
+    # The run stops at the first service that answers. The rest may never be needed.
+    assert Decimal(estimate["estimated_cost"]) == Decimal(likely) * estimate["rows"]
+    assert Decimal(estimate["highest_cost"]) == Decimal(highest) * estimate["rows"]

@@ -246,6 +246,7 @@ def test_mailbox_is_owner_only_and_hides_the_password(client, db, teams):
     assert saved.json() == {k: v for k, v in MAILBOX.items() if k != "password"} | {
         "daily_limit": 40,
         "imap_host": None,
+        "opt_out": "link",
         "error": None,
     }
     assert PASSWORD not in saved.text + client.get("/v1/mailbox").text

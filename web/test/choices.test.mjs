@@ -169,6 +169,16 @@ test("a price is always about, and counts cells to check", () => {
   );
 });
 
+test("says how high the price can go when several services may be asked", () => {
+  const text = say({ estimated_cost: "0.05", highest_cost: "0.08" }).join(" ");
+  assert.match(text, /^About \$0\.05 for .*It can reach \$0\.08\./);
+  for (const highest_cost of ["0.05", "0.0500", null, undefined])
+    assert.doesNotMatch(
+      say({ estimated_cost: "0.05", highest_cost }).join(" "),
+      /can reach/,
+    );
+});
+
 test("a rough price says why it is rough", () => {
   const [price, why] = say({ rough: true });
   assert.match(price, /^Roughly \$0\.42 for 10 rows/);

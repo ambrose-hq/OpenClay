@@ -464,18 +464,32 @@ COMPANY_URLS = {
 }
 
 
+FINDERS = {"hunter": "hunter.contacts", "apollo": "apollo.contact"}
+
+
+def priced(key):
+    try:
+        price(key)
+    except ProviderError:
+        return False
+    return True
+
+
 def usable_sources(sources, saved, test_mode):
     """Skip waterfall steps with no saved key or no price, unless that leaves nothing."""
     if len(sources) == 1 or test_mode:
         return sources
-    usable = []
-    for source in sources:
-        if source in COMPANY_URLS:
-            try:
-                price(source)
-            except ProviderError:
-                continue
-            if source not in saved:
-                continue
-        usable.append(source)
+    usable = [
+        source
+        for source in sources
+        if source not in COMPANY_URLS or (source in saved and priced(source))
+    ]
     return usable or sources
+
+
+def usable_finders(providers, saved, test_mode):
+    """The same for the services that find people."""
+    if len(providers) == 1 or test_mode:
+        return providers
+    usable = [p for p in providers if p in saved and priced(FINDERS[p])]
+    return usable or providers

@@ -98,7 +98,7 @@ function Campaign({ campaign: c }) {
           {!c.replies_visible
             ? "To see replies and bounces, a workspace owner can add the incoming mail server under Mailboxes."
             : c.replies_checked_at && c.versions.some((v) => v.sent)
-              ? `Replies up to ${when(c.replies_checked_at)}. We look every half hour. Automatic replies don’t count.`
+              ? `Replies up to ${when(c.replies_checked_at)}. We look every half hour. Automatic replies don’t count, and a “stop” counts as unsubscribed.`
               : "We look for replies every half hour, starting after the first email."}
         </p>
       )}

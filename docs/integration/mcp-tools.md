@@ -15,7 +15,7 @@ it can only use stored facts and formulas.
 | `list_views` | `table_id`, optional `limit`, `offset` | [Saved filters and sort orders](table-views.md) |
 | `save_view` | `table_id`, `name`, optional `filters`, `sort`, `view_id` to replace | Saved view and ID |
 | `delete_view` | `table_id`, `view_id` | Removes only the view |
-| `estimate_run` | `table_id` and optional selection below | Rows, cells, memory hits, unpriced cells and estimated cost |
+| `estimate_run` | `table_id` and optional selection below | Rows, cells, memory hits, unpriced cells, estimated cost and the highest it can reach |
 | `run` | `table_id`, `budget`, `cell_budget` and the same selection | Run ID, status and spend |
 | `import_crm` | `provider` (`hubspot` or `salesforce`), optional `name` to start or `table_id` to refresh | Table ID and totals across all batches |
 | `list_column_groups` | optional `limit`, `offset` | Saved groups, columns and required input fields |

@@ -349,7 +349,7 @@ Replacing or deleting a webhook discards its pending notifications.
 
 The **Email** tab does everything below in the app. An owner connects up to 20 mailboxes
 in a browser session with `POST /v1/mailboxes`. Set `OPENCLAY_ORIGIN` to the public HTTPS web origin first,
-because every email contains an unsubscribe link to it.
+because an unsubscribe link leads to it.
 
 ```json
 {"host":"smtp.gmail.com","port":465,"username":"you@example.com","password":"your app password",
@@ -361,6 +361,8 @@ Use port 465 (TLS) or 587 (STARTTLS is required). The server must be public.
 Omit `password` later to keep the saved one for the same server and username.
 `imap_host` is where replies arrive, read over TLS on port 993 with the same username
 and password. Follow-ups and results need it, and Gmail's is filled in for you.
+`opt_out` is `link` (the default) or `reply`, which ends each email with 'Reply "stop"' and no
+link. It needs `imap_host`. Emails already approved keep their wording.
 Change, remove or list mailboxes at `/v1/mailboxes`. `/v1/mailbox` is the first one.
 `POST /v1/mailboxes/{id}/test` sends a test email to the from address only, then checks that
 the incoming mail server can be opened.
@@ -398,8 +400,9 @@ people get each one, mixed evenly over the mailboxes, with the same follow-ups. 
 
 `GET /v1/tables/{id}/campaigns` has the results of each approved batch: people sent to, replied,
 bounced and unsubscribed, for each version. The worker looks for replies every 30 minutes, for
-30 days after an email. It reads who a message is from and what it answers, and the
-text only of a mail server's failure notices. Automatic replies don't count. When it finds a reply or
+30 days after the last email of a thread. It reads who a message is from, its subject and what it
+answers. It reads the text only of replies to your emails, to see whether they ask to stop, and of a mail
+server's failure notices. None of it is saved. Automatic replies don't count. When it finds a reply or
 a bounce, it cancels what is still queued to that person. `replies_visible` is false when a
 mailbox has no `imap_host` or was disconnected.
 
@@ -408,6 +411,10 @@ within the limit for any 24 hours. Temporary refusals are tried up to four times
 `unknown` means the connection was lost after the email may have been accepted. It is
 never sent again. If the server refuses the sign-in, the queue waits and the mailbox
 shows an `error` until the owner saves or tests it successfully.
+
+A reply that begins with a line like "stop", "please unsubscribe" or "remove me from your list" is an
+opt-out, whichever way the email offered. It counts as unsubscribed and not as a reply. Other wordings
+count as a reply, so read your replies too.
 
 Opt-outs cover the whole workspace. Manage them at `/v1/opt-outs`. Only an owner's
 browser session can remove one. When someone
