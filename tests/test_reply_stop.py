@@ -1,5 +1,6 @@
 """Opting out by replying "stop", in place of a link."""
 
+import time
 from datetime import timedelta
 
 import pytest
@@ -54,6 +55,19 @@ def sent(client, db, clock, *addresses, opt_out="reply", **changes):  # noqa: F8
         "Please don't email me again",
         "> Reply \"stop\"\r\n\r\nstop",
         "Stop\r\n\r\nOn Tue, Zo wrote:\r\n> Are you free?",
+        "Hey stop",
+        "Hi please stop",
+        "Hi Bob please stop",
+        "Stop sending me these emails",
+        "Please unsubscribe me from this list",
+        "Unsubscribe me from your mailing list, thank you",
+        "Not interested, please stop",
+        "I'm not interested. Please stop.",
+        "No thanks\r\n\r\nPlease take me off your list",
+        "I want to unsubscribe",
+        "I'd like you to stop emailing us",
+        "How do I unsubscribe from these emails?",
+        "Please stop emailing me. I already told you twice.",
     ],
 )
 def test_these_ask_to_stop(text):
@@ -65,6 +79,15 @@ def test_these_ask_to_stop(text):
     [
         "",
         "Stop by our office on Tuesday",
+        "Hi Bob, stop by our office on Friday",
+        "Would you stop by on Friday?",
+        "Hey dont stop",
+        "Hey don't stop",
+        "Not interested",
+        "No thanks, but ask my colleague",
+        "Please don't email me, email my colleague",
+        "Stop the emails to our Berlin office",
+        "No. We never stop looking",
         "Don't stop, I like these",
         "Hi, don't stop",
         "We had to stop\r\nstop",
@@ -76,6 +99,13 @@ def test_these_ask_to_stop(text):
 )
 def test_these_do_not(text):
     assert not asks_to_stop(("Subject: Re: Hello\r\n\r\n" + text).encode())
+
+
+def test_a_long_line_is_read_quickly():
+    line = "hi " + "please no thanks any more this email " * 1000 + "x"
+    started = time.monotonic()
+    assert not asks_to_stop(f"Subject: x\r\n\r\n{line}\r\nstop {line}".encode())
+    assert time.monotonic() - started < 1
 
 
 def test_a_reply_in_html_only_is_understood():

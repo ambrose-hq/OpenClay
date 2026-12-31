@@ -24,15 +24,27 @@ NOTICES = 'OR FROM "mailer-daemon" FROM "postmaster"'
 WHOLE = "(INTERNALDATE BODY.PEEK[]<0.50000>)"
 ACTION = re.compile(r"^Action:\s*(\w+)", re.IGNORECASE | re.MULTILINE)
 ADDRESS = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+")
-# A whole line that asks for no more emails, in lower case and without punctuation.
-STOP = re.compile(
-    r"(please |pls )?(stop|unsubscribe|opt out|remove me|take me off|no more emails"
-    r"|(do not|don t|dont) (email|contact|message) me( again| anymore)?)"
-    r"( me| emailing me| contacting me| messaging me| sending me emails| these emails"
-    r"| sending these emails| (from )?(your|this|the) (mailing )?list)?"
-    r"( please| now| thanks| thank you)*"
+# A line that only asks for no more emails, in lower case and without punctuation.
+# One "stop" too many is the safer mistake, because an owner can take it back.
+POLITE = (
+    r"(please|pls|kindly|just|no|thanks|thank you|sorry"
+    r"|((i am|i m|im|we are|we re) )?not interested"
+    r"|(i|we)( would| d)? (want|wish|like)( you)? to|(can|could|would|will) you"
+    r"|how (do|can) i)"
 )
+STOP = re.compile(
+    r"((hi|hello|hey|dear) ((?!(dont|never|not|cannot) )\w+ )??)?"
+    rf"({POLITE} )*"
+    r"(stop|unsubscribe|opt (me |us )?out|remove (me|us)|take (me|us) off"
+    r"|no more (emails|messages)|(do not|don t|dont) (email|contact|message|write))"
+    r"( (me|us|again|anymore|please|pls|now|thanks|thank you|immediately"
+    r"|emailing|contacting|messaging|mailing|writing|sending"
+    r"|to|from|off|of|in|the|these|those|this|your|any|all|more|further|future"
+    r"|(this|your|any) (email|message)|emails|messages|mails|lists?))*"
+)
+ONLY_POLITE = re.compile(rf"{POLITE}( {POLITE})*")
 GREETING = re.compile(r"(hi|hello|hey|dear)\b[^,!.:]{0,30}([,!.:]\s*|$)", re.IGNORECASE)
+SENTENCE = re.compile(r"[.!?]\s")
 BREAKS = {"br", "p", "div", "li", "tr", "blockquote"}
 # The newest messages and notices read in one folder, and how many are asked for at once.
 MOST, MOST_NOTICES, BATCH = 5000, 500, 500
@@ -125,13 +137,15 @@ def since_day(moment):
 def answered(login, address, since, message_ids):
     """Whether the person wrote, or anything answered these emails, since then."""
     since -= SLACK
+    # One question each: joined with OR, Gmail needs over 30 seconds in a large mailbox.
     wanted = [f"FROM {quoted(address)}"]
     wanted += [f"HEADER {quoted('In-Reply-To')} {quoted(i)}" for i in message_ids]
     wanted += [f"HEADER References {quoted(i)}" for i in message_ids[:1]]
-    query = "OR " * (len(wanted) - 1) + " ".join(wanted)
     recent = since_day(since)
     searches = [
-        (f"{recent} {query}", HEADERS, MOST, lambda i: is_answer(i, *known)),
+        (f"{recent} {query}", HEADERS, MOST, lambda i: is_answer(i, *known))
+        for query in wanted
+    ] + [
         (
             f"{recent} {NOTICES} TEXT {quoted(address)}",
             WHOLE,
@@ -235,8 +249,12 @@ class Words(HTMLParser):
             self.text += " ".join(data.split("\n"))
 
 
+def plain(line):
+    return " ".join(re.findall(r"[^\W_]+", line.lower()))
+
+
 def says_stop(line):
-    return bool(STOP.fullmatch(" ".join(re.findall(r"[^\W_]+", line.lower()))))
+    return bool(STOP.fullmatch(plain(line)))
 
 
 def asks_to_stop(raw):
@@ -253,8 +271,11 @@ def asks_to_stop(raw):
         line = line.strip()
         if line.startswith(">"):  # Our own words, quoted.
             continue
-        if line := GREETING.sub("", line, count=1) if GREETING.match(line) else line:
-            return says_stop(line)
+        if says_stop(line):
+            return True
+        line = GREETING.sub("", line, count=1) if GREETING.match(line) else line
+        if line and not ONLY_POLITE.fullmatch(plain(line)):
+            return says_stop(line) or says_stop(SENTENCE.split(line)[0])
     return False
 
 

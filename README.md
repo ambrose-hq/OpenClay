@@ -412,9 +412,9 @@ within the limit for any 24 hours. Temporary refusals are tried up to four times
 never sent again. If the server refuses the sign-in, the queue waits and the mailbox
 shows an `error` until the owner saves or tests it successfully.
 
-A reply that begins with a line like "stop", "please unsubscribe" or "remove me from your list" is an
+A reply that begins with "stop", "not interested, please stop", "unsubscribe me from this list" or similar is an
 opt-out, whichever way the email offered. It counts as unsubscribed and not as a reply. Other wordings
-count as a reply, so read your replies too.
+count as a reply, so read your replies too. Replies are no longer checked once their mailbox is disconnected.
 
 Opt-outs cover the whole workspace. Manage them at `/v1/opt-outs`. Only an owner's
 browser session can remove one. When someone

@@ -59,7 +59,10 @@ export default function Mailboxes({ act, mailboxes, changed }) {
             <button
               onClick={() =>
                 confirm(
-                  `Disconnect ${m.from_address}? Emails still waiting to go out from it are cancelled.`,
+                  `Disconnect ${m.from_address}? Emails still waiting to go out from it are cancelled.` +
+                    (m.imap_host
+                      ? " Replies to emails already sent are no longer checked, so add anyone who asks you to stop to “Never email” yourself."
+                      : ""),
                 ) &&
                 act(async () => {
                   await api("/v1/mailboxes/" + m.id, null, "DELETE");
