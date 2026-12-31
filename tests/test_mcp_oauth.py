@@ -284,3 +284,22 @@ def test_consent_cannot_follow_workspace_or_user_change(browser, db):
 def test_oauth_is_disabled_in_local_mode(client):
     assert client.get("/.well-known/oauth-authorization-server").status_code == 404
     assert client.post("/register", json={}).status_code == 404
+
+
+def test_apps_that_nobody_allowed_are_forgotten(browser, db):
+    from datetime import UTC, datetime, timedelta
+
+    from shared.models import OAuthClient
+
+    used, asked, unused = (register(browser) for _ in range(3))
+    grant(browser, used)
+    consent(browser, authorization(asked))  # Someone is still deciding.
+    assert db.get(OAuthClient, used["client_id"]).unused_until is None
+    old = datetime.now(UTC) - timedelta(minutes=1)
+    for app_ in (asked, unused):
+        db.get(OAuthClient, app_["client_id"]).unused_until = old
+    db.flush()
+    new = register(browser)
+    db.expire_all()
+    left = {c["client_id"]: bool(db.get(OAuthClient, c["client_id"])) for c in (used, asked, unused, new)}
+    assert list(left.values()) == [True, True, False, True]

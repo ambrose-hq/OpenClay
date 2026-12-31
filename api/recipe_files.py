@@ -54,6 +54,7 @@ class Entry(BaseModel):
         | CalculatedColumn
     )
     segments: dict[str, Reasoning] = Field(default_factory=dict, max_length=100)
+    hidden: bool = False
 
 
 class Recipe(BaseModel):
@@ -259,6 +260,7 @@ def install(db, table, recipe):
                 recipe_version_hash=version(db, spec),
                 params=body.params,
                 segment_rules=segments,
+                hidden=entry.hidden,
             )
             db.add(column)
             created.append(column)
@@ -307,6 +309,7 @@ def export_recipe(table_id: int, db: Database, auth: Auth):
                     )
                     for r in c.segment_rules
                 },
+                **({"hidden": True} if c.hidden else {}),
             }
         )
     if not entries:

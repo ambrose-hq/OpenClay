@@ -109,3 +109,29 @@ def test_waterfall_skips_providers_without_a_key_or_price(client, db, monkeypatc
     assert column(client, t, waterfall=["apollo", "hunter", "pdl"]).is_success
     assert run(client, db, t)["done"] == 1
     assert seen == ["pdl"]
+
+
+@pytest.mark.parametrize("saved,expected", [((), "0.001"), (("pdl",), "0.051")])
+def test_the_estimate_skips_what_the_run_skips(client, db, monkeypatch, saved, expected):
+    from datetime import UTC, datetime
+
+    from shared.models import ResponseCache
+
+    monkeypatch.setenv("OPENCLAY_PRICES", '{"pdl":0.05,"serper":0.001}')
+    db.add(
+        ResponseCache(
+            model="demo",
+            request_hash="a" * 64,
+            provider="openai",
+            cost=Decimal(0),
+            response=b"",
+            ttl_seconds=60,
+            fetched_at=datetime.now(UTC),
+        )
+    )
+    for provider in ("serper", *saved):
+        fake(db, provider, None)
+    t = imported(client)
+    assert column(client, t, waterfall=["pdl", "web"], model="demo").is_success
+    estimate = client.post(f"/v1/tables/{t}/runs/estimate", json={}).json()
+    assert Decimal(estimate["estimated_cost"]) == Decimal(expected) * estimate["rows"]

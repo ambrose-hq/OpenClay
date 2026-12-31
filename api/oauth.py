@@ -154,6 +154,15 @@ def register(raw: Annotated[bytes, Depends(limited)], db: Database):
         return error("invalid_client_metadata")
     secret = secrets.token_urlsafe(32) if method != "none" else None
     cid = secrets.token_urlsafe(24)
+    forgotten = (
+        select(OAuthClient.id)
+        .where(
+            OAuthClient.unused_until <= func.now(),
+            ~select(OAuthGrant.id).filter_by(client_id=OAuthClient.id).exists(),
+        )
+        .with_for_update(skip_locked=True)
+    )
+    db.execute(delete(OAuthClient).where(OAuthClient.id.in_(forgotten)))
     db.add(
         OAuthClient(
             id=cid,
@@ -162,6 +171,7 @@ def register(raw: Annotated[bytes, Depends(limited)], db: Database):
             method=method,
             refresh="refresh_token" in body.grant_types,
             secret_digest=digest(secret) if secret else None,
+            unused_until=datetime.now(UTC) + timedelta(days=1),
         )
     )
     db.commit()
@@ -319,6 +329,7 @@ def approve(request: Request, db: Database, body: Form):
         db.delete(grant)
     else:
         params["code"] = secrets.token_urlsafe(32)
+        db.get(OAuthClient, grant.client_id).unused_until = None
         grant.consent_digest = None
         grant.code_digest = digest(params["code"])
         grant.expires_at = datetime.now(UTC) + timedelta(minutes=2)

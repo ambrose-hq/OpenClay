@@ -510,6 +510,10 @@ class OAuthClient(Base):
     method: Mapped[str]
     secret_digest: Mapped[str | None]
     refresh: Mapped[bool]
+    # Anyone can register an app. Empty once someone has allowed it.
+    unused_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
 
 
 class OAuthGrant(Base):

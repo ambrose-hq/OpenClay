@@ -148,7 +148,8 @@ The following paths omit the proxy's `/api` prefix.
   delivery failures appear only in the API log.
 - The web client should read the token from `/auth/confirm#token=…`, remove
   the fragment and ask for confirmation before sending `{"token":"…"}` to
-  `POST /v1/auth/confirm`. The link works once. First-time users get their
+  `POST /v1/auth/confirm`. The link works once. Asking for another one does not
+  end it, but using one ends the person's other sign-in links. First-time users get their
   own workspace unless accepting an invitation. Invites preserve existing roles.
 - Sign-up is invite-only. `OPENCLAY_SIGNUP_EMAILS` lists the addresses that may
   create their own workspace, separated by commas. Use `*` to let anyone sign up.
@@ -162,7 +163,10 @@ The following paths omit the proxy's `/api` prefix.
   A website can pass on people who ask for an invitation with `POST /v1/invite-requests`
   and `{"email":"…","wants":"…"}`. They wait on the same page to be approved or
   declined, and are deleted after 12 months. A second request from the same address
-  does not change the first.
+  does not change the first. Each visitor may ask five times in ten minutes. For that,
+  the website must say who is asking: set `OPENCLAY_WEBSITE_TOKEN` to a long random
+  value here, and send it from the website's server as `X-Website-Token`, with the
+  visitor's address in `X-Visitor`. Without it, all visitors count as one.
 - Owners can use `GET /v1/members`, `DELETE /v1/members/{user_id}`,
   `GET /v1/invites` and `POST /v1/invites/cancel` with `{"email":"…"}`. Removing a
   member ends their sessions, access keys and connected agents at once.

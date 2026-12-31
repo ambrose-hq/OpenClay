@@ -435,7 +435,8 @@ def test_a_slow_provider_holds_no_connection(browser, provider, db):  # noqa: F8
     assert held == [(False, 1)] * 3
     assert not limits.waiting[wid] and not limits.returning[wid]
     # Only a few wait at once. The others are asked to try again.
-    limits.waiting[wid] = limits.returning[wid] = limits.EACH_WORKSPACE
+    limits.waiting[wid] = limits.EACH_WORKSPACE
+    limits.returning[wid] = limits.EACH_COMPANY
     try:
         busy = "/sign-in#company-busy"
         assert sign_in(browser, provider, "ann@acme.example") == busy
@@ -455,13 +456,16 @@ def test_strangers_cannot_keep_others_busy(browser, provider, db):  # noqa: F811
     mine = "testclient"  # The address of the test browser.
     try:
         # Returns from a login take nothing away from previews and settings.
-        limits.returning["others"] = limits.EVERYONE
+        limits.returning["others"] = limits.EVERY_COMPANY
         assert sign_in(browser, provider, "ann@acme.example") == busy
         assert browser.put(PATH, headers=owner, json=settings()).is_success
         assert browser.post(PATH + "/verify", headers=owner).status_code != 429
         limits.returning.clear()
+        # A few people from one office can sign in at once.
+        limits.visitors[mine] = 3
+        assert sign_in(browser, provider, "ann@acme.example") == "/"
         # One visitor cannot use up a company's places.
-        assert limits.EACH_VISITOR < limits.EACH_WORKSPACE
+        assert limits.EACH_VISITOR < limits.EACH_COMPANY
         limits.visitors[mine] = limits.EACH_VISITOR
         assert sign_in(browser, provider, "ann@acme.example") == busy
         assert not limits.returning[wid]

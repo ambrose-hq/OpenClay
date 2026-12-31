@@ -13,6 +13,7 @@ from shared.credentials import READERS, SEARCHERS
 from shared.formulas import formula_value
 from shared.models import ProviderKey, ResponseCache
 from shared.provider_runtime import ProviderError
+from shared.providers import usable_sources
 
 
 def thresholds(formula, params):
@@ -138,6 +139,10 @@ class ResearchPrices:
         except ProviderError:
             return None
 
+    @cached_property
+    def saved(self):
+        return set(self.db.scalars(select(ProviderKey.provider)))
+
     def model_cost(self, provider, model):
         return self.model_rates[provider]
 
@@ -152,7 +157,8 @@ class ResearchPrices:
                     total += self.model_cost(
                         checker, spec.get("checker_model", spec.get("model"))
                     ) * len(spec.get("answers", [None]))
-                for source in spec.get("waterfall", [spec["source"]]):
+                sources = spec.get("waterfall", [spec["source"]])
+                for source in usable_sources(sources, self.saved, False):
                     if source == "web":
                         if self.search_cost is None:
                             return None

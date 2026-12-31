@@ -2,6 +2,7 @@
 
 from collections import Counter
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -22,6 +23,7 @@ from test_email import (  # noqa: F401
 )
 from test_follow_ups import IMAP, TWO, inbox  # noqa: F401
 
+from api.emails import share
 from shared.models import Campaign, Email, Mailbox
 from worker.emails import send_one
 from worker.replies import check_one
@@ -188,8 +190,11 @@ def test_two_versions_are_split_evenly_and_nobody_gets_both(client, server, cloc
     for e in shown["emails"]:
         assert e["subject"].startswith("Hello" if e["version"] == "A" else "Acme")
         assert len(e["follow_ups"]) == 2
-    # The halves do not follow the order of the table.
-    order = "".join(e["version"] for e in shown["emails"])
+    # The halves do not follow the order of the table. The mix depends on the table's
+    # number, and a few numbers give a regular order by chance, so this one is fixed.
+    given = share(SimpleNamespace(id=1), addresses(12), [Mailbox(id=1, daily_limit=50)], "AB")
+    order = "".join(given[to][0] for to in addresses(12))
+    assert order.count("A") == 6
     assert order not in ("AB" * 6, "BA" * 6, "A" * 6 + "B" * 6, "B" * 6 + "A" * 6)
     assert approve(client, table, second=SECOND, follow_ups=TWO).json()["queued"] == 36
     send_all(db, clock)

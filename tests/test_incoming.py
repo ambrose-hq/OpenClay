@@ -297,3 +297,20 @@ def test_auto_column_delete_guard_and_invalid_settings(client, db):
     error = client.get(path).json()
     assert error["enabled"] is False and "column" in error["reason"]
     assert not tick_automatic(db)
+
+
+def test_one_busy_token_leaves_room_for_others(client, db, hosted):  # noqa: F811
+    from api.limits import buckets
+
+    _, owner = account(db, "anna")
+    client.headers.update(owner)
+    busy, first = receive(client, imported(client))
+    quiet, second = receive(client, imported(client))
+    replies = [client.post(busy, json={}, headers=first).status_code for _ in range(130)]
+    assert replies == [422] * 60 + [429] * 70
+    assert client.post(quiet, json={}, headers=second).status_code == 422
+    # Made-up tokens stop at the address's limit, and are not remembered after it.
+    made_up = [{"Authorization": "Bearer oci_" + f"{n:043d}"} for n in range(80)]
+    codes = [client.post(busy, json={}, headers=token).status_code for token in made_up]
+    assert codes[0] == 401 and codes[-1] == 429
+    assert sum(key[0] == "intake-token" for key in buckets) <= 61

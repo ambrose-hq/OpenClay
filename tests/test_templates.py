@@ -102,3 +102,16 @@ def test_templates_stay_inside_the_workspace(client, db, monkeypatch):
     assert client.post(path + "crm", headers=b, json={}).status_code == 404
     assert client.post(path + "missing", headers=a, json={}).status_code == 404
     assert client.post(path + "crm", headers=a, json={}).status_code == 201
+
+
+def test_the_leaders_template_shows_each_answer_once(client):
+    table = imported(client)
+    assert add(client, table, "founders").is_success
+    shown = {c["name"]: c["hidden"] for c in columns(client, table)}
+    assert shown == {"company_leaders": True, "founders": False, "chief_executive": False}
+    # A saved file keeps it, so the same columns look the same in another table.
+    text = client.get(f"/v1/tables/{table}/recipe").text
+    other = imported(client)
+    res = client.post(f"/v1/tables/{other}/recipe", json={"yaml_text": text})
+    assert res.is_success, res.text
+    assert {c["name"]: c["hidden"] for c in columns(client, other)} == shown

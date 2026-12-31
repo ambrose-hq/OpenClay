@@ -19,8 +19,8 @@ from shared.http_column import plain as as_text
 from shared.memory import copy_fact, lookup, provenance, remember
 from shared.models import Evidence
 from shared.page_readers import usable_readers
-from shared.provider_runtime import Disallowed, ProviderError, price
-from shared.providers import COMPANY_URLS
+from shared.provider_runtime import Disallowed, ProviderError
+from shared.providers import COMPANY_URLS, usable_sources
 from worker.contacts import find_contacts
 from worker.job_changes import watched_contacts
 
@@ -579,23 +579,6 @@ def check_quote(spec, value, quote, meter, subject, url, site, step="checker"):
     }
 
 
-def usable_sources(db, sources, meter):
-    """Skip waterfall steps with no saved key or no price, unless that leaves nothing."""
-    if len(sources) == 1 or meter.test_mode:
-        return sources
-    usable = []
-    for source in sources:
-        if source in COMPANY_URLS:
-            try:
-                price(source)
-            except ProviderError:
-                continue
-            if credential(db, source) is None:
-                continue
-        usable.append(source)
-    return usable or sources
-
-
 NAMED_LENGTH = 500
 
 
@@ -684,7 +667,8 @@ def research(db, run, row, spec, fields, meter, params):
     if "answers" in spec:
         return save_several(db, run, row, spec, fields, meter, params)
     why = None
-    for source in usable_sources(db, sources, meter):
+    saved = {s for s in sources if s in COMPANY_URLS and credential(db, s)}
+    for source in usable_sources(sources, saved, meter.test_mode):
         try:
             if (
                 source == "contacts"

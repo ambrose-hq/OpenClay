@@ -14,8 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.auth import Auth, Database, Owner
 from api.columns import editable
-from api.limits import client_ip, spend
-from api.requests import lock
+from api.limits import client_ip, take
 from api.runs import Money
 from api.versions import INTAKE, LARGE_IMPORT, attribution, snapshot
 from shared.auth import digest
@@ -190,12 +189,12 @@ async def receive(table_id: int, request: Request, db: Database):
         or request.headers.get("authorization") != "Bearer " + token
     ):
         raise HTTPException(401, "Invalid receiving token")
-    with lock:
-        now = time.monotonic()
-        if spend(("intake-ip", client_ip(request)), 120, 60, now) or spend(
-            ("intake-token", digest(token)), 60, 60, now
-        ):
-            raise HTTPException(429, "Too many requests", headers={"Retry-After": "60"})
+    if take(
+        time.monotonic(),
+        (("intake-ip", client_ip(request)), 120, 60),
+        (("intake-token", digest(token)), 60, 60),
+    ):
+        raise HTTPException(429, "Too many requests", headers={"Retry-After": "60"})
     nonce = request.headers.get("idempotency-key")
     if nonce is not None and not 1 <= len(nonce.strip()) <= 160:
         raise HTTPException(422, "Invalid idempotency key")

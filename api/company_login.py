@@ -20,7 +20,16 @@ from sqlalchemy.orm import undefer
 
 from api.auth import SESSION_COOKIE, Database, Owner, origin, owner
 from api.keys import KeyRoute
-from api.limits import EACH_VISITOR, client_ip, one_of_few, place, returning, visitors
+from api.limits import (
+    EACH_COMPANY,
+    EACH_VISITOR,
+    EVERY_COMPANY,
+    client_ip,
+    one_of_few,
+    place,
+    returning,
+    visitors,
+)
 from api.signin import COOKIE_OPTIONS, address, hosted, pkce, start_session
 from shared.auth import digest
 from shared.credentials import CredentialError
@@ -459,8 +468,8 @@ def company_callback(
     db.rollback()
     try:
         with (
-            place(client_ip(request), visitors, EACH_VISITOR),
-            place(workspace_id, returning),
+            place(client_ip(request), visitors, EACH_VISITOR, EVERY_COMPANY),
+            place(workspace_id, returning, EACH_COMPANY, EVERY_COMPANY),
         ):
             token = exchange(row, code, verifier)
             person = who(row, token, digest("nonce:" + verifier))
