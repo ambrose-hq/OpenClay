@@ -392,3 +392,48 @@ def test_owner_removes_members_and_invites(browser, db, mails):
     assert browser.post(CONFIRM, json=spare).status_code == 400
     me = browser.get("/v1/me", headers=owner).json()["user"]["id"]
     assert browser.delete(f"/v1/members/{me}", headers=owner).status_code == 409
+
+
+def test_asking_again_does_not_end_an_earlier_link(browser, db, mails):
+    from shared.models import SignInLink
+
+    def later():
+        for link in db.scalars(select(SignInLink)):
+            link.sent_at -= timedelta(minutes=2)
+        db.flush()
+
+    email = "alice@example.org"
+    first = request_link(browser, mails, email)
+    later()
+    second = request_link(browser, mails, email)
+    later()
+    third = request_link(browser, mails, email)
+    other = request_link(browser, mails, "bob@example.org")
+    assert len({link["token"] for link in (first, second, third)}) == 3
+    # Any of them works. Using one ends the others, and nobody else's.
+    assert browser.post(CONFIRM, json=first).status_code == 200
+    for used in (first, second, third):
+        assert browser.post(CONFIRM, json=used).status_code == 400
+    assert browser.post(CONFIRM, json=other).status_code == 200
+
+
+def test_signing_in_keeps_an_invitation_to_another_workspace(browser, db, mails):
+    _, owner = account(db, "owner")
+    email = "mate@example.org"
+    invited = request_link(browser, mails, email, "/v1/invites", headers=owner)
+    own = request_link(browser, mails, email)
+    assert browser.post(CONFIRM, json=own).json()["role"] == "owner"
+    assert browser.post(CONFIRM, json=invited).json()["role"] == "member"
+
+
+def test_only_emails_that_go_out_use_the_shared_places(browser, db, mails, monkeypatch):
+    from api import limits, signin
+
+    monkeypatch.setattr(signin, "SIGN_IN_EMAILS", (("sign-in emails",), 2, 600))
+    monkeypatch.setitem(limits.LIMITS, MAGIC, (100, 1000, 600))
+    monkeypatch.setenv("OPENCLAY_SIGNUP_EMAILS", "a@example.org b@example.org c@example.org")
+    ask = lambda name: browser.post(MAGIC, json={"email": name + "@example.org"}).status_code  # noqa: E731
+    assert {ask(f"stranger{n}") for n in range(20)} == {202} and mails == []
+    # The reply never shows whether an email went out.
+    assert [ask(name) for name in "abc"] == [202] * 3
+    assert [email for email, _, _ in mails] == ["a@example.org", "b@example.org"]

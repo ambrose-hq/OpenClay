@@ -462,3 +462,20 @@ COMPANY_URLS = {
     "apollo": "https://api.apollo.io/api/v1/organizations/enrich",
     "hunter": "https://api.hunter.io/v2/companies/find",
 }
+
+
+def usable_sources(sources, saved, test_mode):
+    """Skip waterfall steps with no saved key or no price, unless that leaves nothing."""
+    if len(sources) == 1 or test_mode:
+        return sources
+    usable = []
+    for source in sources:
+        if source in COMPANY_URLS:
+            try:
+                price(source)
+            except ProviderError:
+                continue
+            if source not in saved:
+                continue
+        usable.append(source)
+    return usable or sources

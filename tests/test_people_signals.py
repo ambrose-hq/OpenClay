@@ -250,7 +250,7 @@ def test_a_question_alerts_once_when_the_answer_becomes_yes(client, db, monkeypa
         return *found, "youcom"
 
     monkeypatch.setattr("worker.research.collect", collect)
-    monkeypatch.setattr("worker.research.usable_sources", lambda db, s, m: s)
+    monkeypatch.setattr("worker.research.usable_sources", lambda s, saved, test_mode: s)
     due = watch(client, t, col, "question", column_ids=[col])
     counts = [len(check(client, db, t, due, day)) for day in range(7)]
     assert counts == [0, 0, 0, 1, 1, 1, 1]
@@ -274,7 +274,7 @@ def test_a_first_yes_counts_only_after_a_check(client, db, monkeypatch, looked_b
         return found, "https://example.org/jobs", "We are hiring", "youcom"
 
     monkeypatch.setattr("worker.research.collect", collect)
-    monkeypatch.setattr("worker.research.usable_sources", lambda db, s, m: s)
+    monkeypatch.setattr("worker.research.usable_sources", lambda s, saved, test_mode: s)
     due = watch(client, t, col, "question")
     counts = [len(check(client, db, t, due, day)) for day in range(2)]
     assert counts == [0, int(looked_before)]

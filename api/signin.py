@@ -7,6 +7,7 @@ import os
 import secrets
 import smtplib
 import ssl
+import time
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Annotated
@@ -40,6 +41,7 @@ from api.auth import (
     user_info,
 )
 from api.contracts import WorkspaceInfo
+from api.limits import SIGN_IN_EMAILS, take
 from api.paging import Paging
 from shared.auth import digest, issue_token
 from shared.models import (
@@ -159,15 +161,19 @@ def send_link(email, url, invite, company=None):
         raise HTTPException(503, "Email delivery unavailable") from None
 
 
-def deliver(db, email, caller=None, company=None):
-    wid = caller["workspace_id"] if caller else None
-    inviter = caller["user"]["id"] if caller else None
-    now = datetime.now(UTC)
-    # Serialize retries, including concurrent requests to different API workers.
+def one_at_a_time(db, email):
+    """Serialize work on one address, including requests to different API workers."""
     db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:email, 0))"),
         {"email": email},
     )
+
+
+def deliver(db, email, caller=None, company=None):
+    wid = caller["workspace_id"] if caller else None
+    inviter = caller["user"]["id"] if caller else None
+    now = datetime.now(UTC)
+    one_at_a_time(db, email)
     previous = select(SignInLink).filter_by(email=email, workspace_id=wid)
     recent = previous.where(SignInLink.sent_at > now - timedelta(minutes=1))
     # A customer's invitation has its own limit, so it is never dropped here.
@@ -176,12 +182,11 @@ def deliver(db, email, caller=None, company=None):
     db.execute(delete(SignInLink).where(SignInLink.expires_at <= now))
     token = secrets.token_urlsafe(32)
     lifetime = timedelta(hours=48) if caller or company else timedelta(minutes=15)
-    # Anyone can ask for a sign-in link, so it must not end a longer invitation.
-    db.execute(
-        delete(SignInLink)
-        .filter_by(email=email, workspace_id=wid)
-        .where(SignInLink.expires_at - SignInLink.sent_at <= lifetime)
-    )
+    # Anyone can ask for a sign-in link, so it must not end a link sent before it.
+    if caller or company:
+        db.execute(delete(SignInLink).filter_by(email=email, workspace_id=wid))
+    elif take(time.monotonic(), SIGN_IN_EMAILS):
+        raise HTTPException(429, "Too many sign-in emails. Try again later")
     db.add(
         SignInLink(
             digest=digest(token),
@@ -292,17 +297,20 @@ def login(db, response, email, *, wid=None, subject=None):
 
 @router.post("/auth/confirm", dependencies=[Depends(same_origin)])
 def confirm(body: Confirmation, db: Database, response: Response):
+    token = digest(body.token.get_secret_value())
+    if email := db.scalar(select(SignInLink.email).filter_by(digest=token)):
+        one_at_a_time(db, email)
     link = db.scalar(
         delete(SignInLink)
-        .where(
-            SignInLink.digest == digest(body.token.get_secret_value()),
-            SignInLink.expires_at > func.now(),
-        )
+        .where(SignInLink.digest == token, SignInLink.expires_at > func.now())
         .returning(SignInLink)
     )
     if not link:
         raise HTTPException(400, "Link expired or already used")
-    if link.workspace_id is not None:
+    if link.workspace_id is None:
+        # The person is in, so the other links to their own account end too.
+        db.execute(delete(SignInLink).filter_by(email=link.email, workspace_id=None))
+    else:
         inviter = db.get(
             Membership, (link.workspace_id, link.inviter_id), with_for_update=True
         )

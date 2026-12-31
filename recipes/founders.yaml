@@ -12,5 +12,7 @@ columns:
         - {name: founders, prompt: "Who founded the company?", value_type: list}
         - {name: chief_executive, prompt: "Who is the chief executive now?", value_type: string}
       checker: true
+    # The two columns below show its answers.
+    hidden: true
   - definition: {name: founders, column: company_leaders, answer: founders}
   - definition: {name: chief_executive, column: company_leaders, answer: chief_executive}
