@@ -10,6 +10,7 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 from email.policy import EmailPolicy
 from email.utils import make_msgid
+from urllib.parse import quote
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy import case, func, select, update
@@ -55,7 +56,9 @@ def read_token(token):
 
 
 def footer(postal_address, link):
-    return f"\n\n--\n{postal_address}\nUnsubscribe: {link}\n"
+    """How to opt out, at the end of an email. Without a link, by replying "stop"."""
+    how = f"Unsubscribe: {link}" if link else 'Reply "stop" and I won\'t email you again.'
+    return f"\n\n--\n{postal_address}\n{how}\n"
 
 
 class Policy(EmailPolicy):
@@ -76,8 +79,12 @@ def build(from_name, from_address, to, subject, body, link, earlier=()):
     if earlier:
         message["In-Reply-To"] = earlier[-1]
         message["References"] = " ".join(earlier)
-    message["List-Unsubscribe"] = f"<{link}>"
-    message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    if link:
+        message["List-Unsubscribe"] = f"<{link}>"
+        message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    else:
+        stop = f"mailto:{quote(from_address, safe='@')}?subject=stop"
+        message["List-Unsubscribe"] = f"<{stop}>"
     message.set_content(body)
     return message
 

@@ -20,7 +20,7 @@ from shared.memory import copy_fact, lookup, provenance, remember
 from shared.models import Evidence
 from shared.page_readers import usable_readers
 from shared.provider_runtime import Disallowed, ProviderError
-from shared.providers import COMPANY_URLS, usable_sources
+from shared.providers import COMPANY_URLS, usable_finders, usable_sources
 from worker.contacts import find_contacts
 from worker.job_changes import watched_contacts
 
@@ -668,6 +668,9 @@ def research(db, run, row, spec, fields, meter, params):
     original_fields = fields
     start_cost = meter.start_cost
     meter.readers = usable_readers(db, meter)
+    if "providers" in spec:
+        saved = {p for p in spec["providers"] if credential(db, p)}
+        meter.finders = usable_finders(spec["providers"], saved, meter.test_mode)
     sources = spec.get("waterfall", [spec["source"]])
     if any(source in COMPANY_URLS for source in sources):
         # Validate once before dispatch, including any web fallback. Keep imported text intact.

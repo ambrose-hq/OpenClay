@@ -291,7 +291,11 @@ function Plan({ table, tableId, act, added, schedule, save, saved, edited }) {
           <small>
             {cost.estimated_cost === null
               ? "The cost can’t be estimated, because some columns have no set price."
-              : `Checking every answer again costs about ${money(cost.estimated_cost)}.`}
+              : `Checking every answer again costs about ${money(cost.estimated_cost)}${
+                  Number(cost.highest_cost) > Number(cost.estimated_cost)
+                    ? `, and at most about ${money(cost.highest_cost)}`
+                    : ""
+                }.`}
           </small>
         )}
       </label>

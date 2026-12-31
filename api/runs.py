@@ -271,7 +271,7 @@ def control(
 
 @router.post("/tables/{table_id}/runs/estimate")
 def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
-    """Estimate costs from model history or configured rates (rough=true for assumed token counts). Local answers and memory hits are free. Unknown totals return null."""
+    """Estimate costs from model history or configured rates (rough=true for assumed token counts). estimated_cost expects the first usable service of each column to answer, and highest_cost counts all of them. Local answers and memory hits are free. Unknown totals return null."""
     from shared.memory import matching, needs_update
     from shared.runs import allowed, blank_input, inputs, latest, reusable_results
     from shared.sandbox import ProviderMode
@@ -290,7 +290,7 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
     picks = {s["id"]: set(s["selected_rows"]) for s in stages if "selected_rows" in s}
     count = sum(len(s.get("selected_rows", ids)) for s in stages)
     hits = unknown = 0
-    total = Decimal(0)
+    total = highest = Decimal(0)
     specs = {
         version: recipe_spec(db, version)
         for s in stages
@@ -359,15 +359,17 @@ def estimate_run(table_id: int, body: Selection, db: Database) -> dict:
                 if rid in memory:
                     hits += 1
                     continue
-                amount = prices.cell(recipes[rid])
-                if amount is None:
+                amounts = prices.cell(recipes[rid])
+                if amounts is None:
                     unknown += 1
                 else:
-                    total += amount
+                    total += amounts[0]
+                    highest += amounts[1]
     return {
         **({"rough": True} if prices.rough and not unknown else {}),
         "memory_hits": hits,
         "estimated_cost": None if unknown else str(total),
+        "highest_cost": None if unknown else str(highest),
         "unpriced_cells": unknown,
         "rows": len(ids),
         "cells": count,

@@ -13,7 +13,7 @@ def find_contacts(spec, target, meter):
         return None
     role, limit = spec["role"], spec["limit"]
     options_price(spec, meter)  # A missing price must stop us before we pay for contacts.
-    for provider in spec["providers"]:
+    for provider in meter.finders:
         if provider == "hunter":
             answer = meter.call(
                 "hunter.contacts",

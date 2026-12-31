@@ -91,7 +91,7 @@ def test_contacts_estimate_before_refresh(client, db, monkeypatch):
     result = client.post(
         f"/v1/tables/{t}/simulate", json={"name": "test", "criterion": criterion}
     )
-    assert Decimal(result.json()["summary"]["refresh_estimate"]) == Decimal("0.21")
+    assert Decimal(result.json()["summary"]["refresh_estimate"]) == Decimal("0.09")
     assert db.scalar(select(Evidence)) is None
     from api.scenarios import PreviewMeter
 

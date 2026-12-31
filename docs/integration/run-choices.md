@@ -33,8 +33,10 @@ has a positive answer backed by no flagged evidence.
   Columns that cost nothing (imported fields, calculations and formula rules)
   never cause it.
 
-An estimate returns `rows`, `cells`, `memory_hits`, `estimated_cost` and
-`unpriced_cells`. The cell count includes selected prerequisites and local
+An estimate returns `rows`, `cells`, `memory_hits`, `estimated_cost`,
+`highest_cost` and `unpriced_cells`. A column can have several services, and
+stops at the first that answers. `estimated_cost` expects that to be the first
+one with a saved key and a price. `highest_cost` counts all of them. The cell count includes selected prerequisites and local
 skips. In blank or failed mode only prerequisites matching that state are
 queued for the corresponding rows. Missing required facts can leave a formula
 unsupported. A null estimated cost means part of the total is unknown.

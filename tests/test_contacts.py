@@ -1,12 +1,16 @@
+import json
 from decimal import Decimal
 
 import httpx
+import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import select
 from test_providers import fake
 from test_research import imported, run
 
 from shared.models import Evidence, ResponseCache, Workspace
+from shared.provider_runtime import Result
+from shared.providers import Providers
 
 
 def add(client, t, **options):
@@ -22,8 +26,6 @@ def add(client, t, **options):
 
 
 def test_contacts_work_address_and_confidence(client, db, monkeypatch):
-    from shared.providers import Providers
-
     monkeypatch.setenv("OPENCLAY_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("OPENCLAY_PRICES", '{"hunter.contacts":0.03}')
 
@@ -195,3 +197,65 @@ def test_apollo_requests_business_email_only(db, monkeypatch):
         and result.data["contact"]["confidence"] == "verified"
     )
     assert "unused" not in str(result.data)
+
+
+@pytest.mark.parametrize(
+    "saved,prices,asked,likely,highest",
+    [
+        # Only the second service has a key.
+        (("apollo",), {"hunter.contacts": 0.03, "apollo.contact": 0.02}, ["apollo"], "0.04", "0.04"),
+        # Both have one, but the first has no price.
+        (("hunter", "apollo"), {"apollo.contact": 0.02}, ["apollo"], "0.04", "0.04"),
+        # Both can be used, and the first finds nobody.
+        (
+            ("hunter", "apollo"),
+            {"hunter.contacts": 0.03, "apollo.contact": 0.02},
+            ["hunter", "apollo"],
+            "0.06",
+            "0.10",
+        ),
+    ],
+)
+def test_people_come_from_the_services_that_can_be_used(
+    client, db, monkeypatch, saved, prices, asked, likely, highest
+):
+    monkeypatch.setenv("OPENCLAY_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv("OPENCLAY_PRICES", json.dumps(prices))
+    for provider in saved:
+        fake(db, provider, None)
+    seen = []
+    jane = {"name": "Jane Doe", "title": "Head of Sales", "email": "jane@example.org"}
+
+    def hunter(self, *args):
+        seen.append("hunter")
+        return Result({"contacts": []}, Decimal(0))
+
+    def people(self, *args):
+        seen.append("apollo")
+        return Result({"ids": ["p1"]}, Decimal(0))
+
+    monkeypatch.setattr(Providers, "hunter_contacts", hunter)
+    monkeypatch.setattr(Providers, "people", people)
+    monkeypatch.setattr(
+        Providers, "work_email", lambda *a: Result({"contact": jane}, Decimal("0.02"))
+    )
+    t = imported(client)
+    assert add(client, t, providers=["hunter", "apollo"], limit=2).is_success
+    estimate = client.post(f"/v1/tables/{t}/runs/estimate", json={}).json()
+    assert Decimal(estimate["estimated_cost"]) == Decimal(likely) * estimate["rows"]
+    assert Decimal(estimate["highest_cost"]) == Decimal(highest) * estimate["rows"]
+    assert run(client, db, t)["done"] == 1
+    assert seen == asked and db.scalar(select(Evidence)).provider == "apollo"
+
+
+def test_people_search_without_any_key_says_which_one_is_missing(client, db, monkeypatch):
+    monkeypatch.setenv("OPENCLAY_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv(
+        "OPENCLAY_PRICES", '{"hunter.contacts":0.03,"apollo.contact":0.02}'
+    )
+    t = imported(client)
+    assert add(client, t, providers=["hunter", "apollo"]).is_success
+    run(client, db, t)
+    last = client.get(f"/tables/{t}").json()["run"]["id"]
+    failures = client.get(f"/v1/runs/{last}").json()["failures"]
+    assert failures == {"no_key:hunter": 1}

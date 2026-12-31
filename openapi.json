@@ -1153,6 +1153,14 @@
             ],
             "title": "Imap Host"
           },
+          "opt_out": {
+            "enum": [
+              "link",
+              "reply"
+            ],
+            "title": "Opt Out",
+            "type": "string"
+          },
           "port": {
             "title": "Port",
             "type": "integer"
@@ -1175,6 +1183,7 @@
           "postal_address",
           "daily_limit",
           "imap_host",
+          "opt_out",
           "error",
           "id",
           "checked_at"
@@ -3046,6 +3055,14 @@
             ],
             "title": "Imap Host"
           },
+          "opt_out": {
+            "enum": [
+              "link",
+              "reply"
+            ],
+            "title": "Opt Out",
+            "type": "string"
+          },
           "port": {
             "title": "Port",
             "type": "integer"
@@ -3068,6 +3085,7 @@
           "postal_address",
           "daily_limit",
           "imap_host",
+          "opt_out",
           "error"
         ],
         "title": "MailboxInfo",
@@ -3320,6 +3338,15 @@
               }
             ],
             "title": "Imap Host"
+          },
+          "opt_out": {
+            "default": "link",
+            "enum": [
+              "link",
+              "reply"
+            ],
+            "title": "Opt Out",
+            "type": "string"
           },
           "password": {
             "anyOf": [
@@ -4476,6 +4503,14 @@
             "title": "From Name",
             "type": "string"
           },
+          "opt_out": {
+            "enum": [
+              "link",
+              "reply"
+            ],
+            "title": "Opt Out",
+            "type": "string"
+          },
           "outdated": {
             "items": {
               "type": "string"
@@ -4520,6 +4555,7 @@
           "subject",
           "body",
           "follow_ups",
+          "opt_out",
           "outdated"
         ],
         "title": "RenderedEmail",
@@ -26185,7 +26221,7 @@
     },
     "/v1/tables/{table_id}/runs/estimate": {
       "post": {
-        "description": "Estimate costs from model history or configured rates (rough=true for assumed token counts). Local answers and memory hits are free. Unknown totals return null.",
+        "description": "Estimate costs from model history or configured rates (rough=true for assumed token counts). estimated_cost expects the first usable service of each column to answer, and highest_cost counts all of them. Local answers and memory hits are free. Unknown totals return null.",
         "operationId": "estimate_run",
         "parameters": [
           {

@@ -256,10 +256,31 @@ export function Mailbox({ act, mailbox, another, changed }) {
             defaultValue={known?.postal_address}
           />
           <small>
-            Shown at the end of every email, next to the unsubscribe link. Many
-            countries require it.
+            Shown at the end of every email, with how to opt out. Many countries
+            require it.
           </small>
         </label>
+        <fieldset className={styles.choice}>
+          <legend>How people opt out</legend>
+          {[
+            ["link", "With an unsubscribe link"],
+            ["reply", "By replying “stop”"],
+          ].map(([value, label]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="opt_out"
+                value={value}
+                defaultChecked={value === (known?.opt_out ?? "link")}
+              />
+              {label}
+            </label>
+          ))}
+          <small>
+            A short email with a link can land in spam more often. We look for
+            replies every half hour, and add whoever says “stop” to Never email.
+          </small>
+        </fieldset>
         <label>
           Most emails a day
           <input
@@ -270,7 +291,7 @@ export function Mailbox({ act, mailbox, another, changed }) {
             required
             defaultValue={mailbox?.daily_limit ?? 40}
           />
-          <small>Sending slowly keeps you out of spam folders.</small>
+          <small>Sending slowly helps you stay out of spam folders.</small>
         </label>
         <button>{mailbox ? "Save changes" : "Connect mailbox"}</button>
         {message && <p role="status">{message}</p>}
@@ -312,7 +333,8 @@ function OptOuts({ act }) {
     <div className={styles.block}>
       <h3>Never email</h3>
       <p className={styles.hint}>
-        People who unsubscribe are added here. It covers every table.
+        People who unsubscribe or reply “stop” are added here. It covers every
+        table.
       </p>
       <form
         className={styles.add}

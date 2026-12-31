@@ -8,7 +8,9 @@ import time
 from contextlib import suppress
 from datetime import timedelta
 from email import message_from_bytes
+from email.policy import default
 from email.utils import getaddresses
+from html.parser import HTMLParser
 
 from shared.hooks import ending
 from shared.mail import resolve
@@ -16,12 +18,22 @@ from shared.mail import resolve
 UNREADABLE = (imaplib.IMAP4.error, OSError, ValueError)
 FOLDER = re.compile(rb'\(([^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (.+)', re.DOTALL)
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-HEADERS = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM IN-REPLY-TO REFERENCES AUTO-SUBMITTED)])"
+HEADERS = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT IN-REPLY-TO REFERENCES AUTO-SUBMITTED)])"
 # A failure notice often names only the address, without linking to our email.
 NOTICES = 'OR FROM "mailer-daemon" FROM "postmaster"'
 WHOLE = "(INTERNALDATE BODY.PEEK[]<0.50000>)"
 ACTION = re.compile(r"^Action:\s*(\w+)", re.IGNORECASE | re.MULTILINE)
 ADDRESS = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+")
+# A whole line that asks for no more emails, in lower case and without punctuation.
+STOP = re.compile(
+    r"(please |pls )?(stop|unsubscribe|opt out|remove me|take me off|no more emails"
+    r"|(do not|don t|dont) (email|contact|message) me( again| anymore)?)"
+    r"( me| emailing me| contacting me| messaging me| sending me emails| these emails"
+    r"| sending these emails| (from )?(your|this|the) (mailing )?list)?"
+    r"( please| now| thanks| thank you)*"
+)
+GREETING = re.compile(r"(hi|hello|hey|dear)\b[^,!.:]{0,30}([,!.:]\s*|$)", re.IGNORECASE)
+BREAKS = {"br", "p", "div", "li", "tr", "blockquote"}
 # The newest messages and notices read in one folder, and how many are asked for at once.
 MOST, MOST_NOTICES, BATCH = 5000, 500, 500
 # Seconds for one answer from the mail server, and for the whole visit.
@@ -199,15 +211,63 @@ def is_answer(item, own, address, since, message_ids):
     return own.lower() not in senders and any(i in links for i in message_ids)
 
 
+class Words(HTMLParser):
+    """The visible text of an HTML email, with its line breaks."""
+
+    def __init__(self):
+        super().__init__()
+        self.text, self.hidden = "", False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("style", "script", "title"):
+            self.hidden = True
+        elif tag in BREAKS:
+            self.text += "\n"
+
+    def handle_endtag(self, tag):
+        if tag in ("style", "script", "title"):
+            self.hidden = False
+        elif tag in BREAKS:
+            self.text += "\n"
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.text += " ".join(data.split("\n"))
+
+
+def says_stop(line):
+    return bool(STOP.fullmatch(" ".join(re.findall(r"[^\W_]+", line.lower()))))
+
+
+def asks_to_stop(raw):
+    """Whether a reply begins with nothing but a request to stop, maybe after a greeting."""
+    part = message_from_bytes(raw, policy=default).get_body(("plain", "html"))
+    if part is None:
+        return False
+    text = part.get_content()
+    if part.get_content_subtype() == "html":
+        words = Words()
+        words.feed(text)
+        text = words.text
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith(">"):  # Our own words, quoted.
+            continue
+        if line := GREETING.sub("", line, count=1) if GREETING.match(line) else line:
+            return says_stop(line)
+    return False
+
+
 def outcomes(login, own, since, threads):
-    """Return "replied" or "bounced" for each thread that something came back to.
+    """Return "replied" or "bounced" for each thread that something came back to, and
+    the addresses of everyone who asked for no more emails.
 
     `threads` maps an id to its address, the time it was sent and its message ids.
     `own` holds the workspace's sending addresses. Automatic replies are not answers.
     """
     links = {i: key for key, (_, _, ids) in threads.items() for i in ids if i}
     sent = sorted(threads, key=lambda key: threads[key][1])
-    found = {}
+    found, stopped = {}, set()
 
     def last_to(addresses, moment):
         """The last thread sent to one of these addresses before that moment."""
@@ -218,11 +278,10 @@ def outcomes(login, own, since, threads):
         return None
 
     def read(item):
+        """Return whose answer it is, when only its text can tell what it asks for."""
         moment = arrival(item)
         headers = message_from_bytes(item[1])
         if from_mail_server(headers):
-            return
-        if str(headers.get("Auto-Submitted") or "no").strip().lower() != "no":
             return
         senders = {a.lower() for _, a in getaddresses(headers.get_all("From", []))}
         if senders & own:
@@ -230,7 +289,23 @@ def outcomes(login, own, since, threads):
         linked = f"{headers.get('In-Reply-To', '')} {headers.get('References', '')}"
         key = next((links[i] for i in linked.split() if i in links), None)
         key = key or last_to(senders, moment)
-        if key:
+        if not key:
+            return
+        # A mail program's own unsubscribe button sends only this subject.
+        if says_stop(str(headers.get("Subject") or "")):
+            stop(key, senders)
+        elif str(headers.get("Auto-Submitted") or "no").strip().lower() == "no":
+            return key, senders
+
+    def stop(key, senders):
+        # The address is gone when its row was deleted. Then only the sender is known.
+        stopped.update({threads[key][0]} | senders)
+
+    def weigh(item, key, senders):
+        whole = ok(box.fetch(item[0].split()[0].decode(), WHOLE))
+        if any(safely(asks_to_stop, i[1]) for i in whole if isinstance(i, tuple)):
+            stop(key, senders)
+        else:
             found[key] = "replied"
 
     def read_notice(item):
@@ -258,7 +333,9 @@ def outcomes(login, own, since, threads):
             ):
                 for item in messages(box, query, parts, most):
                     if safely(is_recent, item, since - SLACK):
-                        safely(take, item)
-        return found
+                        # Outside `safely`, so a lost connection cannot hide a "stop".
+                        if answer := safely(take, item):
+                            weigh(item, *answer)
+        return found, {address for address in stopped if "@" in address}
     finally:
         leave(box)
