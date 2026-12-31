@@ -843,8 +843,9 @@ The summary includes options when the result is below target. A threshold
 option identifies a single change and the exact rows gained from known facts.
 For literal thresholds, use the returned formula and set its trial variable
 to the proposed value. A research option lists outstanding rows, without
-assuming they will qualify. Its cost sums configured fixed prices across
-the waterfall. Unknown or variable costs return null. The accept option
+assuming they will qualify. Its cost expects the first usable service of each
+column to answer, like a [run estimate](docs/integration/run-choices.md).
+Unknown costs and model judgments return null. The accept option
 keeps the current result. Generating options never calls a provider.
 
 Research in a scenario follows each column's saved condition, like a run. A row
