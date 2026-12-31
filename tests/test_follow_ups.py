@@ -140,6 +140,9 @@ def test_follow_ups_go_out_on_time_in_one_thread(client, server, inbox, clock, d
     assert "/unsubscribe/" in third.get_content() and third["List-Unsubscribe"]
     assert inbox.log.count("closed") == 2 and "Sent" not in inbox.log
     assert f'HEADER References "{first["Message-ID"]}"' in str(inbox.log)
+    # Gmail takes too long for several questions in one search.
+    asked = [q for q in inbox.log if "HEADER" in q or 'FROM "ann' in q]
+    assert len(asked) == 3 + 4 and not any(" OR " in q for q in asked)
 
 
 @pytest.mark.parametrize(
