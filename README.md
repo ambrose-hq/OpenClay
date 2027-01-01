@@ -377,7 +377,8 @@ cannot create one. Changing the Google password revokes it.
    Use `{{field}}` for input fields and columns, and `{{contact.name}}`,
    `{{contact.first_name}}` and `{{contact.title}}` with a contacts column. The
    response has every rendered email and the reason for each skipped row. An email's
-   `outdated` names the columns it uses whose answers are out of date.
+   `outdated` names the columns it uses whose answers are out of date, and `weak` those
+   whose proof the checker rejected.
 2. Repeat the same body with the returned `approval` to `POST /v1/tables/{id}/emails`.
    A changed table, message or sender returns 409 and needs a new preview.
    With authentication on, this requires a browser session.

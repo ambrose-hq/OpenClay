@@ -43,17 +43,19 @@ function plain(address) {
 }
 
 /**
- * Rows to leave out together with the email that was shown. Another row can have
- * the same address, and would get the email in its place.
+ * Rows to leave out together with the emails that were shown. Another row can
+ * have the same address, and would get the email in its place.
  */
-export function sameAddress(table, to, { row_id, to: address }) {
+export function sameAddress(table, to, ...emails) {
   const at = to.indexOf(":") + 1;
   const key = to.slice(at);
   const find = to.startsWith("column:")
     ? (row) => row.values[key]?.[0]?.email
     : (row) => row.inputs[key];
+  const ids = new Set(emails.map((email) => email.row_id));
+  const addresses = new Set(emails.map((email) => plain(email.to)));
   return table.rows
-    .filter((row) => row.id === row_id || plain(find(row)) === plain(address))
+    .filter((row) => ids.has(row.id) || addresses.has(plain(find(row))))
     .map((row) => row.id);
 }
 
@@ -72,6 +74,7 @@ export function outdatedEmails(table, choice, emails) {
   return emails
     .map((email) => ({
       row_id: email.row_id,
+      to: email.to,
       names: [
         ...new Set([
           ...email.outdated,
@@ -80,6 +83,37 @@ export function outdatedEmails(table, choice, emails) {
       ],
     }))
     .filter(({ names }) => names.length);
+}
+
+/**
+ * Emails that use answers with weak proof. The column that chose the rows does
+ * not count here: whoever picks the weak ones does so on purpose.
+ */
+export const weakEmails = (emails) => emails.filter(({ weak }) => weak.length);
+
+/** Which emails a notice is about, out of all in the preview, and who gets them. */
+const about = (emails, count) => [
+  (count === 1 ? "This email" : `${emails.length} of these ${count} emails`) +
+    (emails.length === 1 ? " uses" : " use"),
+  emails.length === 1 ? "that person" : "those people",
+];
+
+const listed = (names) => [...new Set(names)].join(", ");
+
+/** What to say about the emails from `outdatedEmails`. */
+export function outdatedNotice(emails, count) {
+  const [these, people] = about(emails, count);
+  const names = listed(emails.flatMap(({ names }) => names));
+  return `${these} answers that are out of date (${names}). Update them in the table first, or leave ${people} out.`;
+}
+
+/** What to say about the emails from `weakEmails`. */
+export function weakNotice(emails, count) {
+  const [these, people] = about(emails, count);
+  const names = emails.flatMap(({ weak }) => weak);
+  const [answers, them] =
+    names.length === 1 ? ["an answer", "it"] : ["answers", "them"];
+  return `${these} ${answers} with weak proof (${listed(names)}). Check ${them} in the table first, or leave ${people} out.`;
 }
 
 /** Ask for a preview. The server refuses an empty list, so it is not asked then. */

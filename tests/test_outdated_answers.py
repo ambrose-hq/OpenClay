@@ -3,11 +3,12 @@
 import pytest
 from sqlalchemy import func, select
 from test_ai_columns import model, write  # noqa: F401
-from test_email import connect, preview, server  # noqa: F401
+from test_email import approve, connect, preview, server  # noqa: F401
 from test_memory import calls  # noqa: F401
 from test_reasoning import setup
 from test_research import add, imported, run
 
+from api.columns import contact_spec
 from shared.models import CellRun, Row, Workspace
 
 
@@ -20,8 +21,8 @@ def change(client, table, column, **body):
     assert result.is_success, result.text
 
 
-def ask(client, table, column, prompt):
-    body = {"name": "employees", "input_field": "domain", "source": "pdl"}
+def ask(client, table, column, prompt, **options):
+    body = {"name": "employees", "input_field": "domain", "source": "pdl", **options}
     result = client.put(
         f"/tables/{table}/columns/{column}", json={**body, "prompt": prompt}
     )
@@ -249,3 +250,149 @@ def test_an_email_names_its_outdated_answers(client, db, server):  # noqa: F811
     run(client, db, table)
     _, fresh = preview(client, table, **draft)
     assert [e["outdated"] for e in fresh["emails"]] == [[], []]
+
+
+@pytest.fixture
+def rejects(client, db, monkeypatch):
+    """The companies and questions whose proof the checker rejects."""
+    db.get(Workspace, 1).test_mode = True
+    db.commit()
+    pairs = set()
+
+    def check(spec, value, quote, meter, subject, *_, **__):
+        return {"flagged": (subject, spec["prompt"]) in pairs}
+
+    monkeypatch.setattr("worker.research.check_quote", check)
+    return pairs
+
+
+def two_companies(client):
+    made = client.post(
+        "/tables/import",
+        json={
+            "csv_text": "domain,email\na.org,ann@example.org\nb.org,bob@example.org\n",
+            "mapping": {k: k for k in ("domain", "email")},
+            "row_key_field": "domain",
+        },
+    )
+    return made.json()["table_id"]
+
+
+def warnings(shown, kind="weak"):
+    return [e[kind] for e in shown["emails"]]
+
+
+def test_an_email_names_its_answers_with_weak_proof(client, db, server, rejects):  # noqa: F811
+    connect(client)
+    table = two_companies(client)
+    checked = {"source": "pdl", "checker": True}
+    size, _ = (
+        add(client, table, name=name, **checked).json()["id"]
+        for name in ("size", "other")
+    )
+    run(client, db, table)
+    draft = {"subject": "Hi", "body": "You have {{size}} people"}
+    body, shown = preview(client, table, **draft)
+    ann, bob = shown["emails"]
+    assert ann["weak"] == bob["weak"] == []
+    # The same answer, but now on rejected proof.
+    rejects.add(("b.org", "Employees worldwide?"))
+    ask(client, table, size, "Employees worldwide?", name="size", **checked)
+    run(client, db, table)
+    _, late = preview(client, table, **draft)
+    assert late["emails"] == [ann, bob | {"weak": ["size"]}]
+    marked = client.get(f"/v1/tables/{table}").json()["rows"]
+    assert [r["weak"] for r in marked] == [[], [size]]
+    _, plain = preview(client, table, subject="Hi", body="{{other}}")
+    assert warnings(plain) == [[], []]
+    # What was approved before must be looked at again.
+    refused = client.post(
+        f"/v1/tables/{table}/emails", json={**body, "approval": shown["approval"]}
+    )
+    assert refused.status_code == 409
+    # An answer can be both. It is still up to the person who sends.
+    ask(client, table, size, "Employees today?", name="size", **checked)
+    _, both = preview(client, table, **draft)
+    assert warnings(both) == [[], ["size"]]
+    assert warnings(both, "outdated") == [["size"], ["size"]]
+    assert approve(client, table, **draft).json() == {"queued": 0, "test_sent": 2}
+    # Good proof takes the warning away.
+    run(client, db, table)
+    _, fresh = preview(client, table, subject="Again", body="{{size}}")
+    assert warnings(fresh) == warnings(fresh, "outdated") == [[], []]
+
+
+def test_weak_proof_counts_wherever_an_email_uses_it(
+    client,
+    db,
+    server,  # noqa: F811
+    rejects,
+    monkeypatch,
+):
+    connect(client, imap_host="imap.example.org")
+    table = two_companies(client)
+    checker = {"checker": True, "provider": "openai", "model": "demo"}
+    monkeypatch.setattr(
+        "api.columns.contact_spec", lambda *args: contact_spec(*args) | checker
+    )
+    sales = client.post(
+        f"/v1/tables/{table}/contacts",
+        json={"name": "sales", "input_field": "domain", "role": "Sales"},
+    ).json()["id"]
+    checked = {"source": "pdl", "checker": True}
+    size, _ = (
+        add(client, table, name=name, **checked).json()["id"]
+        for name in ("size", "other")
+    )
+    rejects |= {("a.org", "Sales"), ("a.org", "How many employees?")}
+    run(client, db, table)
+
+    def weak(**draft):
+        _, shown = preview(client, table, **{"subject": "Hi", "body": "Hello"} | draft)
+        return warnings(shown)
+
+    assert weak() == [[], []]
+    later = [{"wait_days": 2, "body": "{{size}}"}]
+    assert weak(follow_ups=later) == [["size"], []]
+    contact = {"recipient_field": None, "recipient_column_id": sales}
+    assert weak(**contact) == [["sales"], []]
+    # Always in the same order, or an approval would be refused for no reason.
+    rejects.add(("a.org", "Employees now?"))
+    ask(client, table, size, "Employees now?", name="size", **checked)
+    # Each person gets one of two versions. Only the one that uses the answer counts.
+    named = {"weak": [], "outdated": []}
+    plain = {"subject": "Hi", "body": "Hello"}
+    for one, two in (
+        (plain, plain | {"body": "{{ size }}"}),
+        (plain | {"subject": "{{size}} people"}, plain),
+    ):
+        _, shown = preview(client, table, **one, second=two)
+        for kind, found in named.items():
+            found.append(warnings(shown, kind))
+    assert sorted(named["weak"]) == [[[], []], [["size"], []]]
+    assert sorted(named["outdated"]) == [[[], ["size"]], [["size"], []]]
+    run(client, db, table)
+    names = ["sales", "size", "other"]
+    assert weak(**contact, body="{{other}} {{size}}") == [names, []]
+
+
+def test_one_rejected_proof_is_enough(client, db, server, rejects):  # noqa: F811
+    connect(client)
+    table = two_companies(client)
+    checked = {"source": "pdl", "checker": True}
+    size = add(client, table, name="size", **checked).json()["id"]
+    add(client, table, name="other", prompt="Employees worldwide?", **checked)
+    rule = {"name": "fit", "formula": "size >= 0 and other >= 0"}
+    made = client.post(f"/tables/{table}/reasoning", json=rule)
+    assert made.is_success, made.text
+    rejects.add(("a.org", "How many employees?"))
+    run(client, db, table)
+    draft = {"subject": "Hi", "body": "{{size}} {{other}} {{fit}}"}
+    _, shown = preview(client, table, **draft)
+    assert warnings(shown) == [["size", "fit"], []]
+    # A person's own answer has no proof to reject.
+    path = f"/v1/tables/{table}/cells/{row(client, table)['id']}/{size}/correction"
+    assert client.put(path, json={"value": 10}).is_success
+    run(client, db, table)
+    _, shown = preview(client, table, **draft)
+    assert warnings(shown) == [[], []]

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import api from "../lib/api";
 import {
   byReason,
@@ -6,9 +6,12 @@ import {
   contactColumns,
   days,
   outdatedEmails,
+  outdatedNotice,
   pace,
   previewOf,
   sameAddress,
+  weakEmails,
+  weakNotice,
   yesNoColumns,
 } from "../lib/outreach";
 import Mailboxes, { Mailbox } from "./Mailbox";
@@ -128,6 +131,8 @@ function Write({ table, tableId, act, mailboxes, sent }) {
   const writing = useRef(-1);
   const boxes = useRef({});
   const beside = useRef();
+  // Whether the next preview comes from "Preview emails".
+  const asked = useRef(false);
   function change(part) {
     const next = { ...draft, ...part };
     setDraft(next);
@@ -135,9 +140,19 @@ function Write({ table, tableId, act, mailboxes, sent }) {
     sessionStorage.setItem(saved, JSON.stringify(next));
   }
   useEffect(() => {
-    // On a phone the preview is below the form.
-    if (preview && beside.current.getBoundingClientRect().top > innerHeight / 2)
-      beside.current.scrollIntoView();
+    // Leaving someone out must not move the page.
+    if (!preview || !asked.current) return;
+    asked.current = false;
+    // On a phone the preview is below the form. Beside a long form its notices can
+    // be above the window.
+    const notices = [...beside.current.querySelectorAll(".notice")];
+    const hidden = notices.length
+      ? notices.some((notice) => {
+          const { top, bottom } = notice.getBoundingClientRect();
+          return top < 0 || bottom > innerHeight;
+        })
+      : beside.current.getBoundingClientRect().top > innerHeight / 2;
+    if (hidden) beside.current.scrollIntoView();
   }, [preview]);
   // Rows someone left out stay out until they put them back.
   const left = chooseRows(table, draft.rows).filter((id) =>
@@ -203,6 +218,8 @@ function Write({ table, tableId, act, mailboxes, sent }) {
       setAt(Math.min(start, Math.max(0, result.emails.length - 1)));
     });
   }
+  const leaveOut = (emails, start) =>
+    show([...draft.left, ...sameAddress(table, draft.to, ...emails)], start);
   const changeLater = (i, part) =>
     change({
       later: draft.later.map((f, n) => (n === i ? { ...f, ...part } : f)),
@@ -240,12 +257,14 @@ function Write({ table, tableId, act, mailboxes, sent }) {
   const count = preview?.emails.length;
   const old = preview ? outdatedEmails(table, draft.rows, preview.emails) : [];
   const oldHere = old.find((email) => email.row_id === letter?.row_id);
+  const weak = preview ? weakEmails(preview.emails) : [];
   return (
     <div className={styles.split}>
       <form
         className={styles.form}
         onSubmit={(e) => {
           e.preventDefault();
+          asked.current = true;
           show(draft.left);
         }}
       >
@@ -433,23 +452,14 @@ function Write({ table, tableId, act, mailboxes, sent }) {
           </p>
         )}
         {old.length > 0 && (
-          <div className="notice" role="status">
-            <span>
-              {old.length.toLocaleString()} of these {count.toLocaleString()}{" "}
-              {count === 1 ? "email" : "emails"}{" "}
-              {old.length === 1 ? "uses" : "use"} answers that are out of date (
-              {[...new Set(old.flatMap(({ names }) => names))].join(", ")}).
-              Update them in the table first, or leave{" "}
-              {old.length === 1 ? "that person" : "those people"} out.
-            </span>
-            <button
-              onClick={() =>
-                show([...draft.left, ...old.map((email) => email.row_id)])
-              }
-            >
-              Leave {old.length === 1 ? "that person" : "them"} out
-            </button>
-          </div>
+          <Warning emails={old} leave={() => leaveOut(old)}>
+            {outdatedNotice(old, count)}
+          </Warning>
+        )}
+        {weak.length > 0 && (
+          <Warning emails={weak} leave={() => leaveOut(weak)}>
+            {weakNotice(weak, count)}
+          </Warning>
         )}
         {letter && (
           <>
@@ -469,6 +479,9 @@ function Write({ table, tableId, act, mailboxes, sent }) {
               <p className={styles.old}>
                 Out of date: {oldHere.names.join(", ")}
               </p>
+            )}
+            {letter.weak.length > 0 && (
+              <p className={styles.old}>Weak proof: {letter.weak.join(", ")}</p>
             )}
             <article className={styles.letter}>
               <dl>
@@ -491,14 +504,7 @@ function Write({ table, tableId, act, mailboxes, sent }) {
                 </div>
               ))}
             </article>
-            <button
-              onClick={() =>
-                show(
-                  [...draft.left, ...sameAddress(table, draft.to, letter)],
-                  at,
-                )
-              }
-            >
+            <button onClick={() => leaveOut([letter], at)}>
               Leave out {nameOf(letter.row_id)}
             </button>
           </>
@@ -569,6 +575,19 @@ function Write({ table, tableId, act, mailboxes, sent }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Says what to check in some of the emails, or leaves those people out. */
+function Warning({ emails, leave, children }) {
+  const id = useId();
+  return (
+    <div className="notice" role="status">
+      <span id={id}>{children}</span>
+      <button aria-describedby={id} onClick={leave}>
+        Leave {emails.length === 1 ? "that person" : "them"} out
+      </button>
     </div>
   );
 }

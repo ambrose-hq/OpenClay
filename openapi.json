@@ -4544,6 +4544,13 @@
               }
             ],
             "title": "Version"
+          },
+          "weak": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Weak",
+            "type": "array"
           }
         },
         "required": [
@@ -4556,7 +4563,8 @@
           "body",
           "follow_ups",
           "opt_out",
-          "outdated"
+          "outdated",
+          "weak"
         ],
         "title": "RenderedEmail",
         "type": "object"

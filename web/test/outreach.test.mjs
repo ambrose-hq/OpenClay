@@ -7,11 +7,14 @@ import {
   compare,
   contactColumns,
   outdatedEmails,
+  outdatedNotice,
   pace,
   portion,
   previewOf,
   readRule,
   sameAddress,
+  weakEmails,
+  weakNotice,
 } from "../app/lib/outreach.js";
 
 const table = {
@@ -134,6 +137,46 @@ test("one address with an accent is found in both ways to write it", () => {
   assert.deepEqual(sameAddress(people, "field:mail", shown), [1, 2]);
 });
 
+test("several people are left out at once, each with every row they have", () => {
+  const rows = [
+    ["Ann@bücher.example"],
+    ["ann@xn--bcher-kva.example"],
+    ["bob@a.org"],
+    [" Bob@A.org "],
+    ["cy@a.org"],
+    [],
+  ].map(([email], id) => ({
+    id,
+    inputs: { mail: email },
+    values: { 2: email ? [{ email }, { email: "cy@a.org" }] : [] },
+  }));
+  const shown = [
+    { row_id: 1, to: "ann@xn--bcher-kva.example" },
+    { row_id: 2, to: "bob@a.org" },
+  ];
+  for (const to of ["field:mail", "column:2"])
+    assert.deepEqual(sameAddress({ rows }, to, ...shown), [0, 1, 2, 3]);
+  assert.deepEqual(sameAddress({ rows }, "field:mail"), []);
+});
+
+test("many people are left out in one pass over the rows", () => {
+  let reads = 0;
+  const rows = Array.from({ length: 2000 }, (_, id) => ({
+    id,
+    inputs: {
+      get mail() {
+        reads++;
+        return `p${id % 1000}@a.org`;
+      },
+    },
+  }));
+  const shown = rows
+    .slice(0, 500)
+    .map(({ id }) => ({ row_id: id, to: `p${id}@a.org` }));
+  assert.equal(sameAddress({ rows }, "field:mail", ...shown).length, 1000);
+  assert.ok(reads <= rows.length, `${reads} reads`);
+});
+
 test("names the outdated answers that an email rests on", () => {
   const old = {
     columns: [
@@ -147,22 +190,104 @@ test("names the outdated answers that an email rests on", () => {
     ],
   };
   const emails = [
-    { row_id: 10, outdated: [] },
-    { row_id: 11, outdated: ["size"] },
-    { row_id: 12, outdated: [] },
+    { row_id: 10, to: "ann@a.org", outdated: [] },
+    { row_id: 11, to: "bob@a.org", outdated: ["size"] },
+    { row_id: 12, to: "cy@a.org", outdated: [] },
   ];
   // The server names what the message uses.
   for (const choice of ["all", "tag:1"])
     assert.deepEqual(outdatedEmails(old, choice, emails), [
-      { row_id: 11, names: ["size"] },
+      { row_id: 11, to: "bob@a.org", names: ["size"] },
     ]);
   // The answer that chose the rows counts as well, once.
   for (const choice of ["yes:1", "weak:1"])
     assert.deepEqual(outdatedEmails(old, choice, emails), [
-      { row_id: 10, names: ["fit"] },
-      { row_id: 11, names: ["size", "fit"] },
+      { row_id: 10, to: "ann@a.org", names: ["fit"] },
+      { row_id: 11, to: "bob@a.org", names: ["size", "fit"] },
     ]);
   assert.deepEqual(outdatedEmails(old, "yes:2", [emails[1]]), [
-    { row_id: 11, names: ["size"] },
+    { row_id: 11, to: "bob@a.org", names: ["size"] },
   ]);
+});
+
+test("people with outdated answers are left out with every row they have", () => {
+  const rows = ["ann@a.org", "bob@a.org", "Ann@a.org", ""].map((mail, id) => ({
+    id,
+    inputs: { mail },
+    outdated: id ? [] : [1],
+  }));
+  const people = { columns: [{ id: 1, name: "size" }], rows };
+  const emails = [
+    { row_id: 0, to: "ann@a.org", outdated: ["size"] },
+    { row_id: 1, to: "bob@a.org", outdated: [] },
+  ];
+  const old = outdatedEmails(people, "all", emails);
+  assert.deepEqual(sameAddress(people, "field:mail", ...old), [0, 2]);
+});
+
+test("the notice about outdated answers fits one and many", () => {
+  const notice = (count, ...names) =>
+    outdatedNotice(
+      names.map((names, row_id) => ({ row_id, names })),
+      count,
+    );
+  assert.equal(
+    notice(3, ["CEO"]),
+    "1 of these 3 emails uses answers that are out of date (CEO). Update them in the table first, or leave that person out.",
+  );
+  assert.equal(
+    notice(3, ["CEO"], ["CEO", "Size"]),
+    "2 of these 3 emails use answers that are out of date (CEO, Size). Update them in the table first, or leave those people out.",
+  );
+  assert.equal(
+    notice(1, ["CEO"]),
+    "This email uses answers that are out of date (CEO). Update them in the table first, or leave that person out.",
+  );
+});
+
+test("names the answers with weak proof that an email uses", () => {
+  const emails = [
+    { row_id: 10, outdated: [], weak: [] },
+    { row_id: 11, outdated: ["size"], weak: ["CEO", "size"] },
+    { row_id: 12, outdated: [], weak: ["CEO"] },
+  ];
+  const [both, one] = [emails[1], emails[2]];
+  assert.deepEqual(weakEmails(emails), [both, one]);
+  assert.deepEqual(weakEmails([emails[0]]), []);
+  assert.deepEqual(weakEmails([]), []);
+  // An email can be out of date as well. Each list has its own names.
+  const [old] = outdatedEmails({ columns: [], rows: [] }, "all", emails);
+  assert.deepEqual(old.names, ["size"]);
+});
+
+test("the notice about weak proof fits one and many", () => {
+  const notice = (count, ...names) =>
+    weakNotice(
+      names.map((weak, row_id) => ({ row_id, weak })),
+      count,
+    );
+  assert.equal(
+    notice(3, ["CEO"]),
+    "1 of these 3 emails uses an answer with weak proof (CEO). Check it in the table first, or leave that person out.",
+  );
+  assert.equal(
+    notice(3, ["CEO", "Size"]),
+    "1 of these 3 emails uses answers with weak proof (CEO, Size). Check them in the table first, or leave that person out.",
+  );
+  assert.equal(
+    notice(3, ["CEO"], ["CEO", "Size"]),
+    "2 of these 3 emails use answers with weak proof (CEO, Size). Check them in the table first, or leave those people out.",
+  );
+  assert.equal(
+    notice(2, ["CEO"], ["CEO"]),
+    "2 of these 2 emails use answers with weak proof (CEO). Check them in the table first, or leave those people out.",
+  );
+  assert.equal(
+    notice(1, ["CEO"]),
+    "This email uses an answer with weak proof (CEO). Check it in the table first, or leave that person out.",
+  );
+  assert.equal(
+    notice(1, ["CEO", "Size"]),
+    "This email uses answers with weak proof (CEO, Size). Check them in the table first, or leave that person out.",
+  );
 });

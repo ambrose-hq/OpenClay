@@ -18,6 +18,7 @@ from sqlalchemy import func, null, or_, select, text
 
 from api.auth import Auth, Database, origin
 from api.columns import editable
+from api.grid import rejected
 from api.integrations import manage
 from api.keys import KeyRoute
 from api.paging import Paging
@@ -381,6 +382,8 @@ class RenderedEmail(BaseModel):
     opt_out: Literal["link", "reply"]
     # The columns whose answers it uses although they are out of date.
     outdated: list[str]
+    # The columns whose answers it uses although the checker rejected their proof.
+    weak: list[str]
 
 
 class SkippedRow(BaseModel):
@@ -483,12 +486,14 @@ def render(db, table, boxes, body):
         raise HTTPException(422, "Choose rows from this table")
     label = {number: name for name, number in columns.items()}
     values = {row.id: dict(row.inputs) for row in rows}
-    live = {}
-    for row_id, column_id, value, *result in db.execute(
+    live, weak = {}, {}
+    flagged = rejected(db, table.id, list(values))
+    for row_id, column_id, value, proof, *result in db.execute(
         select(
             Cell.row_id,
             Cell.column_id,
             CellRun.value,
+            CellRun.evidence_ids,
             CellRun.id,
             CellRun.change["kind"].astext,
             CellRun.recipe_version_hash,
@@ -498,8 +503,9 @@ def render(db, table, boxes, body):
     ):
         values[row_id][label[column_id]] = value
         live.setdefault(row_id, {})[column_id] = result
+        if not flagged.isdisjoint(proof):
+            weak.setdefault(row_id, []).append(column_id)
     old = outdated(db, table.id, rows, live, sample=bool(sample_date(db, table.id)))
-    used = names | {label.get(body.recipient_column_id)}
     opted_out = set(db.scalars(select(OptOut.address)))
     # Someone who got one version must not get the other one later.
     same = Email.message_hash.in_(
@@ -554,10 +560,10 @@ def render(db, table, boxes, body):
         return None
 
     def write(to, row, shown, version, box):
-        text = body.versions[version]
+        parts = (*body.versions[version].values(), *(f.body for f in body.follow_ups))
         subject, *messages = (
             PLACEHOLDER.sub(lambda match: shown[match[1].strip()], part)
-            for part in (*text.values(), *(f.body for f in body.follow_ups))
+            for part in parts
         )
         if any("{{" in part for part in (subject, *messages)):
             return "A value contains an unfilled {{placeholder}}"
@@ -568,6 +574,9 @@ def render(db, table, boxes, body):
         if len(subject) > 300 or any(len(message) > 20000 for message in messages):
             return "The email is too long"
         end = footer(box.postal_address, LINK if box.opt_out == "link" else "")
+        # Not the names in the other version, which this person does not get.
+        used = {name.strip() for part in parts for name in PLACEHOLDER.findall(part)}
+        used.add(label.get(body.recipient_column_id))
         emails.append(
             {
                 "row_id": row.id,
@@ -584,6 +593,10 @@ def render(db, table, boxes, body):
                 "opt_out": box.opt_out,
                 "outdated": [
                     label[i] for i in old.get(row.id, []) if label[i] in used
+                ],
+                # Sorted, because the approval covers it and the cells come in any order.
+                "weak": [
+                    label[i] for i in sorted(weak.get(row.id, [])) if label[i] in used
                 ],
             }
         )
