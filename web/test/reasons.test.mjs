@@ -91,17 +91,6 @@ test("a column's own web service never points to the Keys page", () => {
   }
 });
 
-test("a service that the Keys page does not offer is not looked for there", () => {
-  for (const [id, name] of [
-    ["apollo", "Apollo"],
-    ["hunter", "Hunter"],
-  ])
-    assert.equal(
-      reasonText("no_key:" + id),
-      `No ${name} key is saved. The Keys page does not offer ${name}, so a workspace owner has to add the key through the API.`,
-    );
-});
-
 test("every service on the Keys page has words for every cause", () => {
   const causes =
     "no_key key_refused refused no_credit too_many limit no_price no_answer";
@@ -239,11 +228,11 @@ test("without a reason, or after a good try, nothing is added", () => {
 test("the next step fits the service", () => {
   assert.equal(
     reasonText("key_refused:hunter"),
-    "Hunter did not accept the key. The Keys page does not offer Hunter, so a workspace owner has to replace the key through the API.",
+    "Hunter did not accept the key. Check it under Keys.",
   );
   assert.equal(
     reasonText("refused:apollo"),
-    "Apollo refused the request. Check your account with Apollo, and the key saved for it.",
+    "Apollo refused the request. Check the key under Keys, and your account with Apollo.",
   );
   assert.equal(
     reasonText("no_price:openai"),

@@ -415,7 +415,6 @@ const SEARCH = PROVIDERS["Web search"];
 const MODELS = PROVIDERS["AI model"];
 // Without Apollo, which a plan never chooses for a person.
 const DATA = ["hunter", "pdl"];
-const serviceName = (id) => (id === "hunter" ? "Hunter" : providerName(id));
 
 /** What works with the saved keys, and in words what is missing. */
 function services({ keys, setup, manage, plan }) {
@@ -431,7 +430,7 @@ function services({ keys, setup, manage, plan }) {
   /** Why none of these services can be used. */
   const why = (ids, wanted, use) => {
     const without = [
-      ...new Set(saved(ids).map((k) => serviceName(k.provider))),
+      ...new Set(saved(ids).map((k) => providerName(k.provider))),
     ];
     if (without.length)
       return `Your ${list(without)} ${without.length === 1 ? "key has" : "keys have"} no price on the server, so ${use} cannot be used. Whoever runs the server can add it to OPENCLAY_PRICES.`;
@@ -477,7 +476,7 @@ function services({ keys, setup, manage, plan }) {
     noData:
       setup.test_mode || data.length
         ? undefined
-        : why(DATA, "a People Data Labs key", "company data"),
+        : why(DATA, "a Hunter or People Data Labs key", "company data"),
     noWeb: web,
     // Which provider and model to send. Nothing means the server's own.
     ai: own || !models.length ? null : { providers: models, provider, model },
@@ -487,7 +486,7 @@ function services({ keys, setup, manage, plan }) {
         ? []
         : saved(Object.keys(SEARCH))
             .filter(unpriced)
-            .map((k) => serviceName(k.provider)),
+            .map((k) => providerName(k.provider)),
   };
 }
 
@@ -555,7 +554,7 @@ function resolve(item, { table, read, setup }, site, able) {
     able.noData ||
     (setup.test_mode || asked.length
       ? undefined
-      : `Your company data services (${list(able.data.map(serviceName))}) do not have this.`);
+      : `Your company data services (${list(able.data.map(providerName))}) do not have this.`);
   const places = [
     { id: "file", label: "A field in your file" },
     {
@@ -605,7 +604,7 @@ function resolve(item, { table, read, setup }, site, able) {
       ? item.order || [...fact.order, "web"]
       : [...asked, ...(web ? ["web"] : [])];
     const names = order.map((id) =>
-      id === "web" ? "the web" : serviceName(id),
+      id === "web" ? "the web" : providerName(id),
     );
     notes.push(
       names.length > 1

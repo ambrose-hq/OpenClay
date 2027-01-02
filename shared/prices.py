@@ -2,8 +2,7 @@
 
 Read from the services' own price pages on 2026-12-28. Where the price depends on
 the plan, this is the smallest paid plan, billed monthly, so that a budget is not
-passed. Apollo and Hunter are left out on purpose: their price depends on the plan
-and agreement someone has.
+passed. Apollo's and Hunter's are from 2027-01-01.
 """
 
 # USD per million tokens, in and out.
@@ -40,6 +39,14 @@ DEFAULTS = {
     "firecrawl.page": 0.0017,  # firecrawl.dev/pricing: $5 for 3,000 extra credits
     "zenrows.page": 0.0022,  # zenrows.com/pricing: 5 of 45,000 credits for $19
     "pdl": 0.10,  # peopledatalabs.com/pricing/company: $100 for 1,000 records
+    # hunter.io/pricing: $49 for 2,000 credits. One for each email, 0.2 for a company.
+    "hunter": 0.0049,
+    "hunter.contacts": 0.0245,
+    # apollo.io/pricing: $65 for 2,500 credits. docs.apollo.io/docs/api-pricing: one for
+    # each company, page of companies, or person without a phone number.
+    "apollo": 0.026,
+    "apollo.search": 0.026,
+    "apollo.contact": 0.026,
     "reoon": 0.0012,  # reoon.com/email-verifier: $11.90 for 10,000 checks
     "fullenrich.mobile": 0.58,  # fullenrich.com/pricing: 10 of 500 credits for $29
 }

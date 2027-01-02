@@ -72,6 +72,8 @@ export default function ColumnForm({ table, save, simulate, propose }) {
               <option value="input">Imported field</option>
               <option value="web">Web</option>
               <option value="pdl">People Data Labs</option>
+              <option value="hunter">Hunter</option>
+              <option value="apollo">Apollo</option>
             </select>
           </label>
           <label>

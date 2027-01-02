@@ -102,7 +102,7 @@ def test_waterfall_skips_providers_without_a_key_or_price(client, db, monkeypatc
 
     monkeypatch.setattr(Providers, "enrich", answer)
     monkeypatch.setattr(Providers, "company", lambda s, d: answer(s, "pdl", d))
-    monkeypatch.setenv("OPENCLAY_PRICES", '{"apollo":0.03,"pdl":0.05}')
+    monkeypatch.setenv("OPENCLAY_PRICES", '{"apollo":0.03,"pdl":0.05,"hunter":null}')
     fake(db, "hunter", None)  # A saved key, but no price.
     fake(db, "pdl", None)
     t = imported(client)

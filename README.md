@@ -221,8 +221,8 @@ advances to the next provider. A provider with no saved key or no price is
 skipped, unless none of them can be used. Rejected keys, billing and transport
 errors stop the attempt. The evidence identifies the winner and cell cost includes all
 attempts. Company fields include employee count, industry, location and
-funding. Set `apollo` and `hunter` in `OPENCLAY_PRICES` to USD per match
-based on your plan. Test mode uses deterministic company fixtures.
+funding. `apollo` and `hunter` in `OPENCLAY_PRICES` are USD per match. Set them
+if your plan is not the smallest paid one. Test mode uses deterministic company fixtures.
 
 ### Partner API
 
@@ -512,7 +512,8 @@ compatible endpoint. For local Ollama on Docker Desktop use
 `http://host.docker.internal:11434/v1` without saving an OpenAI credential.
 
 Common models and services have a price built in, listed in `shared/prices.py`. It is
-the public price on 2026-12-28, for the smallest paid plan where that matters. Adaption
+the public price on 2026-12-28, or 2027-01-01 for Apollo and Hunter, for the smallest
+paid plan where that matters. Adaption
 prices are in credits, and one credit is counted as $1. If you pay a different price,
 or use another model or server, set it in `OPENCLAY_PRICES`, a JSON object with only
 the prices to add or change. Use USD per million tokens for
@@ -521,8 +522,7 @@ the prices to add or change. Use USD per million tokens for
 `zenrows.page`, and USD per company match for `pdl`. A search service without a
 price is not used. Example for a free local model named demo only,
 `{"openai/demo/input":0,"openai/demo/output":0}`. Use `null` for a service that must
-not be used, such as `{"zenrows.page":null}`. Apollo and Hunter have no price built in,
-because theirs depends on your plan. Firecrawl charges one credit per page and
+not be used, such as `{"zenrows.page":null}`. Firecrawl charges one credit per page and
 ZenRows five, because pages are rendered with JavaScript. Missing prices stop
 requests before dispatch. These are local cost estimates, independent of provider billing.
 
@@ -572,8 +572,8 @@ To change the job title, providers or options later, PUT the same body to
 until the next run.
 Without `providers`, only Hunter is used. Name `apollo` yourself if your agreement
 with Apollo allows this use.
-Set `hunter.contacts` per email returned and `apollo.contact` per person match
-in `OPENCLAY_PRICES`. Apollo search precedes each batch of matches. The
+In `OPENCLAY_PRICES`, `hunter.contacts` is the price per email returned and
+`apollo.contact` per person match. Apollo search precedes each batch of matches. The
 result includes the provider's confidence score or verification status.
 Hunter's batch charge is attributed to the first result. Only selected work
 contact fields are kept in workspace results, receipts and the provider cache.
@@ -604,8 +604,8 @@ as `invalid`. Catch-all domains, shared inboxes and full inboxes count as
 ### Company lists
 
 POST filters such as `{"industry":"software","location":"London","employees_min":20,"funding_min":10000,"page":1,"limit":25}`
-to `/v1/company-search/preview`. Set `apollo.search` in `OPENCLAY_PRICES` to
-the USD price per page. A preview spends nothing. POST to `/v1/company-search`
+to `/v1/company-search/preview`. In `OPENCLAY_PRICES`, `apollo.search` is the
+USD price per page. A preview spends nothing. POST to `/v1/company-search`
 with the same filters in `search`, the returned `preview_id`, a `budget`
 and an optional table `name`. Each request fetches one page of up to 100
 companies. Supply a domain-keyed `table_id` to append later pages. Duplicate

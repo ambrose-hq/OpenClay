@@ -8,7 +8,12 @@ export const PROVIDERS = {
   "Web search": { serper: "Serper", youcom: "You.com" },
   "Reading web pages": { firecrawl: "Firecrawl", zenrows: "ZenRows" },
   "Company data": { pdl: "People Data Labs" },
-  "Emails and phone numbers": { reoon: "Reoon", fullenrich: "FullEnrich" },
+  "People, emails and phone numbers": {
+    hunter: "Hunter",
+    apollo: "Apollo",
+    reoon: "Reoon",
+    fullenrich: "FullEnrich",
+  },
 };
 const NAMES = Object.assign({}, ...Object.values(PROVIDERS));
 
@@ -58,13 +63,23 @@ export const KEY_HELP = {
     does: "Gives facts about a company, such as its size and industry.",
     link: "https://dashboard.peopledatalabs.com/api-keys",
   },
+  hunter: {
+    does: "Finds people at a company with their work emails, and gives facts such as the company’s size and industry.",
+    note: TWICE,
+    link: "https://hunter.io/api-keys",
+  },
+  apollo: {
+    does: "Finds people at a company with their work emails, and gives facts such as the company’s size and funding.",
+    note: "When you make the key, let it use mixed_people/api_search, people/match and organizations/enrich.",
+    link: "https://developer.apollo.io/keys",
+  },
   reoon: {
     does: "Checks whether an email address works.",
     note: TWICE,
     link: "https://emailverifier.reoon.com/api-settings/",
   },
   fullenrich: {
-    does: "Finds mobile numbers, only in people searches set up through the API.",
+    does: "Finds mobile numbers for the people that Hunter or Apollo finds.",
     link: "https://app.fullenrich.com/app/api",
   },
 };
