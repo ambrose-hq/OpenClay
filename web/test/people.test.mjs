@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { heading } from "../app/lib/format.js";
 import {
+  contactColumn,
+  contactWarnings,
+  firstPlace,
+  isSame,
   addOnce,
   canEmail,
   emailCheck,
@@ -239,6 +243,84 @@ test("a job title becomes one question and one name", () => {
     value_type: "string",
     checker: true,
   });
+});
+
+const asked = {
+  title: " Head  of Sales ",
+  name: "head_of_sales",
+  input_field: "domain",
+  from: "both",
+  limit: "2",
+  verify_emails: true,
+  mobile_numbers: false,
+};
+
+test("asking Hunter and Apollo for people becomes one request", () => {
+  const body = contactColumn(asked);
+  assert.deepEqual(body, {
+    name: "head_of_sales",
+    input_field: "domain",
+    role: "Head of Sales",
+    limit: 2,
+    providers: ["hunter", "apollo"],
+    verify_emails: true,
+    mobile_numbers: false,
+  });
+  assert.deepEqual(contactColumn({ ...asked, from: "apollo" }).providers, [
+    "apollo",
+  ]);
+  // The server leaves out an option that is off.
+  const { mobile_numbers, ...definition } = body;
+  const saved = { name: body.name, source: "contacts", definition };
+  assert.equal(isSame(saved, body), true);
+  assert.equal(isSame({ ...saved, source: "web" }, body), false);
+  for (const other of [
+    { role: "CEO" },
+    { limit: 1 },
+    { providers: ["hunter"] },
+    { mobile_numbers: true },
+  ])
+    assert.equal(isSame(saved, { ...body, ...other }), false);
+});
+
+test("it looks first where a key works", () => {
+  const first = (...keys) => firstPlace({ keys });
+  assert.equal(firstPlace({ keys: null }), "web");
+  assert.equal(first(), "web");
+  assert.equal(first(key("serper")), "web");
+  assert.equal(first(key("hunter")), "hunter");
+  assert.equal(first(key("apollo")), "apollo");
+  assert.equal(first(key("apollo"), key("hunter")), "both");
+  // The price for facts about a company is another one.
+  assert.equal(first(key("hunter", "hunter")), "hunter");
+  assert.equal(first(key("hunter", "hunter.contacts")), "web");
+});
+
+test("what asking Hunter or Apollo may still need", () => {
+  const warn = (keys, form, rest) =>
+    contactWarnings(
+      { keys, test_mode: false, manage: true, ...rest },
+      { ...asked, verify_emails: false, ...form },
+    );
+  const both = [key("hunter"), key("apollo")];
+  assert.deepEqual(warn(both), []);
+  assert.deepEqual(warn([], {}, { test_mode: true }), []);
+  assert.deepEqual(warn(null), []);
+  const none = warn([]);
+  assert.equal(none.length, 2);
+  assert.match(none[0], /no Hunter key yet\. Add one on the Keys page/);
+  assert.match(none[1], /no Apollo key yet/);
+  assert.equal(warn([], { from: "hunter" }).length, 1);
+  assert.match(
+    warn([key("hunter", "hunter.contacts")], { from: "hunter" })[0],
+    /no price for Hunter/,
+  );
+  // Only what was ticked needs a key.
+  assert.match(warn(both, { verify_emails: true }).join(), /no Reoon key/);
+  assert.match(
+    warn(both, { mobile_numbers: true }).join(),
+    /no FullEnrich key/,
+  );
 });
 
 test("only lists that a people search made are people", () => {

@@ -205,7 +205,13 @@ def test_apollo_requests_business_email_only(db, monkeypatch):
         # Only the second service has a key.
         (("apollo",), {"hunter.contacts": 0.03, "apollo.contact": 0.02}, ["apollo"], "0.04", "0.04"),
         # Both have one, but the first has no price.
-        (("hunter", "apollo"), {"apollo.contact": 0.02}, ["apollo"], "0.04", "0.04"),
+        (
+            ("hunter", "apollo"),
+            {"hunter.contacts": None, "apollo.contact": 0.02},
+            ["apollo"],
+            "0.04",
+            "0.04",
+        ),
         # Both can be used, and the first finds nobody.
         (
             ("hunter", "apollo"),
@@ -246,6 +252,50 @@ def test_people_come_from_the_services_that_can_be_used(
     assert Decimal(estimate["highest_cost"]) == Decimal(highest) * estimate["rows"]
     assert run(client, db, t)["done"] == 1
     assert seen == asked and db.scalar(select(Evidence)).provider == "apollo"
+
+
+@pytest.mark.parametrize("hunter_knows", [True, False])
+def test_a_saved_key_is_enough_to_find_people(client, db, monkeypatch, hunter_knows):
+    """With no price set on the server, as on a new one."""
+    monkeypatch.setenv("OPENCLAY_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("OPENCLAY_PRICES", raising=False)
+    jane = {"first_name": "Jane", "last_name": "Doe"}
+    asked = []
+
+    def respond(request):
+        asked.append(request.url.path)
+        provider = "hunter" if "hunter" in request.url.host else "apollo"
+        assert request.headers["x-api-key"] == provider + "-secret-key"
+        if provider == "hunter":
+            found = {**jane, "value": "jane@example.org", "position": "Head of Sales"}
+            emails = [found] if hunter_knows else []
+            return httpx.Response(200, json={"data": {"emails": emails}})
+        if request.url.path.endswith("api_search"):
+            return httpx.Response(200, json={"people": [{"id": "p1"}]})
+        person = {**jane, "title": "Head of Sales", "email": "jane@example.org"}
+        return httpx.Response(200, json={"person": person})
+
+    transport = httpx.MockTransport(respond)
+    monkeypatch.setattr(
+        Providers,
+        "__init__",
+        lambda self, db: self.__dict__.update(db=db, transport=transport),
+    )
+    for provider in ("hunter", "apollo"):
+        body = {"provider": provider, "key": provider + "-secret-key"}
+        saved = client.post("/keys", json=body)
+        assert saved.status_code == 201 and saved.json()["missing_prices"] == []
+    t = imported(client)
+    assert add(client, t, providers=["hunter", "apollo"]).is_success
+    assert run(client, db, t)["done"] == 1
+    fact = db.scalar(select(Evidence))
+    assert fact.value[0]["email"] == "jane@example.org"
+    if hunter_knows:
+        assert asked == ["/v2/domain-search"]
+        assert (fact.provider, fact.cost) == ("hunter", Decimal("0.0245"))
+    else:
+        assert len(asked) == 3
+        assert (fact.provider, fact.cost) == ("apollo", Decimal("0.026"))
 
 
 def test_people_search_without_any_key_says_which_one_is_missing(client, db, monkeypatch):

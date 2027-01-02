@@ -24,6 +24,8 @@ const HOSTS = {
   firecrawl: "www.firecrawl.dev",
   zenrows: "app.zenrows.com",
   pdl: "dashboard.peopledatalabs.com",
+  hunter: "hunter.io",
+  apollo: "developer.apollo.io",
   reoon: "emailverifier.reoon.com",
   fullenrich: "app.fullenrich.com",
 };

@@ -2,8 +2,6 @@ import { PROVIDERS } from "./providers.js";
 
 const SERVICES = new Map([
   ...Object.values(PROVIDERS).flatMap(Object.entries),
-  ["apollo", "Apollo"],
-  ["hunter", "Hunter"],
   ["search", "the web search"],
   ["http", "the column's web service"],
 ]);
@@ -11,10 +9,6 @@ const SERVICES = new Map([
 const IN_COLUMN =
   "under “Columns” on the Grid, with “Edit” next to this column. Only a workspace owner can open it.";
 const MODELS = Object.keys(PROVIDERS["AI model"]);
-/** Services that can be used, but that the Keys page does not offer. */
-const unlisted = (id) => ["apollo", "hunter"].includes(id);
-const throughAPI = (name, verb) =>
-  `The Keys page does not offer ${name}, so a workspace owner has to ${verb} the key through the API.`;
 
 function noKey(name, id) {
   if (id === "search")
@@ -29,7 +23,7 @@ function noKey(name, id) {
     };
   return {
     clause: `no ${name} key is saved`,
-    next: unlisted(id) ? throughAPI(name, "add") : "Add it under Keys.",
+    next: "Add it under Keys.",
   };
 }
 
@@ -40,12 +34,7 @@ const CAUSES = new Map([
     "key_refused",
     (name, id) => ({
       clause: `${name} did not accept the key`,
-      next:
-        id === "http"
-          ? `Check it ${IN_COLUMN}`
-          : unlisted(id)
-            ? throughAPI(name, "replace")
-            : "Check it under Keys.",
+      next: id === "http" ? `Check it ${IN_COLUMN}` : "Check it under Keys.",
     }),
   ],
   [
@@ -55,9 +44,7 @@ const CAUSES = new Map([
       next:
         id === "http"
           ? `Check the key and the request ${IN_COLUMN}`
-          : unlisted(id)
-            ? `Check your account with ${name}, and the key saved for it.`
-            : `Check the key under Keys, and your account with ${name}.`,
+          : `Check the key under Keys, and your account with ${name}.`,
     }),
   ],
   [

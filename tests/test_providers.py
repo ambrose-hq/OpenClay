@@ -80,8 +80,8 @@ def test_keys_name_the_prices_that_are_missing(db, monkeypatch):
 
 def test_default_prices(monkeypatch):
     monkeypatch.setenv("OPENCLAY_PRICES", "{}")
-    unpriced = {name for name in get_args(Provider) if keys.missing_prices(name)}
-    assert unpriced == {"apollo", "hunter"}
+    # A saved key is never used without its price, so every service needs one.
+    assert not any(keys.missing_prices(name) for name in get_args(Provider))
     default = f"openai/{DEFAULT_MODEL}/input"
     assert price(default) == Decimal("0.1") and price("serper") == Decimal("0.001")
     monkeypatch.setenv("OPENCLAY_PRICES", '{"serper": 0.0003}')

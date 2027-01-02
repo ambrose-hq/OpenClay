@@ -15,7 +15,7 @@ const WAYS = [
   ["Check email addresses", "Says whether the addresses in your file work."],
   [
     "A person at each company",
-    "Finds who has a job, such as Head of Sales, with the page that says so.",
+    "Finds who has a job, such as Head of Sales, on the web or with a work email from Hunter or Apollo.",
   ],
   [
     "A field, a supplier or a rule",

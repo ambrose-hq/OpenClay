@@ -63,16 +63,30 @@ const addKey = (manage) =>
 const NO_PRICE =
   "Whoever runs the server can add it to OPENCLAY_PRICES. Until then, no answers can be found with it.";
 
+/** What is missing for these services, each with the price it needs. */
+const missing = ({ keys, test_mode, manage }, needs) =>
+  test_mode || !keys
+    ? []
+    : needs.flatMap(([id, price]) => {
+        const key = keys.find((k) => k.provider === id);
+        if (!key)
+          return `There is no ${providerName(id)} key yet. ${addKey(manage)}`;
+        return key.missing_prices.includes(price)
+          ? `The server has no price for ${providerName(id)}. ${NO_PRICE}`
+          : [];
+      });
+
 /** What to know before checking addresses. Only warnings: the column can be added. */
-export function emailWarnings({ keys, test_mode, manage }) {
-  if (test_mode || !keys) return [];
-  const key = keys.find((k) => k.provider === "reoon");
-  if (!key)
-    return [`There is no ${providerName("reoon")} key yet. ${addKey(manage)}`];
-  return key.missing_prices.includes("reoon")
-    ? [`The server has no price for ${providerName("reoon")}. ${NO_PRICE}`]
-    : [];
-}
+export const emailWarnings = (services) =>
+  missing(services, [["reoon", "reoon"]]);
+
+/** The same before asking the services that `form` names for people. */
+export const contactWarnings = (services, form) =>
+  missing(services, [
+    ...FINDERS[form.from].map((id) => [id, FINDER_PRICES[id]]),
+    ...(form.verify_emails ? [["reoon", "reoon"]] : []),
+    ...(form.mobile_numbers ? [["fullenrich", "fullenrich.mobile"]] : []),
+  ]);
 
 /**
  * What to know before asking the web for a person. `provider` is the AI service
@@ -116,11 +130,17 @@ export const isSame = (column, body) => {
   const saved = column.definition ?? {};
   return (
     column.name === body.name &&
-    (body.formula
-      ? saved.formula === body.formula
-      : column.source === body.source &&
-        saved.input_field === body.input_field &&
-        saved.prompt === body.prompt)
+    (body.role
+      ? column.source === "contacts" &&
+        // The server leaves out an option that is off.
+        Object.entries(body).every(
+          ([key, value]) => String(saved[key] ?? false) === String(value),
+        )
+      : body.formula
+        ? saved.formula === body.formula
+        : column.source === body.source &&
+          saved.input_field === body.input_field &&
+          saved.prompt === body.prompt)
   );
 };
 
@@ -216,6 +236,37 @@ export const personColumn = ({ title, name, input_field, checker }) => ({
   prompt: `Who is the ${title.trim().replace(/\s+/g, " ")} at this company now? Give only the person's full name.`,
   value_type: "string",
   checker,
+});
+
+/** The services to ask for people, in order. The web is asked another way. */
+export const FINDERS = {
+  hunter: ["hunter"],
+  apollo: ["apollo"],
+  both: ["hunter", "apollo"],
+};
+const FINDER_PRICES = { hunter: "hunter.contacts", apollo: "apollo.contact" };
+export const MOST_PEOPLE = 5;
+
+/** Where to look until someone chooses: wherever there is a key that works. */
+export function firstPlace({ keys }) {
+  const [hunter, apollo] = FINDERS.both.map((id) =>
+    keys?.some(
+      (k) => k.provider === id && !k.missing_prices.includes(FINDER_PRICES[id]),
+    ),
+  );
+  if (hunter && apollo) return "both";
+  return hunter ? "hunter" : apollo ? "apollo" : "web";
+}
+
+/** The request for people with their work emails. */
+export const contactColumn = (form) => ({
+  name: form.name,
+  input_field: form.input_field,
+  role: form.title.trim().replace(/\s+/g, " "),
+  limit: Number(form.limit),
+  providers: FINDERS[form.from],
+  verify_emails: form.verify_emails,
+  mobile_numbers: form.mobile_numbers,
 });
 
 /* Showing people */
